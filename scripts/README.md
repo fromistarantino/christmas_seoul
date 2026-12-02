@@ -20,6 +20,16 @@ Blender 안에 물체를 만들지 않으므로 큰 파일도 빨리 끝난다.
 애드온으로 그냥 가져오기(File > Import)를 하면 본편처럼 부품이 수십만 개인 파일은
 몇 시간이 걸린다. 물체 수가 2배가 되면 시간이 4배로 느는 방식이기 때문이다.
 
+## scan_plan.py (평면도 그리기)
+
+훑어보기 결과로 전체 평면도와 문 주변 확대 그림을 그린다. 걸을 수 있는 바닥을 색으로 칠한다.
+
+```bash
+python scripts/scan_plan.py <scan 폴더> <그림 저장 폴더> <한글 글꼴 파일>
+```
+
+필요한 것: numpy, pillow, scipy
+
 ## blender/tests/fake_sketchup.py
 
 skp 읽기 부품은 Windows에서만 돌아가서, 같은 모양의 흉내 모듈로 스크립트를 시험한다.
