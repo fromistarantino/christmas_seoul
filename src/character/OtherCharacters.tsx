@@ -1,0 +1,63 @@
+/**
+ * 다른 캐릭터들: 월드 상태에 있는 '내가 아닌' 캐릭터를 모두 그린다.
+ * 지금은 NPC이고, 동시 접속이 되면 다른 접속자들이 같은 방식으로 그려진다.
+ */
+import { useMemo, useRef, useSyncExternalStore } from 'react'
+import { useFrame } from '@react-three/fiber'
+import { MathUtils, type Group } from 'three'
+import { world, type CharacterState } from '../world/worldState'
+import { Character, createMotion } from './Character'
+
+/** 한 걸음의 길이(m) */
+const STEP_LENGTH = 0.55
+
+function OtherCharacter({ character }: { character: CharacterState }) {
+  const group = useRef<Group>(null)
+  const motion = useMemo(createMotion, [])
+  const shown = useRef({ x: character.x, z: character.z, heading: character.heading })
+
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05)
+    const s = shown.current
+    // 전해 받은 위치를 부드럽게 따라간다(위치가 띄엄띄엄 들어와도 매끄럽게 보인다).
+    const beforeX = s.x
+    const beforeZ = s.z
+    s.x = MathUtils.damp(s.x, character.x, 12, dt)
+    s.z = MathUtils.damp(s.z, character.z, 12, dt)
+    const turn = Math.atan2(Math.sin(character.heading - s.heading), Math.cos(character.heading - s.heading))
+    s.heading += turn * Math.min(dt * 8, 1)
+
+    // 실제로 움직인 거리로 걷는 모습을 만든다.
+    const moved = Math.hypot(s.x - beforeX, s.z - beforeZ)
+    motion.stride += (moved * Math.PI) / STEP_LENGTH
+    motion.walk = MathUtils.damp(motion.walk, moved / dt > 0.3 ? 1 : 0, 10, dt)
+
+    const now = Date.now()
+    motion.gesture = world.getActiveGesture(character, now)
+    motion.gestureTime = motion.gesture ? (now - character.gestureStartedMs) / 1000 : 0
+
+    if (group.current) {
+      group.current.position.set(s.x, 0, s.z)
+      group.current.rotation.y = s.heading
+    }
+  })
+
+  return (
+    <group ref={group} position={[character.x, 0, character.z]} rotation-y={character.heading}>
+      <Character look={character.look} motion={motion} />
+    </group>
+  )
+}
+
+export function OtherCharacters() {
+  const characters = useSyncExternalStore(world.subscribeCharacters, world.getCharacters)
+  return (
+    <>
+      {characters
+        .filter((c) => !c.isLocal)
+        .map((c) => (
+          <OtherCharacter key={c.id} character={c} />
+        ))}
+    </>
+  )
+}

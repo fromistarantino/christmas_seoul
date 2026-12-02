@@ -113,3 +113,8 @@ body,
 .key-hint kbd:last-of-type {
   margin-right: 3px;
 }
+
+/* 지금은 쓸 수 없는 키 */
+.key-hint-off {
+  opacity: 0.35;
+}

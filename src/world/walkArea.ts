@@ -18,14 +18,26 @@ const OBSTACLES: [number, number, number][] = [
 /** 처음 들어오는 자리: 광장 남쪽, 광화문이 정면으로 보이는 곳 */
 export const SPAWN_POINT = { x: 0, z: 54 }
 
+/** 움직이는 장애물(눈사람 등) 하나 */
+export interface RoundObstacle {
+  x: number
+  z: number
+  radius: number
+}
+
 /**
  * 캐릭터가 가려는 자리(pos)를 실제로 갈 수 있는 자리로 고쳐 준다.
  * 벽이나 장애물에 닿으면 그 표면을 따라 미끄러지듯 움직이게 된다.
  * @param radius 캐릭터의 몸 반지름
+ * @param extra 그때그때 달라지는 장애물(눈사람 등)
  */
-export function resolveCollision(pos: { x: number; z: number }, radius: number) {
-  // 둥근 장애물: 겹쳤으면 겹친 만큼 바깥으로 밀어낸다.
-  for (const [ox, oz, or] of OBSTACLES) {
+export function resolveCollision(
+  pos: { x: number; z: number },
+  radius: number,
+  extra?: readonly RoundObstacle[],
+) {
+  const pushOut = (ox: number, oz: number, or: number) => {
+    // 겹쳤으면 겹친 만큼 바깥으로 밀어낸다.
     const dx = pos.x - ox
     const dz = pos.z - oz
     const minDist = or + radius
@@ -36,6 +48,9 @@ export function resolveCollision(pos: { x: number; z: number }, radius: number) 
       pos.z = oz + (dz / dist) * minDist
     }
   }
+  for (const [ox, oz, or] of OBSTACLES) pushOut(ox, oz, or)
+  if (extra) for (const o of extra) pushOut(o.x, o.z, o.radius)
+
   // 구역 가장자리의 보이지 않는 벽
   pos.x = Math.min(Math.max(pos.x, WALK_BOUNDS.minX + radius), WALK_BOUNDS.maxX - radius)
   pos.z = Math.min(Math.max(pos.z, WALK_BOUNDS.minZ + radius), WALK_BOUNDS.maxZ - radius)

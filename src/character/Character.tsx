@@ -9,11 +9,7 @@ import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Color, MathUtils, MeshStandardMaterial, type Group, type Mesh } from 'three'
 import { env } from '../scene/env'
-
-export interface CharacterLook {
-  scarfColor: string
-  hatColor: string
-}
+import { GESTURE_SECONDS, type CharacterLook, type GestureType } from '../world/characters'
 
 /** 캐릭터가 지금 어떻게 움직이고 있는지. 이 값을 바꾸면 모습이 따라온다. */
 export interface CharacterMotion {
@@ -21,30 +17,19 @@ export interface CharacterMotion {
   walk: number
   /** 걸음 박자. 한 걸음에 파이(약 3.14)만큼 늘어난다. */
   stride: number
+  /** 지금 하고 있는 몸짓 (없으면 null) */
+  gesture: GestureType | null
+  /** 몸짓을 시작한 뒤 지난 시간(초) */
+  gestureTime: number
 }
 
 export function createMotion(): CharacterMotion {
-  return { walk: 0, stride: 0 }
+  return { walk: 0, stride: 0, gesture: null, gestureTime: 0 }
 }
 
-/** 목도리와 모자에 쓰는 색 */
-export const OUTFIT_COLORS = [
-  '#d9534f', // 빨강
-  '#2f8f6b', // 초록
-  '#e8b23a', // 겨자색
-  '#4477c4', // 파랑
-  '#f4f1ea', // 흰색
-  '#d86a9a', // 분홍
-  '#8257c2', // 보라
-  '#ef8a3c', // 주황
-]
-
-/** 목도리와 모자 색을 무작위로 고른다. 둘은 서로 다른 색이 된다. */
-export function randomLook(random: () => number = Math.random): CharacterLook {
-  const scarf = Math.floor(random() * OUTFIT_COLORS.length)
-  let hat = Math.floor(random() * (OUTFIT_COLORS.length - 1))
-  if (hat >= scarf) hat++
-  return { scarfColor: OUTFIT_COLORS[scarf], hatColor: OUTFIT_COLORS[hat] }
+/** 몸짓이 부드럽게 시작하고 끝나도록 하는 세기 (0 → 1 → 0) */
+function gestureStrength(time: number, duration: number): number {
+  return MathUtils.smoothstep(time, 0, 0.25) * (1 - MathUtils.smoothstep(time, duration - 0.3, duration))
 }
 
 const COAT = '#c99f76' // 외투
@@ -121,6 +106,49 @@ export function Character({ look, motion }: CharacterProps) {
       handL.current.position.z = -Math.cos(s) * 0.14 * w
       handR.current.position.z = Math.cos(s) * 0.14 * w
       handL.current.position.y = handR.current.position.y = 0.42 + MathUtils.lerp(breathe, hop * 0.6, w)
+      handL.current.position.x = -0.37
+      handR.current.position.x = 0.37
+    }
+    if (head.current) head.current.rotation.x = 0
+
+    // 몸짓: 위에서 잡은 기본 자세 위에 덧입힌다.
+    const g = motion.gesture
+    if (!g || !upper.current || !head.current || !handL.current || !handR.current) return
+    const gt = motion.gestureTime
+    const k = gestureStrength(gt, GESTURE_SECONDS[g])
+
+    if (g === 'wave') {
+      // 손 흔들기: 오른손을 머리 옆으로 들어 좌우로 흔든다.
+      const swing = Math.sin(gt * 13)
+      handR.current.position.x = MathUtils.lerp(handR.current.position.x, 0.5 + swing * 0.1, k)
+      handR.current.position.y = MathUtils.lerp(handR.current.position.y, 1.12 + Math.abs(swing) * 0.04, k)
+      handR.current.position.z = MathUtils.lerp(handR.current.position.z, 0.08, k)
+      upper.current.rotation.z += -0.06 * k
+      head.current.rotation.z += 0.1 * k
+    } else if (g === 'bow') {
+      // 인사(꾸벅): 허리와 고개를 숙였다가 든다.
+      const dip = Math.sin(MathUtils.clamp(gt / GESTURE_SECONDS.bow, 0, 1) * Math.PI)
+      upper.current.rotation.x += dip * 0.38
+      head.current.rotation.x = dip * 0.55
+      handL.current.position.z += dip * 0.2
+      handR.current.position.z += dip * 0.2
+      handL.current.position.y -= dip * 0.06
+      handR.current.position.y -= dip * 0.06
+    } else {
+      // 눈사람 만들기: 몸을 숙이고 두 손으로 번갈아 눈을 토닥인다.
+      // 눈사람이 아래에서 위로 올라가므로 손도 점점 높은 곳을 다진다.
+      const stage = MathUtils.clamp(gt / GESTURE_SECONDS.build, 0, 1)
+      const reach = 0.3 + stage * 0.45
+      const pat = Math.sin(gt * 11)
+      upper.current.rotation.x += 0.3 * k
+      upper.current.position.y -= 0.05 * k * (1 - stage)
+      head.current.rotation.x = 0.2 * k
+      handL.current.position.z = MathUtils.lerp(handL.current.position.z, 0.42, k)
+      handR.current.position.z = MathUtils.lerp(handR.current.position.z, 0.42, k)
+      handL.current.position.x = MathUtils.lerp(-0.37, -0.2, k)
+      handR.current.position.x = MathUtils.lerp(0.37, 0.2, k)
+      handL.current.position.y = MathUtils.lerp(handL.current.position.y, reach + Math.max(pat, 0) * 0.14, k)
+      handR.current.position.y = MathUtils.lerp(handR.current.position.y, reach + Math.max(-pat, 0) * 0.14, k)
     }
   })
 

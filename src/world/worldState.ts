@@ -4,10 +4,37 @@
  * 화면 코드는 이 모듈만 바라본다. 지금은 브라우저 안에서 혼자 계산하지만,
  * 나중에 이 파일 내부를 서버 연결로 바꾸면 화면 코드를 고치지 않고 동시 접속이 된다.
  *
- * 지금 들어 있는 것: 시간, 날씨(눈).
- * 앞으로 추가될 것: 눈사람 목록, 다른 캐릭터의 위치와 몸짓.
+ * 들어 있는 것: 시간, 날씨(눈), 캐릭터들의 위치와 몸짓, 눈사람.
+ * (캐릭터는 characters.ts, 눈사람은 snowmen.ts에 나눠 두고 여기서 하나로 묶는다)
  */
+import {
+  activeGesture,
+  addCharacter,
+  getCharacter,
+  listCharacters,
+  onSparkle,
+  removeCharacter,
+  startGesture,
+  subscribeCharacters,
+  type CharacterLook,
+  type CharacterState,
+  type GestureType,
+} from './characters'
 import { CYCLE_SECONDS, phaseAt, wrapCycle, type PhaseInfo } from './clock'
+import { initNpcs, tickNpcs } from './npcSim'
+import {
+  listSnowmen,
+  pruneSnowmen,
+  snowmanObstacles,
+  startSnowman,
+  subscribeSnowmen,
+} from './snowmen'
+
+/** 내 캐릭터의 이름표(화면에는 보이지 않는다) */
+const LOCAL_ID = 'me'
+
+/** 눈이 그친 뒤 이 시간(초)이 지나면 쌓인 눈이 줄어 눈사람을 만들 수 없다 */
+export const SNOW_COVER_SECONDS = 5 * 60
 
 interface TimeControl {
   /** 기준이 되는 실제 시각(밀리초) */
@@ -49,6 +76,13 @@ function snowAmountAt(nowMs: number): number {
   // 처음과 끝이 부드럽게 이어지도록 S자 곡선으로 섞는다.
   const eased = f * f * (3 - 2 * f)
   return weather.fromAmount + (SNOW_AMOUNT[weather.level] - weather.fromAmount) * eased
+}
+
+/** 눈사람을 만들 만큼 눈이 쌓여 있는지 */
+function hasSnowCover(nowMs: number): boolean {
+  if (weather.level !== 'none') return true
+  const stoppedAtMs = weather.changedAtMs + SNOW_TRANSITION_SECONDS * 1000
+  return nowMs - stoppedAtMs < SNOW_COVER_SECONDS * 1000
 }
 
 const listeners = new Set<() => void>()
@@ -127,9 +161,97 @@ export const world = {
     notify()
   },
 
+  // ---------- 캐릭터 ----------
+
+  /** 내 캐릭터를 세계에 들여보낸다. */
+  enterLocalCharacter(look: CharacterLook, x: number, z: number, heading: number): CharacterState {
+    const state: CharacterState = {
+      id: LOCAL_ID,
+      isLocal: true,
+      look,
+      x,
+      z,
+      heading,
+      gesture: null,
+      gestureStartedMs: 0,
+    }
+    addCharacter(state)
+    return state
+  },
+
+  /** 내 캐릭터를 세계에서 내보낸다. */
+  leaveLocalCharacter() {
+    removeCharacter(LOCAL_ID)
+  },
+
+  /** 내 캐릭터의 위치와 방향을 알린다. (동시 접속에서는 이 값이 서버로 간다) */
+  moveLocalCharacter(x: number, z: number, heading: number) {
+    const me = getCharacter(LOCAL_ID)
+    if (!me) return
+    me.x = x
+    me.z = z
+    me.heading = heading
+  },
+
+  /** 내 캐릭터가 몸짓(손 흔들기, 인사)을 한다. 다른 몸짓을 하는 중이면 무시된다. */
+  gestureLocalCharacter(type: Exclude<GestureType, 'build'>): boolean {
+    return startGesture(LOCAL_ID, type, Date.now())
+  },
+
+  /** 지금 이 공간에 있는 모든 캐릭터 */
+  getCharacters: listCharacters,
+  subscribeCharacters,
+
+  /** 캐릭터가 지금 하고 있는 몸짓 (없으면 null) */
+  getActiveGesture(character: CharacterState, nowMs: number = Date.now()): GestureType | null {
+    return activeGesture(character, nowMs)
+  },
+
+  /** 두 캐릭터가 같은 몸짓을 해서 반짝임이 생길 때 알림을 받는다. */
+  onSparkle,
+
+  // ---------- 눈사람 ----------
+
+  /** 지금 눈사람을 만들 수 있는지: 눈이 쌓여 있고, 다른 몸짓을 하는 중이 아니어야 한다. */
+  canBuildSnowman(nowMs: number = Date.now()): boolean {
+    const me = getCharacter(LOCAL_ID)
+    return !!me && hasSnowCover(nowMs) && !activeGesture(me, nowMs)
+  },
+
+  /** 내 캐릭터 앞에 눈사람을 짓기 시작한다. 전에 지은 눈사람은 새것이 완성되면 사라진다. */
+  buildSnowman(): boolean {
+    const now = Date.now()
+    const me = getCharacter(LOCAL_ID)
+    if (!me || !hasSnowCover(now) || !startGesture(LOCAL_ID, 'build', now)) return false
+    startSnowman(me, now)
+    return true
+  },
+
+  getSnowmen: listSnowmen,
+  subscribeSnowmen,
+  /** 눈사람들을 충돌 장애물로 돌려준다. */
+  getSnowmanObstacles: snowmanObstacles,
+
+  // ---------- 진행 ----------
+
+  /** 테스트 버전: NPC를 돌아다니게 한다. */
+  startNpcs(count: number) {
+    initNpcs(count)
+  },
+
+  /** 매 프레임 한 번 불러서 세계를 조금 진행시킨다. */
+  tick(dt: number) {
+    const now = Date.now()
+    tickNpcs(now, dt, getCharacter(LOCAL_ID))
+    pruneSnowmen(now)
+  },
+
   /** 상태가 바뀔 때 알림을 받는다. 돌려받은 함수를 부르면 알림이 해제된다. */
   subscribe(listener: () => void): () => void {
     listeners.add(listener)
     return () => listeners.delete(listener)
   },
 }
+
+export type { CharacterLook, CharacterState, GestureType } from './characters'
+export type { Snowman } from './snowmen'

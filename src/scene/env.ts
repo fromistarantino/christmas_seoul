@@ -71,6 +71,10 @@ updateEnv()
 
 /** 장면에 하나만 넣는다. 다른 것들보다 먼저 실행되어 env를 채운다. */
 export function EnvDriver() {
-  useFrame(updateEnv, -10)
+  useFrame((_, delta) => {
+    // 세계(NPC, 눈사람)를 먼저 한 걸음 진행시킨 뒤 환경 값을 계산한다.
+    world.tick(Math.min(delta, 0.1))
+    updateEnv()
+  }, -10)
   return null
 }

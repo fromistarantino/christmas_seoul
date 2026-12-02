@@ -5,6 +5,7 @@
  *   ?time=night    그 시간대 한가운데에 시간을 멈춘다 (day / dusk / night / dawn)
  *   ?time=600      하루 중 600초 시점에 시간을 멈춘다
  *   ?snow=heavy    눈의 단계를 정한다 (none / light / heavy)
+ *   ?debug=1       개발자 도구에서 window.__world로 월드 상태를 볼 수 있다
  *
  * 테스트용 키: 1 = 눈 그침, 2 = 눈 조금, 3 = 눈 펑펑
  *
@@ -32,6 +33,9 @@ export function applyDevParams() {
       world.freezeTimeAt(Number(timeParam))
     }
   }
+
+  // ?debug=1 이면 브라우저 개발자 도구에서 월드 상태를 들여다볼 수 있다.
+  if (params.has('debug')) (window as unknown as { __world: typeof world }).__world = world
 
   const snow = params.get('snow') as SnowLevel | null
   if (snow && SNOW_LEVELS.includes(snow)) world.setSnowLevel(snow, true)

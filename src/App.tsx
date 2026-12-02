@@ -1,9 +1,12 @@
 import { Canvas } from '@react-three/fiber'
 import { Atmosphere } from './scene/Atmosphere'
 import { Effects } from './scene/Effects'
+import { OtherCharacters } from './character/OtherCharacters'
 import { Player } from './player/Player'
 import { EnvDriver } from './scene/env'
 import { Snowfall } from './scene/Snowfall'
+import { Snowmen } from './scene/Snowmen'
+import { SparkleBursts } from './scene/SparkleBursts'
 import { TempTerrain } from './scene/TempTerrain'
 import { ChristmasTree } from './scene/props/ChristmasTree'
 import { SnowPiles } from './scene/props/SnowPiles'
@@ -12,6 +15,10 @@ import { StringLights } from './scene/props/StringLights'
 import { KeyHints } from './ui/KeyHints'
 import { SoundControl } from './ui/SoundControl'
 import { TimeIcon } from './ui/TimeIcon'
+import { world } from './world/worldState'
+
+// 테스트 버전: 다른 사람이 있는 느낌을 보기 위해 NPC 5명을 돌아다니게 한다.
+world.startNpcs(5)
 
 export default function App() {
   return (
@@ -35,7 +42,12 @@ export default function App() {
         <SnowPiles />
 
         <Snowfall />
+        {/* 캐릭터들과 그들이 만든 것 */}
         <Player />
+        <OtherCharacters />
+        <Snowmen />
+        <SparkleBursts />
+
         <Effects />
       </Canvas>
 

@@ -1,0 +1,133 @@
+/**
+ * 월드 상태의 일부: 지금 이 공간에 있는 캐릭터들.
+ * 내 캐릭터와 다른 캐릭터(지금은 NPC, 나중에는 다른 접속자)가 같은 형태로 들어 있다.
+ */
+
+/** 캐릭터의 차림 */
+export interface CharacterLook {
+  scarfColor: string
+  hatColor: string
+}
+
+/** 몸짓의 종류: 손 흔들기, 인사(꾸벅), 눈사람 만들기 */
+export type GestureType = 'wave' | 'bow' | 'build'
+
+/** 각 몸짓이 이어지는 시간(초) */
+export const GESTURE_SECONDS: Record<GestureType, number> = { wave: 1.8, bow: 1.5, build: 3 }
+
+/** 같은 몸짓을 한 캐릭터가 이 거리(m) 안에 있으면 반짝임이 생긴다 */
+const SPARKLE_DISTANCE = 4.5
+
+export interface CharacterState {
+  id: string
+  /** 이 브라우저에서 직접 조종하는 캐릭터인지 */
+  isLocal: boolean
+  look: CharacterLook
+  x: number
+  z: number
+  /** 바라보는 방향. 0이면 +z(남쪽), 파이면 -z(북쪽) */
+  heading: number
+  /** 마지막으로 한 몸짓과 시작한 시각 */
+  gesture: GestureType | null
+  gestureStartedMs: number
+}
+
+/** 목도리와 모자에 쓰는 색 */
+export const OUTFIT_COLORS = [
+  '#d9534f', // 빨강
+  '#2f8f6b', // 초록
+  '#e8b23a', // 겨자색
+  '#4477c4', // 파랑
+  '#f4f1ea', // 흰색
+  '#d86a9a', // 분홍
+  '#8257c2', // 보라
+  '#ef8a3c', // 주황
+]
+
+/** 목도리와 모자 색을 무작위로 고른다. 둘은 서로 다른 색이 된다. */
+export function randomLook(random: () => number = Math.random): CharacterLook {
+  const scarf = Math.floor(random() * OUTFIT_COLORS.length)
+  let hat = Math.floor(random() * (OUTFIT_COLORS.length - 1))
+  if (hat >= scarf) hat++
+  return { scarfColor: OUTFIT_COLORS[scarf], hatColor: OUTFIT_COLORS[hat] }
+}
+
+const characters = new Map<string, CharacterState>()
+/** 화면이 구독하는 목록. 캐릭터가 들어오거나 나갈 때만 새로 만든다. */
+let list: readonly CharacterState[] = []
+const listListeners = new Set<() => void>()
+
+export interface SparkleEvent {
+  x: number
+  y: number
+  z: number
+}
+const sparkleListeners = new Set<(e: SparkleEvent) => void>()
+const gestureListeners = new Set<(c: CharacterState, type: GestureType) => void>()
+
+function refreshList() {
+  list = [...characters.values()]
+  for (const fn of listListeners) fn()
+}
+
+export function addCharacter(state: CharacterState) {
+  characters.set(state.id, state)
+  refreshList()
+}
+
+export function removeCharacter(id: string) {
+  if (characters.delete(id)) refreshList()
+}
+
+export function getCharacter(id: string): CharacterState | undefined {
+  return characters.get(id)
+}
+
+export function listCharacters(): readonly CharacterState[] {
+  return list
+}
+
+export function subscribeCharacters(listener: () => void): () => void {
+  listListeners.add(listener)
+  return () => listListeners.delete(listener)
+}
+
+/** 캐릭터가 지금 하고 있는 몸짓. 끝났거나 없으면 null */
+export function activeGesture(c: CharacterState, nowMs: number): GestureType | null {
+  if (!c.gesture) return null
+  return nowMs - c.gestureStartedMs < GESTURE_SECONDS[c.gesture] * 1000 ? c.gesture : null
+}
+
+/**
+ * 몸짓을 시작한다. 이미 다른 몸짓을 하는 중이면 시작하지 않고 false를 돌려준다.
+ * 가까운 캐릭터가 같은 몸짓(손 흔들기, 인사)을 하고 있으면 둘 사이에 반짝임이 생긴다.
+ */
+export function startGesture(id: string, type: GestureType, nowMs: number): boolean {
+  const c = characters.get(id)
+  if (!c || activeGesture(c, nowMs)) return false
+  c.gesture = type
+  c.gestureStartedMs = nowMs
+
+  if (type !== 'build') {
+    for (const other of characters.values()) {
+      if (other === c || activeGesture(other, nowMs) !== type) continue
+      if (Math.hypot(other.x - c.x, other.z - c.z) > SPARKLE_DISTANCE) continue
+      const event = { x: (c.x + other.x) / 2, y: 1.5, z: (c.z + other.z) / 2 }
+      for (const fn of sparkleListeners) fn(event)
+    }
+  }
+  for (const fn of gestureListeners) fn(c, type)
+  return true
+}
+
+/** 반짝임이 생길 때 알림을 받는다. */
+export function onSparkle(listener: (e: SparkleEvent) => void): () => void {
+  sparkleListeners.add(listener)
+  return () => sparkleListeners.delete(listener)
+}
+
+/** 누군가 몸짓을 시작할 때 알림을 받는다. */
+export function onGesture(listener: (c: CharacterState, type: GestureType) => void): () => void {
+  gestureListeners.add(listener)
+  return () => gestureListeners.delete(listener)
+}
