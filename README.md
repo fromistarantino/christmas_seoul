@@ -3,6 +3,12 @@
 눈 내리는 광화문 일대에 작고 귀여운 캐릭터로 들어와, 말 없이 머무는 3D 웹사이트.
 전체 기획은 [PROJECT_BRIEF.md](./PROJECT_BRIEF.md)에 있다.
 
+## 사이트 주소
+
+main 브랜치에 커밋이 올라오면 1~2분 뒤 아래 주소에 자동으로 게시된다.
+
+https://fromistarantino.github.io/christmas_seoul/
+
 ## 내 컴퓨터에서 실행하기
 
 Node.js(자바스크립트 실행 프로그램)와 git이 설치되어 있어야 한다.
