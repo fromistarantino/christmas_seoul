@@ -46,8 +46,14 @@ const HANDLED_KEYS = new Set([
   'KeyQ', 'KeyE', 'KeyF',
 ])
 
+/** 음량 막대처럼 키보드를 직접 쓰는 칸에 초점이 있는지 */
+function isFormField(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
+}
+
 function onKeyDown(e: KeyboardEvent) {
   if (e.ctrlKey || e.metaKey || e.altKey) return
+  if (isFormField(e.target)) return
   if (!HANDLED_KEYS.has(e.code)) return
   // 방향키로 페이지가 스크롤되지 않게 한다.
   e.preventDefault()

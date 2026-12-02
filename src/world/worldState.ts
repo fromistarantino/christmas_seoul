@@ -85,9 +85,15 @@ function hasSnowCover(nowMs: number): boolean {
   return nowMs - stoppedAtMs < SNOW_COVER_SECONDS * 1000
 }
 
+/** 관리자가 고른 음악. serial은 고를 때마다 1씩 늘어서, 같은 곡을 다시 골라도 알아챌 수 있다. */
+let music = { trackIndex: 0, serial: 0 }
+
 const listeners = new Set<() => void>()
+/** 상태가 바뀐 횟수. 화면이 '무언가 바뀌었는지' 알아채는 데 쓴다. */
+let version = 0
 
 function notify() {
+  version++
   for (const fn of listeners) fn()
 }
 
@@ -158,6 +164,19 @@ export const world = {
       fromAmount: instant ? SNOW_AMOUNT[level] : snowAmountAt(now),
       changedAtMs: now,
     }
+    notify()
+  },
+
+  // ---------- 음악 ----------
+
+  /** 관리자가 마지막으로 고른 곡 */
+  getMusicSelection(): { trackIndex: number; serial: number } {
+    return music
+  },
+
+  /** 재생할 곡을 고른다. (관리자 기능) */
+  selectMusicTrack(trackIndex: number) {
+    music = { trackIndex, serial: music.serial + 1 }
     notify()
   },
 
@@ -244,6 +263,11 @@ export const world = {
     const now = Date.now()
     tickNpcs(now, dt, getCharacter(LOCAL_ID))
     pruneSnowmen(now)
+  },
+
+  /** 상태가 바뀐 횟수 */
+  getVersion(): number {
+    return version
   },
 
   /** 상태가 바뀔 때 알림을 받는다. 돌려받은 함수를 부르면 알림이 해제된다. */

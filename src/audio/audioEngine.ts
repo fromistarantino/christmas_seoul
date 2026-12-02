@@ -38,6 +38,8 @@ let state: SoundState = {
   trackIndex: playlist.length > 0 ? 0 : -1,
 }
 const listeners = new Set<() => void>()
+/** 마지막으로 반영한 관리자의 곡 선택 번호 */
+let appliedMusicSerial = world.getMusicSelection().serial
 
 function setState(patch: Partial<SoundState>) {
   state = { ...state, ...patch }
@@ -63,6 +65,8 @@ function playTrack(index: number) {
   const i = ((index % playlist.length) + playlist.length) % playlist.length
   setState({ trackIndex: i })
   musicElement.src = trackUrl(playlist[i])
+  // 소리가 꺼져 있으면 곡만 바꿔 두고, 다시 켤 때 재생한다.
+  if (!state.on) return
   // 재생이 막히거나 실패해도 오류로 멈추지 않는다.
   musicElement.play().catch(() => {})
 }
@@ -122,6 +126,15 @@ function createGraph() {
   syncWithWorld()
   window.setInterval(syncWithWorld, 400)
 }
+
+// 관리자가 곡을 고르면 그 곡을 튼다. 아직 소리를 시작하지 않았으면 시작할 곡만 바꿔 둔다.
+world.subscribe(() => {
+  const selection = world.getMusicSelection()
+  if (selection.serial === appliedMusicSerial || playlist.length === 0) return
+  appliedMusicSerial = selection.serial
+  if (state.started) playTrack(selection.trackIndex)
+  else setState({ trackIndex: ((selection.trackIndex % playlist.length) + playlist.length) % playlist.length })
+})
 
 export const audioEngine = {
   /** 재생목록 (public/audio 폴더에서 자동으로 만들어진다) */
@@ -184,8 +197,4 @@ export const audioEngine = {
     playSnowStep(ctx, muffle)
   },
 
-  /** 재생목록에서 곡을 골라 재생한다. (관리자 기능) */
-  playTrack(index: number) {
-    playTrack(index)
-  },
 }

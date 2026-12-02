@@ -1,4 +1,5 @@
 import { Canvas } from '@react-three/fiber'
+import { AdminPanel, isAdminMode } from './admin/AdminPanel'
 import { Atmosphere } from './scene/Atmosphere'
 import { Effects } from './scene/Effects'
 import { OtherCharacters } from './character/OtherCharacters'
@@ -55,6 +56,9 @@ export default function App() {
       <SoundControl />
       <TimeIcon />
       <KeyHints />
+
+      {/* 숨겨진 관리자 패널: 주소 뒤에 ?admin=1 을 붙였을 때만 나온다 */}
+      {isAdminMode() && <AdminPanel />}
     </>
   )
 }

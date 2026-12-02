@@ -7,9 +7,8 @@
  *   ?snow=heavy    눈의 단계를 정한다 (none / light / heavy)
  *   ?debug=1       개발자 도구에서 window.__world로 월드 상태를 볼 수 있다
  *
- * 테스트용 키: 1 = 눈 그침, 2 = 눈 조금, 3 = 눈 펑펑
- *
- * 5단계에서 관리자 패널이 생기면 이 파일은 없앤다.
+ * 날씨, 시간, 음악은 관리자 패널(?admin=1)에서 바꾼다.
+ * 이 옵션들은 화면을 빠르게 확인하기 위한 것이며, 배포 단계에서 없앤다.
  */
 import { PHASES, PHASE_START, type PhaseId } from '../world/clock'
 import { world, type SnowLevel } from '../world/worldState'
@@ -39,10 +38,4 @@ export function applyDevParams() {
 
   const snow = params.get('snow') as SnowLevel | null
   if (snow && SNOW_LEVELS.includes(snow)) world.setSnowLevel(snow, true)
-
-  window.addEventListener('keydown', (e) => {
-    if (e.key === '1') world.setSnowLevel('none')
-    if (e.key === '2') world.setSnowLevel('light')
-    if (e.key === '3') world.setSnowLevel('heavy')
-  })
 }

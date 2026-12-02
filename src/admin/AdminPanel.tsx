@@ -1,0 +1,175 @@
+/**
+ * 관리자 패널: 날씨, 시간, 음악을 바꾼다.
+ * 테스트 단계에서는 주소 뒤에 ?admin=1 을 붙이면 열린다.
+ * 배포 단계에서는 서버가 비밀번호를 확인한 사람에게만 열어 준다.
+ *
+ * 이 패널은 월드 상태만 바꾼다. 그래서 동시 접속이 되면 모든 접속자에게 똑같이 적용된다.
+ */
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { audioEngine } from '../audio/audioEngine'
+import {
+  CYCLE_SECONDS,
+  PHASES,
+  clockHoursToCycle,
+  cycleToClockHours,
+  formatClock,
+} from '../world/clock'
+import { world, type SnowLevel } from '../world/worldState'
+
+/** 주소에 ?admin=1 이 붙어 있는지 */
+export function isAdminMode(): boolean {
+  return new URLSearchParams(window.location.search).get('admin') === '1'
+}
+
+const SNOW_OPTIONS: { level: SnowLevel; label: string }[] = [
+  { level: 'none', label: '그침' },
+  { level: 'light', label: '조금' },
+  { level: 'heavy', label: '펑펑' },
+]
+
+/** 자주 쓰는 시각: [이름, 시계 시각(시)] */
+const TIME_PRESETS: [string, number][] = [
+  ['낮 12시', 12],
+  ['노을 6시', 18],
+  ['밤 10시', 22],
+  ['새벽 6시 반', 6.5],
+]
+
+export function AdminPanel() {
+  // 날씨나 시간 고정 여부가 바뀌면 다시 그린다.
+  useSyncExternalStore(world.subscribe, world.getVersion)
+  const sound = useSyncExternalStore(audioEngine.subscribe, audioEngine.getState)
+  const [open, setOpen] = useState(true)
+
+  // 흐르는 시각을 1초에 네 번 읽어 화면에 보여 준다.
+  const [cycle, setCycle] = useState(() => world.getCycleSeconds())
+  useEffect(() => {
+    const id = window.setInterval(() => setCycle(world.getCycleSeconds()), 250)
+    return () => window.clearInterval(id)
+  }, [])
+
+  const frozen = world.isTimeFrozen()
+  const snowLevel = world.getSnowLevel()
+  const phase = world.getPhase()
+
+  const freezeAt = (cycleSeconds: number) => {
+    world.freezeTimeAt(cycleSeconds)
+    setCycle(world.getCycleSeconds())
+  }
+
+  if (!open) {
+    return (
+      <button type="button" className="admin-toggle" onClick={() => setOpen(true)}>
+        관리자
+      </button>
+    )
+  }
+
+  return (
+    <aside className="admin-panel" aria-label="관리자 패널">
+      <header className="admin-header">
+        <strong>관리자</strong>
+        <button type="button" className="admin-close" onClick={() => setOpen(false)} aria-label="패널 접기">
+          접기
+        </button>
+      </header>
+
+      <section>
+        <h3>날씨</h3>
+        <div className="admin-row">
+          {SNOW_OPTIONS.map((option) => (
+            <button
+              type="button"
+              key={option.level}
+              className={option.level === snowLevel ? 'admin-button is-active' : 'admin-button'}
+              onClick={() => world.setSnowLevel(option.level)}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+        <p className="admin-note">바꾸면 10초에 걸쳐 서서히 넘어갑니다.</p>
+      </section>
+
+      <section>
+        <h3>시간</h3>
+        <p className="admin-clock">
+          {formatClock(cycleToClockHours(cycle))}
+          <span>
+            {phase.label} · {frozen ? '고정됨' : '흐르는 중'}
+          </span>
+        </p>
+        <input
+          className="admin-slider"
+          type="range"
+          min={0}
+          max={CYCLE_SECONDS - 1}
+          step={1}
+          value={Math.floor(cycle)}
+          aria-label="하루 중 시각"
+          onChange={(e) => freezeAt(Number(e.target.value))}
+          onPointerUp={(e) => e.currentTarget.blur()}
+        />
+        {/* 막대 아래의 시간대 눈금: 길이에 비례해 나눈다 */}
+        <div className="admin-phases" aria-hidden="true">
+          {PHASES.map((p) => (
+            <span key={p.id} style={{ flexGrow: p.seconds }}>
+              {p.label}
+            </span>
+          ))}
+        </div>
+        <div className="admin-row admin-wrap">
+          {TIME_PRESETS.map(([label, hours]) => (
+            <button
+              type="button"
+              key={label}
+              className="admin-button"
+              onClick={() => freezeAt(clockHoursToCycle(hours))}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="admin-row">
+          <button
+            type="button"
+            className={frozen ? 'admin-button is-active' : 'admin-button'}
+            onClick={() => freezeAt(world.getCycleSeconds())}
+          >
+            지금 시각에 고정
+          </button>
+          <button
+            type="button"
+            className={frozen ? 'admin-button' : 'admin-button is-active'}
+            onClick={() => world.resumeTime()}
+          >
+            흐름 재개
+          </button>
+        </div>
+      </section>
+
+      <section>
+        <h3>음악</h3>
+        {audioEngine.playlist.length === 0 ? (
+          <p className="admin-note">public/audio 폴더에 음악 파일이 없습니다.</p>
+        ) : (
+          <ol className="admin-tracks">
+            {audioEngine.playlist.map((track, i) => (
+              <li key={track.file}>
+                <button
+                  type="button"
+                  className={i === sound.trackIndex ? 'admin-track is-active' : 'admin-track'}
+                  onClick={() => world.selectMusicTrack(i)}
+                >
+                  <span>{track.title}</span>
+                  <small>{track.composer}</small>
+                </button>
+              </li>
+            ))}
+          </ol>
+        )}
+        {!sound.on && <p className="admin-note">소리가 꺼져 있습니다. 왼쪽 위 음표 버튼을 켜면 들립니다.</p>}
+      </section>
+    </aside>
+  )
+}

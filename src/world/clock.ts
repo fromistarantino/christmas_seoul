@@ -56,3 +56,57 @@ export function phaseAt(cycleSeconds: number): PhaseInfo {
   const first = PHASES[0]
   return { id: first.id, label: first.label, progress: 0 }
 }
+
+/**
+ * 가상의 시계.
+ * 하루 30분을 실제 겨울 하루의 시각에 대응시켜 "밤 10시"처럼 말할 수 있게 한다.
+ * 각 시간대가 시작하는 시계 시각(시): 낮 7:30, 초저녁 17:00, 밤 19:00, 새벽 5:30
+ */
+const PHASE_CLOCK_START: Record<PhaseId, number> = { day: 7.5, dusk: 17, night: 19, dawn: 5.5 }
+
+function nextPhase(index: number): PhaseDef {
+  return PHASES[(index + 1) % PHASES.length]
+}
+
+/** 시간대 하나가 시계로 몇 시간에 해당하는지 */
+function phaseClockHours(index: number): number {
+  const from = PHASE_CLOCK_START[PHASES[index].id]
+  const to = PHASE_CLOCK_START[nextPhase(index).id]
+  return (to - from + 24) % 24
+}
+
+/** 하루 안 시각(초)을 시계 시각(0~24시, 소수)으로 바꾼다. */
+export function cycleToClockHours(cycleSeconds: number): number {
+  let t = wrapCycle(cycleSeconds)
+  for (let i = 0; i < PHASES.length; i++) {
+    const p = PHASES[i]
+    if (t < p.seconds) {
+      return (PHASE_CLOCK_START[p.id] + (t / p.seconds) * phaseClockHours(i)) % 24
+    }
+    t -= p.seconds
+  }
+  return PHASE_CLOCK_START.day
+}
+
+/** 시계 시각(0~24시)을 하루 안 시각(초)으로 바꾼다. */
+export function clockHoursToCycle(hours: number): number {
+  const h = ((hours % 24) + 24) % 24
+  let start = 0
+  for (let i = 0; i < PHASES.length; i++) {
+    const p = PHASES[i]
+    const offset = (h - PHASE_CLOCK_START[p.id] + 24) % 24
+    const span = phaseClockHours(i)
+    if (offset < span) return start + (offset / span) * p.seconds
+    start += p.seconds
+  }
+  return 0
+}
+
+/** 시계 시각을 "오후 10:00" 같은 글자로 만든다. */
+export function formatClock(hours: number): string {
+  const totalMinutes = Math.round(hours * 60) % (24 * 60)
+  const h = Math.floor(totalMinutes / 60)
+  const m = totalMinutes % 60
+  const h12 = h % 12 === 0 ? 12 : h % 12
+  return `${h < 12 ? '오전' : '오후'} ${h12}:${String(m).padStart(2, '0')}`
+}

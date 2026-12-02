@@ -45,6 +45,8 @@ export function SoundControl() {
         value={sound.volume}
         aria-label="음량"
         onChange={(e) => audioEngine.setVolume(Number(e.target.value))}
+        // 조절을 마치면 초점을 풀어서, 방향키가 다시 시점 조작에 쓰이게 한다.
+        onPointerUp={(e) => e.currentTarget.blur()}
       />
     </div>
   )
