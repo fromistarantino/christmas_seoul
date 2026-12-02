@@ -33,7 +33,19 @@ export interface WarmSource {
   strength: number
   /** 한쪽으로 길게 쏟아지는 빛일 때: 방향(라디안)과 길이 배율. 가게 문 앞에 쓴다 */
   stretch?: { angle: number; length: number }
+  /** 빛의 무리. 무리마다 켜진 정도를 따로 바꿀 수 있다(가게는 심야에 어두워진다). 기본은 'lamp' */
+  group?: WarmGroup
 }
+
+/** 빛의 무리: 가로등 / 가게 문과 진열창 / 포장마차 */
+export type WarmGroup = 'lamp' | 'shop' | 'stall'
+
+/** 지도에 그릴 빛의 자리 전체. 거점(포장마차, 가게 문 등)이 생기면 여기에 더하고 refreshWarmMap()을 부른다 */
+export const warmSources: WarmSource[] = []
+
+/** 무리별로 켜진 정도 (0~1). setWarmGroupLevel로 바꾼다 */
+const groupLevel: Record<WarmGroup, number> = { lamp: 1, shop: 1, stall: 1 }
+let dirty = false
 
 /** 기본 조명색: 2700K대의 따뜻한 전구색 */
 export const LAMP_COLOR = '#ffb46b'
@@ -70,8 +82,44 @@ export const warmUniforms = {
   uFlash: { value: new Color(0, 0, 0) },
 }
 
-/** 빛의 자리들을 지도에 다시 그린다. 자리가 바뀔 때만 부른다. */
-export function drawWarmMap(sources: WarmSource[]) {
+/**
+ * 어떤 자리에 따뜻한 빛이 얼마나 오는지 대강 알려 준다 (0~1).
+ * 캐릭터가 '불빛 가까이 있는지'처럼 코드에서 물어볼 때 쓴다. 지도의 무리 밝기는 반영하지 않는다.
+ */
+export function warmthAt(x: number, z: number): number {
+  let total = 0
+  for (const source of warmSources) {
+    const d = Math.hypot(source.x - x, source.z - z) / source.radius
+    if (d < 1) total += source.strength * (1 - d) * (1 - d)
+  }
+  return Math.min(total, 1)
+}
+
+/** 빛의 자리가 바뀌었을 때 부른다. 다음 프레임에 지도를 다시 그린다. */
+export function refreshWarmMap() {
+  dirty = true
+}
+
+/**
+ * 한 무리의 빛이 켜진 정도를 바꾼다. 매 프레임 불러도 된다.
+ * 눈에 띄게(5% 넘게) 달라졌을 때만 지도를 다시 그린다.
+ */
+export function setWarmGroupLevel(group: WarmGroup, level: number) {
+  const stepped = Math.round(Math.min(Math.max(level, 0), 1) * 20) / 20
+  if (stepped === groupLevel[group]) return
+  groupLevel[group] = stepped
+  dirty = true
+}
+
+/** 다시 그릴 일이 있으면 그린다. env가 프레임마다 한 번 부른다. */
+export function flushWarmMap() {
+  if (!dirty) return
+  dirty = false
+  drawWarmMap(warmSources)
+}
+
+/** 빛의 자리들을 지도에 다시 그린다. */
+function drawWarmMap(sources: WarmSource[]) {
   const ctx = canvas.getContext('2d')!
   ctx.globalCompositeOperation = 'source-over'
   ctx.fillStyle = '#000'
@@ -88,6 +136,8 @@ export function drawWarmMap(sources: WarmSource[]) {
     const py = (source.z - top) * scale
     const radius = source.radius * scale
     if (px < -radius || py < -radius || px > RESOLUTION + radius || py > RESOLUTION + radius) continue
+    const strength = source.strength * groupLevel[source.group ?? 'lamp']
+    if (strength <= 0.004) continue
     color.set(source.color)
     const rgb = `${Math.round(color.r * 255)},${Math.round(color.g * 255)},${Math.round(color.b * 255)}`
     ctx.save()
@@ -98,9 +148,9 @@ export function drawWarmMap(sources: WarmSource[]) {
     }
     // 가운데가 밝고 바깥으로 갈수록 부드럽게 사라진다.
     const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, radius)
-    gradient.addColorStop(0, `rgba(${rgb},${source.strength})`)
-    gradient.addColorStop(0.25, `rgba(${rgb},${source.strength * 0.55})`)
-    gradient.addColorStop(0.6, `rgba(${rgb},${source.strength * 0.16})`)
+    gradient.addColorStop(0, `rgba(${rgb},${strength})`)
+    gradient.addColorStop(0.25, `rgba(${rgb},${strength * 0.55})`)
+    gradient.addColorStop(0.6, `rgba(${rgb},${strength * 0.16})`)
     gradient.addColorStop(1, `rgba(${rgb},0)`)
     ctx.fillStyle = gradient
     ctx.beginPath()

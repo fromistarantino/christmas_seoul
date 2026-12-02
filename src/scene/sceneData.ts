@@ -5,7 +5,10 @@
  */
 import {
   forEachOpenCell,
+  groundHeight,
   isOpenAround,
+  isSolid,
+  isWalkable,
   loadWalkArea,
   setFixedObstacles,
   snapToWalkable,
@@ -13,7 +16,7 @@ import {
   type RoundObstacle,
 } from '../world/walkArea'
 import { seededRandom, TREE_POSITION } from './layout'
-import { drawWarmMap, LAMP_COLOR, type WarmSource } from './warmLight'
+import { LAMP_COLOR, refreshWarmMap, warmSources } from './warmLight'
 
 export interface TreeSpot {
   x: number
@@ -39,17 +42,83 @@ export interface LampPost {
 /** 새로 세우는 가로등의 높이(m) */
 export const LAMP_POST_HEIGHT = 4.2
 
+/** 가게 문 앞: 건물 벽 바로 앞의 자리와, 벽에서 길 쪽으로 나오는 방향 */
+export interface DoorSpot {
+  x: number
+  y: number
+  z: number
+  /** 벽에서 바깥(길)으로 향하는 방향 */
+  nx: number
+  nz: number
+}
+
+/** 길 위를 건너가는 전구줄 하나: 양 끝의 자리 */
+export interface StringSpan {
+  from: [number, number, number]
+  to: [number, number, number]
+}
+
+/** 김이 올라오는 자리 */
+export interface SteamSource {
+  x: number
+  y: number
+  z: number
+  /** 김 덩어리의 크기(m)와 올라가는 높이(m) */
+  size: number
+  rise: number
+}
+
+/** 소품 하나를 놓는 자리 */
+export interface PropSpot {
+  x: number
+  y: number
+  z: number
+  /** 돌린 각도(라디안)와 크기 배율 */
+  turn: number
+  scale: number
+}
+
 export const sceneData = {
   trees: [] as TreeSpot[],
   lights: [] as LightSpot[],
   lampPosts: [] as LampPost[],
-  /** 따뜻한 빛 지도에 그릴 빛의 자리. 거점(포장마차, 가게 문 등)이 생기면 여기에 더한다 */
-  warmSources: [] as WarmSource[],
+  doors: [] as DoorSpot[],
+  strings: [] as StringSpan[],
+  /** 맨홀과 환풍구에서 올라오는 김 */
+  steam: [] as SteamSource[],
+  /** 소품 자리: 이름은 props/Decor.tsx의 모델 목록과 짝을 이룬다 */
+  decor: {} as Record<string, PropSpot[]>,
+  /** 소품 가운데 스스로 빛나는 것(작은 트리의 전구, 등불)의 자리 */
+  decorGlows: [] as { x: number; y: number; z: number; size: number; color: [number, number, number] }[],
+  /** 따뜻한 빛 지도에 그릴 빛의 자리 (warmLight.ts의 목록과 같은 것) */
+  warmSources,
+  /** 통과할 수 없는 둥근 장애물. 거점이 생기면 여기에 더하고 applyObstacles()를 부른다 */
+  obstacles: [] as RoundObstacle[],
 }
 
-/** 빛의 자리가 바뀌었을 때 따뜻한 빛 지도를 다시 그린다. */
-export function refreshWarmMap() {
-  drawWarmMap(sceneData.warmSources)
+/** 장애물 목록이 바뀌었을 때 걷는 구역에 알린다. */
+export function applyObstacles() {
+  setFixedObstacles(sceneData.obstacles)
+}
+
+/** 소품 자리를 하나 더한다. */
+export function addDecor(name: string, x: number, z: number, turn = 0, scale = 1, lift = 0) {
+  ;(sceneData.decor[name] ??= []).push({ x, y: groundHeight(x, z) + lift, z, turn, scale })
+}
+
+/** (x, z)에서 사방을 둘러봐 더 트인 쪽의 방향(라디안, 0 = +z)을 돌려준다. */
+export function openDirection(x: number, z: number, reach = 2.5): number {
+  let sx = 0
+  let sz = 0
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2
+    for (let r = 0.75; r <= reach; r += 0.75) {
+      if (!isWalkable(x + Math.sin(a) * r, z + Math.cos(a) * r)) break
+      sx += Math.sin(a)
+      sz += Math.cos(a)
+    }
+  }
+  return Math.atan2(sx, sz)
 }
 
 /** 후보들 중에서 서로 minGap 넘게 떨어진 것만 차례로 고른다. */
@@ -142,16 +211,265 @@ export async function loadSceneData(): Promise<void> {
   sceneData.trees.push(...pickSpaced(shuffle(treeCandidates, rand), 9, 34, treeTaken))
 
   // 나무 줄기, 가로등 기둥, 큰 크리스마스 트리는 통과할 수 없다.
-  const obstacles: RoundObstacle[] = sceneData.trees.map((t) => ({ x: t.x, z: t.z, radius: 0.35 }))
+  const obstacles = sceneData.obstacles
+  obstacles.length = 0
+  for (const t of sceneData.trees) obstacles.push({ x: t.x, z: t.z, radius: 0.35 })
   for (const post of sceneData.lampPosts) obstacles.push({ x: post.x, z: post.z, radius: 0.22 })
   obstacles.push({ x: tree.x, z: tree.z, radius: 3.6 })
-  setFixedObstacles(obstacles)
 
   // 따뜻한 빛 지도: 가로등마다 둥근 빛을 그린다. 높은 조명일수록 넓고 옅게 퍼진다.
-  sceneData.warmSources = sceneData.lights.map((light) =>
-    light.y > 8
-      ? { x: light.x, z: light.z, radius: 24, color: LAMP_COLOR, strength: 0.5 }
-      : { x: light.x, z: light.z, radius: 12, color: LAMP_COLOR, strength: 0.8 },
-  )
+  warmSources.length = 0
+  for (const light of sceneData.lights) {
+    warmSources.push(
+      light.y > 8
+        ? { x: light.x, z: light.z, radius: 24, color: LAMP_COLOR, strength: 0.5 }
+        : { x: light.x, z: light.z, radius: 12, color: LAMP_COLOR, strength: 0.8 },
+    )
+  }
+
+  // 머무는 자리(모닥불, 포장마차 등)를 먼저 잡고, 그 둘레를 피해 장식을 놓는다.
+  const keepClear = planHubs()
+  planDoors(rand, keepClear)
+  planStrings(tree)
+  planSteam(rand, keepClear)
+  planDecor(rand, tree, keepClear)
+
+  applyObstacles()
   refreshWarmMap()
+}
+
+/** 가게 문 앞의 빛: 문에서 길 쪽으로 길게 쏟아지는 따뜻한 빛 */
+const SHOP_LIGHT = '#ffc07c'
+
+/**
+ * 가게 문 앞 자리를 찾는다: 건물 벽에 붙어 있고 앞이 트인 자리를 6.5m쯤마다 하나씩.
+ * 그 자리마다 문에서 쏟아지는 빛을 빛 지도에 더한다.
+ */
+function planDoors(rand: () => number, keepClear: RoundObstacle[]) {
+  const candidates: DoorSpot[] = []
+  forEachOpenCell(4, (x, z, y) => {
+    if (!isOpenAround(x, z, 0.45)) return
+    // 둘레 1.25m 안에 건물이 있는 방향을 모은다.
+    let sx = 0
+    let sz = 0
+    let hits = 0
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2
+      if (isSolid(x + Math.sin(a) * 1.25, z + Math.cos(a) * 1.25)) {
+        sx += Math.sin(a)
+        sz += Math.cos(a)
+        hits++
+      }
+    }
+    const length = Math.hypot(sx, sz)
+    if (hits < 2 || length < 1.2) return
+    const nx = -sx / length
+    const nz = -sz / length
+    // 벽 앞으로 3m는 트여 있어야 '길에 면한 가게 앞'으로 본다(좁은 틈은 건너뛴다).
+    if (!isWalkable(x + nx * 1.5, z + nz * 1.5) || !isWalkable(x + nx * 3, z + nz * 3)) return
+    candidates.push({ x, y, z, nx, nz })
+  })
+  sceneData.doors = pickSpaced(shuffle(candidates, rand), 6.5, 70, [...keepClear])
+  for (const door of sceneData.doors) {
+    warmSources.push({
+      x: door.x + door.nx * 1.2,
+      z: door.z + door.nz * 1.2,
+      radius: 5.5,
+      color: SHOP_LIGHT,
+      strength: 0.85,
+      // 지도 그림에서 +x가 0도이므로, 문이 향하는 방향으로 길게 늘인다.
+      stretch: { angle: Math.atan2(door.nz, door.nx), length: 1.7 },
+      group: 'shop',
+    })
+  }
+}
+
+/**
+ * 전구줄: 서로 9~19m 떨어진 가로등 둘을 골라, 그 사이 길 위로 전구줄을 건다.
+ * 가로등 하나에 줄은 둘까지만 걸어서 거미줄처럼 되지 않게 한다.
+ */
+function planStrings(tree: { x: number; z: number }) {
+  const posts = sceneData.lampPosts
+  const pairs: { a: number; b: number; score: number }[] = []
+  for (let a = 0; a < posts.length; a++) {
+    for (let b = a + 1; b < posts.length; b++) {
+      const dx = posts[b].x - posts[a].x
+      const dz = posts[b].z - posts[a].z
+      const length = Math.hypot(dx, dz)
+      if (length < 9 || length > 19) continue
+      // 줄 아래가 대부분 걸을 수 있는 길이어야 하고, 건물이나 큰 트리를 지나면 안 된다.
+      let open = 0
+      let blocked = false
+      const steps = Math.ceil(length)
+      for (let i = 1; i < steps; i++) {
+        const x = posts[a].x + (dx * i) / steps
+        const z = posts[a].z + (dz * i) / steps
+        if (isSolid(x, z) || Math.hypot(x - tree.x, z - tree.z) < 7) blocked = true
+        if (isWalkable(x, z)) open++
+      }
+      if (blocked || open < (steps - 1) * 0.85) continue
+      pairs.push({ a, b, score: Math.abs(length - 13) })
+    }
+  }
+  pairs.sort((p, q) => p.score - q.score)
+  const used = new Array(posts.length).fill(0)
+  sceneData.strings = []
+  for (const pair of pairs) {
+    if (sceneData.strings.length >= 34) break
+    if (used[pair.a] >= 2 || used[pair.b] >= 2) continue
+    used[pair.a]++
+    used[pair.b]++
+    const top = LAMP_POST_HEIGHT - 0.3
+    sceneData.strings.push({
+      from: [posts[pair.a].x, posts[pair.a].y + top, posts[pair.a].z],
+      to: [posts[pair.b].x, posts[pair.b].y + top, posts[pair.b].z],
+    })
+  }
+}
+
+/** 김이 올라오는 자리: 길 한가운데의 맨홀 몇 곳과, 가게 벽 아래의 환풍구 몇 곳 */
+function planSteam(rand: () => number, keepClear: RoundObstacle[]) {
+  const manholes: { x: number; y: number; z: number }[] = []
+  forEachOpenCell(8, (x, z, y) => {
+    if (y < 0.15 && isOpenAround(x, z, 1.8) && !isOpenAround(x, z, 4)) manholes.push({ x, y, z })
+  })
+  const taken = [...keepClear, { x: SPAWN_POINT.x, z: SPAWN_POINT.z }]
+  sceneData.steam = pickSpaced(shuffle(manholes, rand), 30, 7, taken).map((m) => ({
+    x: m.x, y: m.y + 0.05, z: m.z, size: 1.5, rise: 3.2,
+  }))
+  // 환풍구: 가게 문 다섯 곳에 하나꼴로, 벽에 바짝 붙은 낮은 자리
+  sceneData.doors.forEach((door, i) => {
+    if (i % 5 !== 2) return
+    sceneData.steam.push({ x: door.x - door.nx * 0.7, y: door.y + 0.5, z: door.z - door.nz * 0.7, size: 1.1, rise: 2.6 })
+  })
+}
+
+/** 작은 트리에 달린 전구색 */
+const TREE_BULB: [number, number, number] = [1.0, 0.74, 0.38]
+
+/**
+ * 장식을 놓는다: 가로등 밑동의 눈 더미와 화환, 가게 앞의 작은 트리·선물·등불,
+ * 큰 트리 둘레의 순록과 썰매, 길목의 트리 모델.
+ */
+function planDecor(rand: () => number, tree: { x: number; z: number }, keepClear: RoundObstacle[]) {
+  sceneData.decor = {}
+  sceneData.decorGlows = []
+  const blocked = (x: number, z: number, gap: number) =>
+    keepClear.some((k) => Math.hypot(k.x - x, k.z - z) < k.radius + gap)
+
+  // 가로등: 밑동마다 눈 더미, 두 개에 하나꼴로 기둥에 화환을 건다.
+  sceneData.lampPosts.forEach((post, i) => {
+    addDecor('snowPile', post.x, post.z, rand() * Math.PI * 2, 0.9 + rand() * 0.5)
+    if (i % 2 === 0) {
+      const facing = openDirection(post.x, post.z)
+      addDecor('wreath', post.x + Math.sin(facing) * 0.1, post.z + Math.cos(facing) * 0.1, facing, 0.95, 2.35)
+    }
+  })
+
+  // 가게 앞: 문 옆 벽 가까이에 작은 트리, 선물 더미, 등불을 번갈아 놓는다.
+  sceneData.doors.forEach((door, i) => {
+    // 벽을 따라 옆으로 조금 비켜난 자리 (문을 막지 않게). 한쪽이 막혀 있으면 반대쪽, 그다음엔 조금 앞쪽을 본다.
+    let x = 0
+    let z = 0
+    let found = false
+    for (const [side, back] of [[1, 0.55], [-1, 0.55], [1, 0.25], [-1, 0.25], [0, 0.4]]) {
+      x = door.x - door.nx * back - door.nz * side * 1.3
+      z = door.z - door.nz * back + door.nx * side * 1.3
+      if (isOpenAround(x, z, 0.3) && !blocked(x, z, 1)) {
+        found = true
+        break
+      }
+    }
+    if (!found) return
+    const facing = Math.atan2(door.nx, door.nz)
+    const kind = i % 4
+    if (kind === 0 || kind === 2) {
+      const scale = 0.72 + rand() * 0.2
+      addDecor(kind === 0 ? 'treeDecorated' : 'treeDecoratedSnow', x, z, rand() * Math.PI * 2, scale)
+      sceneData.obstacles.push({ x, z, radius: 0.4 })
+      // 작은 트리의 전구 몇 개
+      const y = groundHeight(x, z)
+      for (let b = 0; b < 7; b++) {
+        const up = 0.25 + (b / 7) * 0.65
+        const ring = (1 - up) * 0.62 * scale + 0.05
+        const a = b * 2.4
+        sceneData.decorGlows.push({
+          x: x + Math.cos(a) * ring, y: y + up * 2.29 * scale, z: z + Math.sin(a) * ring, size: 0.3, color: TREE_BULB,
+        })
+      }
+    } else if (kind === 1) {
+      const names = ['presentA', 'presentB', 'presentC']
+      for (let k = 0; k < 3; k++) {
+        const px = x + (rand() - 0.5) * 0.9
+        const pz = z + (rand() - 0.5) * 0.9
+        if (isOpenAround(px, pz, 0.15)) addDecor(names[k], px, pz, rand() * Math.PI, 0.8 + rand() * 0.5)
+      }
+    } else {
+      addDecor('lantern', x, z, facing, 1.15)
+      sceneData.obstacles.push({ x, z, radius: 0.25 })
+      sceneData.decorGlows.push({ x, y: groundHeight(x, z) + 1.62, z, size: 2.2, color: [1.0, 0.72, 0.42] })
+      warmSources.push({ x, z, radius: 5, color: LAMP_COLOR, strength: 0.6 })
+    }
+  })
+
+  // 큰 트리 둘레: 순록과 썰매, 호두까기 인형, 지팡이 사탕, 선물
+  const around: [string, number, number, number][] = [
+    // [이름, 트리에서 본 각도, 거리, 크기]
+    ['reindeer', 0.5, 5.3, 1.25],
+    ['sled', 0.82, 5.6, 1.5],
+    ['nutcracker', 2.0, 5.0, 1.5],
+    ['nutcracker', 2.9, 5.0, 1.5],
+    ['candyCane', 1.3, 4.7, 2.2],
+    ['candyCane', 1.55, 4.7, 2.2],
+    ['candyCane', 3.6, 4.7, 2.2],
+    ['presentA', 2.4, 4.6, 1.3],
+    ['presentB', 2.55, 5.0, 1.1],
+    ['presentC', 0.15, 4.8, 1.2],
+    ['snowmanHat', 4.3, 5.4, 1.2],
+  ]
+  for (const [name, angle, distance, scale] of around) {
+    const x = tree.x + Math.sin(angle) * distance
+    const z = tree.z + Math.cos(angle) * distance
+    if (!isOpenAround(x, z, 0.35)) continue
+    // 트리를 등지고 바깥을 보게 놓는다.
+    addDecor(name, x, z, angle, scale)
+    if (name === 'reindeer' || name === 'sled' || name === 'nutcracker' || name === 'snowmanHat') {
+      sceneData.obstacles.push({ x, z, radius: 0.4 })
+    }
+  }
+
+  // 길목의 트리 모델과 트리+선물 세트 (받은 에셋). 자리가 막혀 있으면 가까운 트인 곳으로 옮긴다.
+  const landmarks: [string, number, number, number][] = [
+    // [이름, x, z, 장애물 반지름]
+    ['modelTree', 12, -30, 1.3],
+    ['modelTree', -60, 45, 1.3],
+    ['modelScene', 20, -34, 1.5],
+  ]
+  for (const [name, lx, lz, radius] of landmarks) {
+    const spot = { x: lx, z: lz }
+    if (!snapToWalkable(spot, radius)) continue
+    addDecor(name, spot.x, spot.z, openDirection(spot.x, spot.z, 6), 1)
+    sceneData.obstacles.push({ x: spot.x, z: spot.z, radius })
+    warmSources.push({ x: spot.x, z: spot.z, radius: 9, color: '#ffbf70', strength: 0.5 })
+    if (name === 'modelTree') {
+      // 트리 모델을 감싸는 전구
+      const y = groundHeight(spot.x, spot.z)
+      for (let b = 0; b < 26; b++) {
+        const up = 0.12 + (b / 26) * 0.8
+        const ring = (1 - up) * 1.55 + 0.1
+        const a = b * 2.4
+        sceneData.decorGlows.push({
+          x: spot.x + Math.cos(a) * ring, y: y + up * 4.4, z: spot.z + Math.sin(a) * ring, size: 0.26, color: TREE_BULB,
+        })
+      }
+    }
+  }
+}
+
+/**
+ * 머무는 자리(거점)를 잡는다. 거점의 자리와 부품은 hubs.ts에 있다.
+ * 다른 장식이 거점을 침범하지 않도록, 비워 둘 둥근 구역들을 돌려준다.
+ */
+function planHubs(): RoundObstacle[] {
+  return []
 }

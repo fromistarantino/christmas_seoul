@@ -127,3 +127,42 @@ export function startBells(ctx: AudioContext, output: AudioNode): () => void {
   timer = window.setTimeout(ring, (25 + Math.random() * 15) * 1000)
   return () => window.clearTimeout(timer)
 }
+
+/**
+ * 작고 맑은 종소리: 큰 트리에 불이 켜지는 순간에 난다.
+ * 높은 음 몇 개가 차례로 울리는 썰매 방울 같은 소리다.
+ */
+export function playChime(ctx: AudioContext, output: AudioNode, loudness = 0.1) {
+  const notes = [1318.5, 1568, 2093, 2637] // 미, 솔, 도, 미
+  notes.forEach((frequency, i) => {
+    const when = ctx.currentTime + 0.02 + i * 0.16
+    for (const [ratio, level, decay] of [[1, 1, 1.6], [2.76, 0.35, 0.7], [5.4, 0.15, 0.35]] as const) {
+      const osc = ctx.createOscillator()
+      osc.frequency.value = frequency * ratio
+      const gain = ctx.createGain()
+      gain.gain.setValueAtTime(0, when)
+      gain.gain.linearRampToValueAtTime(level * loudness, when + 0.006)
+      gain.gain.exponentialRampToValueAtTime(0.0001, when + decay)
+      osc.connect(gain).connect(output)
+      osc.start(when)
+      osc.stop(when + decay + 0.1)
+    }
+  })
+}
+
+/** 낮고 긴 종소리 한 번: 자정을 알리는 종 (가까이에서 치는 큰 종) */
+export function playDeepBell(ctx: AudioContext, output: AudioNode, loudness = 0.16) {
+  const when = ctx.currentTime + 0.03
+  const base = 110
+  for (const [ratio, level, decay] of BELL_PARTIALS) {
+    const osc = ctx.createOscillator()
+    osc.frequency.value = base * ratio
+    const gain = ctx.createGain()
+    gain.gain.setValueAtTime(0, when)
+    gain.gain.linearRampToValueAtTime(level * loudness, when + 0.02)
+    gain.gain.exponentialRampToValueAtTime(0.0001, when + decay * 1.8)
+    osc.connect(gain).connect(output)
+    osc.start(when)
+    osc.stop(when + decay * 1.8 + 0.1)
+  }
+}

@@ -13,7 +13,7 @@
     "source": "https://sketchfab.com/3d-models/christmas-tree-2-7529dc05f04847b798f2ee89bc4dd5ca",
     "license": "CC BY 4.0",
     "files": "props/christmas-tree.glb",
-    "note": "파일 안의 저작권 정보로 확인함. 사이트에 쓰면 저작자 표시가 필수다. 텍스처 크기를 줄이고 압축함."
+    "note": "파일 안의 저작권 정보로 확인함. 사이트에 쓰는 동안 저작자 표시가 필수라 크레딧 화면에 표시한다. 텍스처 크기를 줄이고 압축했으며, 재질을 웹에서 읽을 수 있는 방식(금속-거칠기)으로 바꿨다."
   },
   {
     "title": "Bench",

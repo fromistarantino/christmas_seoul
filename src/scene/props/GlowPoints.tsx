@@ -22,6 +22,8 @@ export interface GlowPoint {
   size: number
   /** 켜지는 순서 (0 = 가장 먼저, 1 = 가장 나중) */
   order: number
+  /** 숨 쉬는 박자 (0~1). 같은 값을 준 점들은 함께 밝아졌다 어두워진다. 없으면 점마다 다르다 */
+  phase?: number
 }
 
 const vertexShader = /* glsl */ `
@@ -33,6 +35,7 @@ const vertexShader = /* glsl */ `
   uniform float uTime;
   uniform float uScale;
   uniform float uTwinkle;
+  uniform float uBreathe;
   uniform float uSizeBoost;
   uniform float uFogNear;
   uniform float uFogFar;
@@ -44,6 +47,8 @@ const vertexShader = /* glsl */ `
     float on = smoothstep(aOrder * 0.9, aOrder * 0.9 + 0.1, uLevel);
     // 전구마다 다른 박자로 느리게 반짝인다
     float twinkle = 1.0 - uTwinkle * (0.5 + 0.5 * sin(uTime * (0.5 + aPhase * 1.3) + aPhase * 50.0));
+    // 숨 쉬기: 깜빡이지 않고, 6~8초에 한 번 천천히 밝아졌다 어두워진다
+    twinkle *= 1.0 - uBreathe * (0.5 + 0.5 * sin(uTime * 0.85 + aPhase * 6.2832));
 
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mv;
@@ -86,6 +91,12 @@ interface GlowPointsProps {
   intensity?: number
   /** 반짝임의 정도 (0 = 안 반짝임, 1 = 완전히 꺼졌다 켜짐) */
   twinkle?: number
+  /** 숨 쉬듯 천천히 밝아졌다 어두워지는 정도 (0~1). 깜빡임 대신 쓴다 */
+  breathe?: number
+  /** 켜진 정도를 따로 정한다. 없으면 가로등과 함께 켜진다(env.lampLevel) */
+  level?: () => number
+  /** 전체 밝기에 곱하는 값 (트리의 점등 연출 같은 데 쓴다) */
+  gain?: () => number
   /** 가운데 알맹이의 크기 (0~1, 점 전체에 대한 비율) */
   core?: number
   /** 눈이 많이 올 때 빛이 더 넓게 번지는 정도 */
@@ -96,6 +107,9 @@ export function GlowPoints({
   points,
   intensity = 1,
   twinkle = 0.3,
+  breathe = 0,
+  level,
+  gain,
   core = 0.35,
   snowSpread = 0.6,
 }: GlowPointsProps) {
@@ -112,7 +126,7 @@ export function GlowPoints({
       sizes[i] = p.size
       orders[i] = p.order
       // 점마다 다른 반짝임 박자 (자리에서 계산해 항상 같은 값이 나온다)
-      phases[i] = Math.abs(Math.sin(i * 12.9898 + p.position[0] * 78.233)) % 1
+      phases[i] = p.phase ?? Math.abs(Math.sin(i * 12.9898 + p.position[0] * 78.233)) % 1
     })
     const g = new BufferGeometry()
     g.setAttribute('position', new BufferAttribute(positions, 3))
@@ -133,6 +147,7 @@ export function GlowPoints({
           uTime: { value: 0 },
           uScale: { value: 500 },
           uTwinkle: { value: twinkle },
+          uBreathe: { value: breathe },
           uSizeBoost: { value: 1 },
           uIntensity: { value: intensity },
           uCore: { value: core },
@@ -143,13 +158,15 @@ export function GlowPoints({
         depthWrite: false,
         blending: AdditiveBlending,
       }),
-    [twinkle, intensity, core],
+    [twinkle, breathe, intensity, core],
   )
 
   useFrame((state) => {
     const u = material.uniforms
     const camera = state.camera as PerspectiveCamera
-    u.uLevel.value = env.lampLevel
+    const on = level ? level() : env.lampLevel
+    u.uLevel.value = on
+    u.uIntensity.value = intensity * (gain ? gain() : 1)
     u.uTime.value = state.clock.elapsedTime
     // 1m 크기의 물체가 1m 거리에서 화면에 몇 픽셀로 보이는지
     u.uScale.value =
@@ -157,7 +174,7 @@ export function GlowPoints({
     u.uSizeBoost.value = 1 + env.snow * snowSpread
     u.uFogNear.value = env.fogNear
     u.uFogFar.value = env.fogFar
-    material.visible = env.lampLevel > 0.001
+    material.visible = on > 0.001
   })
 
   return <points geometry={geometry} material={material} frustumCulled={false} />

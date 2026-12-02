@@ -433,6 +433,14 @@ body,
   font-weight: 600;
 }
 
+.credits-panel ul + h2 {
+  margin-top: 16px;
+}
+
+.credits-panel small {
+  overflow-wrap: anywhere;
+}
+
 .credits-panel ul {
   display: flex;
   flex-direction: column;

@@ -16,6 +16,7 @@ import {
 } from 'three'
 import { env } from './env'
 import { seededRandom } from './layout'
+import { SPOT_COUNT, warmUniforms } from './warmLight'
 
 /** 눈송이 개수 (펑펑 올 때 전부 보인다) */
 const FLAKE_COUNT = 9000
@@ -31,7 +32,14 @@ const vertexShader = /* glsl */ `
   uniform float uScale;
   uniform vec3 uCenter;
   uniform vec3 uBox;
+  uniform sampler2D uWarmMap;
+  uniform vec4 uWarmRect;
+  uniform float uWarmLevel;
+  uniform vec4 uSpotPos[SPOT_COUNT];
+  uniform vec3 uSpotColor[SPOT_COUNT];
+  uniform vec3 uFlash;
   varying float vAlpha;
+  varying vec3 vWarm;
 
   void main() {
     vec3 p = position * uBox;
@@ -44,7 +52,8 @@ const vertexShader = /* glsl */ `
 
     // 상자 밖으로 나가면 반대편으로 돌아온다.
     vec3 rel = mod(p - uCenter, uBox) - uBox * 0.5;
-    vec4 mv = modelViewMatrix * vec4(uCenter + rel, 1.0);
+    vec3 world = uCenter + rel;
+    vec4 mv = modelViewMatrix * vec4(world, 1.0);
     gl_Position = projectionMatrix * mv;
     float dist = max(-mv.z, 0.1);
 
@@ -59,18 +68,29 @@ const vertexShader = /* glsl */ `
     // 카메라 코앞의 눈송이는 화면을 가리지 않게 흐려진다.
     float near = smoothstep(0.6, 2.5, dist);
     vAlpha = shown * edge * near * clamp(px / 1.5, 0.35, 1.0);
+
+    // 가로등과 트리 가까이를 지나는 눈송이만 그 빛을 받아 호박색으로 빛난다(빛 지도를 다시 쓴다).
+    // 가로등 빛은 등 높이 아래에서만 닿는다.
+    vec3 warm = texture2D(uWarmMap, (world.xz - uWarmRect.xy) * uWarmRect.z).rgb
+      * uWarmLevel * (1.0 - smoothstep(3.0, 8.0, world.y));
+    for (int i = 0; i < SPOT_COUNT; i++) {
+      float fall = max(1.0 - distance(uSpotPos[i].xyz, world) / uSpotPos[i].w, 0.0);
+      warm += uSpotColor[i] * fall * fall;
+    }
+    vWarm = warm * 1.9 + uFlash * 1.5;
   }
 `
 
 const fragmentShader = /* glsl */ `
   uniform vec3 uColor;
   varying float vAlpha;
+  varying vec3 vWarm;
 
   void main() {
     float d = length(gl_PointCoord - 0.5) * 2.0;
     float a = smoothstep(1.0, 0.25, d) * vAlpha;
     if (a < 0.01) discard;
-    gl_FragColor = vec4(uColor, a * 0.9);
+    gl_FragColor = vec4(uColor + vWarm, a * 0.9);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -94,7 +114,9 @@ export function Snowfall() {
       new ShaderMaterial({
         vertexShader,
         fragmentShader,
+        defines: { SPOT_COUNT },
         uniforms: {
+          ...warmUniforms,
           uTime: { value: 0 },
           uFall: { value: 0 },
           uDrift: { value: new Vector2() },

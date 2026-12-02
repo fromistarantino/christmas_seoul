@@ -73,6 +73,8 @@ export function CityTrees() {
       const height = Math.min(tree.height, 11)
       const crown = Math.min(Math.max(tree.radius, 1.3), 3.6)
       const order = rand()
+      // 한 나무의 전구는 같은 박자로 숨 쉰다
+      const phase = rand()
       for (let i = 0; i < BULBS_PER_TREE; i++) {
         // 덩어리의 위쪽 반구에서 고르게 뽑는다(아래쪽은 잎에 가려 안 보인다).
         const upper = i % 3 === 0
@@ -87,6 +89,7 @@ export function CityTrees() {
           color: BULB_COLORS[Math.floor(rand() * BULB_COLORS.length)],
           size: 0.62,
           order: Math.min(Math.max(order + (rand() - 0.5) * 0.2, 0), 1),
+          phase,
         })
       }
     }
@@ -96,7 +99,8 @@ export function CityTrees() {
   if (trees.length === 0) return null
   return (
     <group>
-      <GlowPoints points={bulbs} intensity={1.5} twinkle={0.5} core={0.42} snowSpread={1.1} />
+      {/* 깜빡이지 않고, 나무마다 다른 박자로 숨 쉬듯 천천히 밝아졌다 어두워진다 */}
+      <GlowPoints points={bulbs} intensity={1.5} twinkle={0.08} breathe={0.42} core={0.42} snowSpread={1.1} />
       <instancedMesh ref={trunks} args={[undefined, undefined, trees.length]} castShadow>
         <cylinderGeometry args={[0.7, 1, 1, 7]} />
         <meshStandardMaterial color="#4a3a30" roughness={1} />

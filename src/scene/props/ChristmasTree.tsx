@@ -5,33 +5,39 @@
  */
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Color, MeshStandardMaterial, Object3D, type InstancedMesh, type Mesh, type MeshBasicMaterial } from 'three'
+import { Color, MathUtils, MeshStandardMaterial, Object3D, type InstancedMesh, type Mesh, type MeshBasicMaterial } from 'three'
 import { groundHeight } from '../../world/walkArea'
-import { env } from '../env'
+import { audioEngine } from '../../audio/audioEngine'
 import { TREE_HEIGHT, TREE_POSITION, seededRandom } from '../layout'
 import { addSnow } from '../snowMaterial'
+import { treeLight } from '../treeLight'
 import { setSpot, SPOT } from '../warmLight'
 import { GlowPoints, type GlowPoint } from './GlowPoints'
 
 /** 나무를 이루는 층의 수 */
 const TIER_COUNT = 7
 
+const treeLevel = () => treeLight.level
+const treeGain = () => treeLight.boost
+
 /** 높이 비율 f(0 = 맨 아래 가지, 1 = 꼭대기)에서의 나무 반지름 */
 function radiusAt(f: number, height: number): number {
   return height * 0.3 * (1 - f) + 0.12
 }
 
+// 기준 사진의 트리: 짙은 초록에 따뜻한 노란 전구, 금색 장식 구슬, 노란 별.
+// 색을 여러 가지로 섞으면 밤에 희게 뭉쳐 보여서, 노란 전구를 주로 쓰고 빨강을 조금만 섞는다.
 const BULB_COLORS: [number, number, number][] = [
-  [1.0, 0.82, 0.52], // 따뜻한 흰색
-  [1.0, 0.82, 0.52],
-  [1.0, 0.82, 0.52],
-  [1.0, 0.62, 0.25], // 금색
-  [1.0, 0.25, 0.2], // 빨강
-  [0.45, 0.9, 0.55], // 초록
-  [0.5, 0.72, 1.0], // 하늘색
+  [1.0, 0.76, 0.38], // 따뜻한 노랑
+  [1.0, 0.76, 0.38],
+  [1.0, 0.76, 0.38],
+  [1.0, 0.82, 0.5],
+  [1.0, 0.62, 0.24], // 금색
+  [1.0, 0.62, 0.24],
+  [1.0, 0.28, 0.2], // 빨강
 ]
 
-const ORNAMENT_COLORS = ['#d8343a', '#e9b23c', '#f0ece2', '#3f7fd0', '#c9457e', '#e07a2d']
+const ORNAMENT_COLORS = ['#e2a62e', '#e2a62e', '#f0c355', '#c9902a', '#d8343a', '#b02a30', '#f0ece2']
 const PRESENT_COLORS = ['#c8343a', '#2f8f6b', '#e9b23c', '#3f6fd0', '#f0ece2', '#b0528f']
 
 export function ChristmasTree() {
@@ -43,23 +49,40 @@ export function ChristmasTree() {
   const ribbons = useRef<InstancedMesh>(null)
   const star = useRef<Mesh>(null)
   const starMaterial = useRef<MeshBasicMaterial>(null)
-  const treeLight = useMemo(() => new Color('#ffb060'), [])
+  const starInner = useRef<MeshBasicMaterial>(null)
+  const treeGlow = useMemo(() => new Color('#ffb060'), [])
 
   const leaves = useMemo(() => {
     const material = new MeshStandardMaterial({
-      color: '#1d5a40',
-      emissive: '#3b7a4c',
+      color: '#174a31',
+      emissive: '#2c6a3e',
       emissiveIntensity: 0,
       roughness: 1,
       flatShading: true,
     })
-    addSnow(material)
+    // 가지 위의 눈은 조금만: 하얗게 덮이면 트리가 아니라 눈 더미로 보인다.
+    addSnow(material, { snowAmount: 0.16, warmth: 0.5 })
     return material
   }, [])
   const ornamentMaterial = useMemo(
-    () => new MeshStandardMaterial({ roughness: 0.25, metalness: 0.6, emissive: '#ffffff', emissiveIntensity: 0 }),
+    () => {
+      // 구슬은 스스로 빛나지 않고, 트리의 불빛을 넉넉히 받아 제 색(금색, 빨강)으로 빛난다.
+      const material = new MeshStandardMaterial({ roughness: 0.35, metalness: 0.2 })
+      addSnow(material, { snow: false, warmth: 1.7 })
+      return material
+    },
     [],
   )
+  const presentMaterial = useMemo(() => {
+    const material = new MeshStandardMaterial({ roughness: 0.7 })
+    addSnow(material, { snowAmount: 0.5 })
+    return material
+  }, [])
+  const ribbonMaterial = useMemo(() => {
+    const material = new MeshStandardMaterial({ color: '#f4e2a0', roughness: 0.5 })
+    addSnow(material, { snowAmount: 0.5 })
+    return material
+  }, [])
 
   // 층: 아래로 갈수록 넓고, 서로 조금씩 겹친다.
   const tiers = useMemo(() => {
@@ -80,7 +103,7 @@ export function ChristmasTree() {
     const rand = seededRandom(2412)
     const bulbs: GlowPoint[] = []
     // 전구 줄: 나선으로 여러 바퀴 감는다.
-    const count = 620
+    const count = 460
     for (let i = 0; i < count; i++) {
       const f = i / count
       const radius = radiusAt(f, H) * 1.02
@@ -92,19 +115,19 @@ export function ChristmasTree() {
           Math.sin(angle) * radius,
         ],
         color: BULB_COLORS[Math.floor(rand() * BULB_COLORS.length)],
-        size: 0.42 + rand() * 0.26,
+        size: 0.34 + rand() * 0.18,
         order: 0.1 + f * 0.45 + rand() * 0.1, // 아래에서 위로 켜진다
       })
     }
     // 금빛 띠: 전구와 반대 방향으로 감기는 촘촘한 작은 불빛
-    for (let i = 0; i < 520; i++) {
-      const f = i / 520
+    for (let i = 0; i < 320; i++) {
+      const f = i / 320
       const radius = radiusAt(f, H) * 1.05
       const angle = -f * Math.PI * 2 * 6 + 1.3
       bulbs.push({
         position: [Math.cos(angle) * radius, trunkTop + (H - trunkTop) * f, Math.sin(angle) * radius],
-        color: [1.0, 0.72, 0.3],
-        size: 0.3,
+        color: [1.0, 0.68, 0.26],
+        size: 0.24,
         order: 0.2 + f * 0.4,
       })
     }
@@ -123,8 +146,8 @@ export function ChristmasTree() {
     // 별의 빛 번짐과, 나무 전체를 감싸는 은은한 빛
     const glows: GlowPoint[] = [
       { position: [0, H + 0.9, 0], color: [1.0, 0.86, 0.5], size: 13, order: 0.75 },
-      { position: [0, H * 0.55, 0], color: [1.0, 0.72, 0.42], size: 42, order: 0.4 },
-      { position: [0, H * 0.2, 0], color: [1.0, 0.7, 0.4], size: 26, order: 0.3 },
+      { position: [0, H * 0.55, 0], color: [1.0, 0.7, 0.36], size: 30, order: 0.4 },
+      { position: [0, H * 0.2, 0], color: [1.0, 0.68, 0.34], size: 22, order: 0.3 },
     ]
     return { bulbs, glows, ornamentSpots }
   }, [H, trunkTop])
@@ -180,12 +203,18 @@ export function ChristmasTree() {
   }, [ornamentSpots, presentSpots])
 
   useFrame((state) => {
-    const on = env.lampLevel
+    // 트리의 불은 가로등과 따로 움직인다(treeLight.ts): 초저녁의 맨 마지막에 아래에서 위로 한꺼번에 켜진다.
+    const level = treeLight.level
+    const boost = treeLight.boost
+    // 켜지는 순간 작은 종소리가 난다.
+    if (treeLight.justLit) audioEngine.chime()
+    const on = MathUtils.smoothstep(level, 0.15, 0.85) * boost
     // 밤에 나무가 검은 덩어리로 보이지 않게, 전구 빛을 받은 것처럼 살짝 빛나게 한다.
-    leaves.emissiveIntensity = on * 0.45
-    // 장식 구슬은 제 색으로 은은하게 빛난다.
-    ornamentMaterial.emissiveIntensity = on * 0.35
-    if (starMaterial.current) starMaterial.current.color.setRGB(1.0, 0.82, 0.42).multiplyScalar(0.6 + on * 4.5)
+    leaves.emissiveIntensity = on * 0.22
+    // 별은 전구가 다 올라간 뒤 마지막에 켜진다.
+    const starOn = MathUtils.smoothstep(level, 0.72, 0.95) * boost
+    if (starMaterial.current) starMaterial.current.color.setRGB(1.0, 0.8, 0.36).multiplyScalar(0.6 + starOn * 4.5)
+    if (starInner.current) starInner.current.color.setRGB(1.0, 0.82, 0.4).multiplyScalar(0.5 + starOn * 1.8)
     // 별은 천천히 돌면서 숨 쉬듯 커졌다 작아진다.
     if (star.current) {
       star.current.rotation.y = state.clock.elapsedTime * 0.4
@@ -193,7 +222,7 @@ export function ChristmasTree() {
     }
     // 트리의 불빛이 주변 눈과 벽, 사람을 물들인다. 숨 쉬듯 아주 천천히 밝아졌다 어두워진다.
     const breathe = 1 + Math.sin(state.clock.elapsedTime * 0.9) * 0.05
-    setSpot(SPOT.tree, x, groundHeight(x, z) + H * 0.4, z, 34, treeLight, on * 1.25 * breathe)
+    setSpot(SPOT.tree, x, groundHeight(x, z) + H * 0.4, z, 34, treeGlow, on * 1.25 * breathe)
   })
 
   return (
@@ -217,13 +246,11 @@ export function ChristmasTree() {
       </instancedMesh>
 
       {/* 선물 상자와 리본 */}
-      <instancedMesh ref={presents} args={[undefined, undefined, presentSpots.length]} castShadow>
+      <instancedMesh ref={presents} args={[undefined, undefined, presentSpots.length]} material={presentMaterial} castShadow>
         <boxGeometry args={[1, 1, 1]} />
-        <meshStandardMaterial roughness={0.7} />
       </instancedMesh>
-      <instancedMesh ref={ribbons} args={[undefined, undefined, presentSpots.length]}>
+      <instancedMesh ref={ribbons} args={[undefined, undefined, presentSpots.length]} material={ribbonMaterial}>
         <boxGeometry args={[1, 1, 1]} />
-        <meshStandardMaterial color="#f4e2a0" roughness={0.5} />
       </instancedMesh>
 
       {/* 꼭대기의 별: 뾰족한 도형 둘을 엇갈려 겹쳤다 */}
@@ -234,12 +261,12 @@ export function ChristmasTree() {
         </mesh>
         <mesh rotation={[0, Math.PI / 4, Math.PI / 4]} scale={0.8}>
           <octahedronGeometry args={[1.15, 0]} />
-          <meshBasicMaterial color={[2.2, 1.8, 0.9]} />
+          <meshBasicMaterial ref={starInner} />
         </mesh>
       </group>
 
-      <GlowPoints points={bulbs} intensity={1.25} twinkle={0.6} core={0.45} snowSpread={1.0} />
-      <GlowPoints points={glows} intensity={0.14} twinkle={0.1} core={0.08} snowSpread={0.5} />
+      <GlowPoints points={bulbs} intensity={1.15} twinkle={0.35} breathe={0.2} core={0.45} snowSpread={1.0} level={treeLevel} gain={treeGain} />
+      <GlowPoints points={glows} intensity={0.1} twinkle={0.1} core={0.08} snowSpread={0.5} level={treeLevel} gain={treeGain} />
     </group>
   )
 }

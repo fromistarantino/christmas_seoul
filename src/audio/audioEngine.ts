@@ -7,7 +7,7 @@
 import playlist, { type Track } from 'virtual:playlist'
 import { createMood, sampleMood } from '../scene/mood'
 import { world } from '../world/worldState'
-import { playSnowStep, startBells, startCityHum } from './ambient'
+import { playChime, playDeepBell, playSnowStep, startBells, startCityHum } from './ambient'
 
 export interface SoundState {
   /** 한 번이라도 소리를 시작했는지 */
@@ -195,6 +195,18 @@ export const audioEngine = {
   footstep() {
     if (!ctx || !muffle || !state.on) return
     playSnowStep(ctx, muffle)
+  },
+
+  /** 작고 맑은 종소리 (트리에 불이 켜질 때) */
+  chime() {
+    if (!ctx || !muffle || !state.on) return
+    playChime(ctx, muffle)
+  },
+
+  /** 낮고 긴 종소리 (자정) */
+  deepBell() {
+    if (!ctx || !muffle || !state.on) return
+    playDeepBell(ctx, muffle)
   },
 
 }

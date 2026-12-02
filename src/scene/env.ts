@@ -11,6 +11,8 @@ import { moonDirection, sunDirection } from './celestial'
 import { createMood, sampleMood } from './mood'
 import { createSkyLook, sampleSky } from './skyPalette'
 import { snowUniforms } from './snowMaterial'
+import { updateTreeLight } from './treeLight'
+import { flushWarmMap, setWarmGroupLevel } from './warmLight'
 
 export const env = {
   /** 하루 중 지금 시각(초) */
@@ -81,6 +83,11 @@ function updateEnv() {
   // 눈 반짝임은 해(또는 달)의 빛을 받아 생긴다. 눈이 펑펑 오는 흐린 날에는 줄어든다.
   snowUniforms.uSparkle.value = env.mood.sparkle * (1 - env.snow * 0.6)
   snowUniforms.uSparkleColor.value.copy(env.look.light)
+  snowUniforms.uSceneTime.value = (performance.now() / 1000) % 3600
+
+  // 가게 문 앞의 빛은 창문과 함께 움직인다: 저녁에 가장 밝고, 심야에는 문 닫은 가게처럼 어둑하다.
+  setWarmGroupLevel('shop', MathUtils.clamp(0.18 + env.mood.windows * 1.0, 0, 1))
+  flushWarmMap()
 }
 
 // 화면이 처음 그려지기 전에도 값이 들어 있도록 한 번 계산해 둔다.
@@ -92,6 +99,7 @@ export function EnvDriver() {
     // 세계(NPC, 눈사람)를 먼저 한 걸음 진행시킨 뒤 환경 값을 계산한다.
     world.tick(Math.min(delta, 0.1))
     updateEnv()
+    updateTreeLight(env.t, Math.min(delta, 0.1), env.lampLevel)
   }, -10)
   return null
 }

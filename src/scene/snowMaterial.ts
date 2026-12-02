@@ -19,6 +19,8 @@ export const snowUniforms = {
   /** 눈 반짝임의 세기와 색 */
   uSparkle: { value: 0 },
   uSparkleColor: { value: new Color('#fff6e0') },
+  /** 흐르는 시간(초). 창문 속의 작은 움직임에 쓴다 */
+  uSceneTime: { value: 0 },
   ...warmUniforms,
 }
 
@@ -33,6 +35,12 @@ interface SceneShadingOptions {
   windows?: 'grid' | 'glass'
   /** 따뜻한 빛을 받는 정도 (기본 1). 캐릭터는 조금 더 받게 해서 어둠 속에서 살아나게 한다 */
   warmth?: number
+  /** 눈이 쌓이는 정도 (기본 1). 큰 트리처럼 눈에 하얗게 묻히면 안 되는 것은 줄인다 */
+  snowAmount?: number
+  /** 색의 진하기 (기본 1). 받은 소품의 원색이 도시 모델과 따로 놀지 않게 조금 낮춘다 */
+  saturation?: number
+  /** 가장자리에 도는 약한 빛 (기본 0). 캐릭터가 어두운 배경에서 떨어져 보이게 한다 */
+  rim?: number
 }
 
 /**
@@ -47,6 +55,9 @@ export function addSnow(material: MeshStandardMaterial, options: SceneShadingOpt
   if (options.windows === 'grid') defines.SNOW_WINDOWS_GRID = ''
   if (options.windows === 'glass') defines.SNOW_WINDOWS_GLASS = ''
   defines.SCENE_WARMTH = (options.warmth ?? 1).toFixed(3)
+  if (options.snowAmount !== undefined) defines.SCENE_SNOW_AMOUNT = options.snowAmount.toFixed(3)
+  if (options.saturation !== undefined) defines.SCENE_SATURATION = options.saturation.toFixed(3)
+  if (options.rim) defines.SCENE_RIM = options.rim.toFixed(3)
   defines.SPOT_COUNT = SPOT_COUNT
   material.defines = defines
 
@@ -80,11 +91,15 @@ export function addSnow(material: MeshStandardMaterial, options: SceneShadingOpt
         uniform float uWarmLevel;
         uniform vec4 uSpotPos[SPOT_COUNT];
         uniform vec3 uSpotColor[SPOT_COUNT];
-        uniform vec3 uFlash;`,
+        uniform vec3 uFlash;
+        uniform float uSceneTime;`,
       )
       .replace(
         '#include <emissivemap_fragment>',
         /* glsl */ `#include <emissivemap_fragment>
+        #ifdef SCENE_SATURATION
+          diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114))), diffuseColor.rgb, float(SCENE_SATURATION));
+        #endif
         vec3 snowBase = diffuseColor.rgb;   // 눈이 덮이기 전의 제 색
         vec3 snowNormal = inverseTransformDirection(normal, viewMatrix);
         // 방향값이 깨진 꼭짓점이 섞여 있어도 화면 전체로 번지지 않게 막는다.
@@ -99,6 +114,9 @@ export function addSnow(material: MeshStandardMaterial, options: SceneShadingOpt
             + sin(vSnowWorld.x * 7.1 + vSnowWorld.z * 5.3) * 0.035;
           float snowMask = smoothstep(0.62 - uSnowCover * 0.3, 0.92 - uSnowCover * 0.22, snowNormal.y + snowPatchy)
             * smoothstep(0.0, 0.2, uSnowCover);
+          #ifdef SCENE_SNOW_AMOUNT
+            snowMask *= float(SCENE_SNOW_AMOUNT);
+          #endif
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.93, 0.98), snowMask * 0.94);
           roughnessFactor = mix(roughnessFactor, 1.0, snowMask);
           totalEmissiveRadiance *= 1.0 - snowMask * 0.85;
@@ -130,6 +148,11 @@ export function addSnow(material: MeshStandardMaterial, options: SceneShadingOpt
         warmLight += uFlash;
         // 표면의 제 색에 빛을 곱해 더한다(빛을 받은 것과 같은 결과).
         totalEmissiveRadiance += diffuseColor.rgb * warmLight * float(SCENE_WARMTH);
+        #ifdef SCENE_RIM
+          // 가장자리 빛: 보는 방향과 비스듬한 면에 주변 조명색이 아주 약하게 돈다.
+          float rimEdge = pow(1.0 - max(dot(normalize(vViewPosition), normal), 0.0), 3.0);
+          totalEmissiveRadiance += (vec3(0.16, 0.19, 0.3) * uWarmLevel + warmLight * 0.6) * rimEdge * float(SCENE_RIM);
+        #endif
 
         // ---------- 눈 반짝임 ----------
         #ifndef SCENE_NO_SNOW
@@ -155,9 +178,35 @@ export function addSnow(material: MeshStandardMaterial, options: SceneShadingOpt
           float windowOn = smoothstep(windowRand - 0.02, windowRand + 0.02, uWindowsLit);
           vec3 windowColor = mix(vec3(1.0, 0.66, 0.36), vec3(1.0, 0.84, 0.62), fract(windowRand * 7.0));
           float windowPower = wall * windowOn * (0.5 + 0.7 * fract(windowRand * 13.0));
+
+          // 가까운 창 몇 개에는 사는 사람의 기척을 넣는다: 지나가는 그림자, 작은 트리의 불빛.
+          float lifeKind = fract(windowRand * 31.7);
+          float lifeNear = 1.0 - smoothstep(35.0, 75.0, length(vViewPosition));
+          float lifeShade = 0.0;
+          vec3 lifeGlow = vec3(0.0);
+          if (lifeNear > 0.0 && lifeKind < 0.3) {
+            if (lifeKind < 0.15) {
+              // 창 안쪽을 천천히 오가는 사람의 그림자 (창 밖으로 나가 있는 시간도 있다)
+              float walkX = 0.5 + 0.85 * sin(uSceneTime * (0.1 + lifeKind) + windowRand * 40.0);
+              float body = smoothstep(0.13, 0.08, abs(windowUv.x - walkX)) * step(windowUv.y, 0.6);
+              float headShape = smoothstep(0.085, 0.06, length((windowUv - vec2(walkX, 0.66)) * vec2(1.0, 1.15)));
+              lifeShade = max(body, headShape) * 0.7 * lifeNear;
+            } else {
+              // 창가에 세워 둔 작은 트리: 세모 안에 색색의 점이 숨 쉬듯 밝아졌다 어두워진다
+              vec2 treeUv = (windowUv - vec2(0.3 + 0.4 * fract(windowRand * 5.3), 0.27)) / vec2(0.2, 0.34);
+              float inTree = step(abs(treeUv.x), 1.0 - treeUv.y) * step(0.0, treeUv.y);
+              vec2 dotGrid = treeUv * vec2(3.0, 6.0);
+              float dotRand = fract(sin(dot(floor(dotGrid) + windowCell, vec2(41.3, 17.7))) * 9731.3);
+              float dotShape = smoothstep(0.42, 0.15, length(fract(dotGrid) - 0.5)) * step(0.35, dotRand);
+              vec3 dotColor = dotRand < 0.6 ? vec3(1.0, 0.25, 0.18) : dotRand < 0.75 ? vec3(0.3, 0.9, 0.4) : dotRand < 0.9 ? vec3(1.0, 0.75, 0.25) : vec3(0.4, 0.6, 1.0);
+              float dotBreath = 0.55 + 0.45 * sin(uSceneTime * 1.1 + dotRand * 20.0);
+              lifeGlow = dotColor * inTree * dotShape * dotBreath * 2.2 * lifeNear * windowOn * wall;
+            }
+          }
           #ifdef SNOW_WINDOWS_GRID
             float windowShape = step(0.2, windowUv.x) * step(windowUv.x, 0.8) * step(0.25, windowUv.y) * step(windowUv.y, 0.8);
-            totalEmissiveRadiance += windowColor * windowShape * smoothstep(2.0, 4.0, vSnowWorld.y) * windowPower;
+            float windowHigh = smoothstep(2.0, 4.0, vSnowWorld.y);
+            totalEmissiveRadiance += (windowColor * windowPower * (1.0 - lifeShade) + lifeGlow) * windowShape * windowHigh;
           #else
             // 텍스처에서 어둡고 붉지 않은 부분을 유리창으로 본다.
             // 벽돌 줄눈 같은 가는 무늬가 반짝이지 않도록, 흐릿하게 뭉갠 그림에서 찾는다.
@@ -168,7 +217,7 @@ export function addSnow(material: MeshStandardMaterial, options: SceneShadingOpt
             #endif
             float glassLum = dot(glassTexel, vec3(0.299, 0.587, 0.114));
             float glass = smoothstep(0.2, 0.07, glassLum) * step(glassTexel.r, glassTexel.b + 0.03);
-            totalEmissiveRadiance += windowColor * glass * windowPower * 1.5;
+            totalEmissiveRadiance += (windowColor * windowPower * 1.5 * (1.0 - lifeShade) + lifeGlow) * glass;
           #endif
         #endif`,
       )

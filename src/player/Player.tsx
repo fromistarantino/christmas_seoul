@@ -49,6 +49,19 @@ function shortestAngle(from: number, to: number): number {
 /** 처음에 바라보는 방향: 서쪽의 흥인지문 */
 const START_HEADING = -Math.PI / 2
 
+/**
+ * 테스트용: 주소에 ?look=방위,기울기 를 붙이면 카메라가 그 쪽을 보며 시작한다.
+ * 방위는 도(0 = 북, 90 = 동, 180 = 남, 270 = 서), 기울기는 내려다보는 각도(도)다.
+ */
+function startView(): { yaw: number; pitch: number } {
+  const param = new URLSearchParams(window.location.search).get('look')
+  const [compass, tilt] = param ? param.split(',').map(Number) : [NaN, NaN]
+  return {
+    yaw: Number.isFinite(compass) ? (-compass * Math.PI) / 180 : Math.PI / 2,
+    pitch: Number.isFinite(tilt) ? (tilt * Math.PI) / 180 : 0.17,
+  }
+}
+
 export function Player() {
   const { camera, gl } = useThree()
   const group = useRef<Group>(null)
@@ -63,8 +76,8 @@ export function Player() {
     /** 캐릭터가 바라보는 방향. 0이면 +z(남쪽), -파이/2면 -x(서쪽, 흥인지문 쪽) */
     heading: START_HEADING,
     /** 카메라가 캐릭터 둘레의 어느 쪽에 있는지. 파이/2면 동쪽에 서서 서쪽(흥인지문)을 본다. */
-    cameraYaw: Math.PI / 2,
-    cameraPitch: 0.17,
+    cameraYaw: startView().yaw,
+    cameraPitch: startView().pitch,
     /** 부드럽게 따라가는 카메라 중심점 */
     cameraTarget: new Vector3(SPAWN_POINT.x, CAMERA_TARGET_HEIGHT, SPAWN_POINT.z),
     lastStep: 0,

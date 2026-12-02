@@ -8,7 +8,7 @@ import { Atmosphere } from './scene/Atmosphere'
 import { CityModel } from './scene/CityModel'
 import { Effects } from './scene/Effects'
 import { EnvDriver } from './scene/env'
-import { loadSceneData } from './scene/sceneData'
+import { loadSceneData, sceneData } from './scene/sceneData'
 import { Snowfall } from './scene/Snowfall'
 import { Snowmen } from './scene/Snowmen'
 import { SparkleBursts } from './scene/SparkleBursts'
@@ -16,7 +16,10 @@ import { Buses } from './scene/props/Buses'
 import { ChristmasTree } from './scene/props/ChristmasTree'
 import { CityLights } from './scene/props/CityLights'
 import { CityTrees } from './scene/props/CityTrees'
+import { Decor } from './scene/props/Decor'
 import { LampPosts } from './scene/props/LampPosts'
+import { Steam } from './scene/props/Steam'
+import { StringLights } from './scene/props/StringLights'
 import { KeyHints } from './ui/KeyHints'
 import { LoadingScreen } from './ui/LoadingScreen'
 import { MusicCredits } from './ui/MusicCredits'
@@ -26,6 +29,8 @@ import { world } from './world/worldState'
 
 /** 테스트용: 주소에 ?fx=0 을 붙이면 후처리 효과 없이 그린다 */
 const EFFECTS_ON = new URLSearchParams(window.location.search).get('fx') !== '0'
+/** 테스트용: 주소에 ?city=0 을 붙이면 큰 도시 모델 없이 소품만 그린다(빨리 뜬다) */
+const CITY_ON = new URLSearchParams(window.location.search).get('city') !== '0'
 
 export default function App() {
   // 걷는 구역 지도와 나무·불빛 자리를 먼저 읽은 뒤에 3D 화면을 띄운다.
@@ -74,9 +79,7 @@ export default function App() {
           <Atmosphere />
 
           {/* 흥인지문 일대의 모델. 다 읽을 때까지는 로딩 화면이 가리고 있다 */}
-          <Suspense fallback={null}>
-            <CityModel />
-          </Suspense>
+          <Suspense fallback={null}>{CITY_ON && <CityModel />}</Suspense>
           {/* 모델 바깥으로 이어지는 눈 덮인 땅 */}
           <mesh rotation-x={-Math.PI / 2} position={[0, -0.2, 0]}>
             <planeGeometry args={[4000, 4000]} />
@@ -88,6 +91,12 @@ export default function App() {
           <LampPosts />
           <CityTrees />
           <ChristmasTree />
+          <StringLights />
+          <Steam sources={sceneData.steam} strength={0.5} />
+          {/* 받은 에셋으로 놓는 장식. 모델을 읽는 동안에는 비어 있다 */}
+          <Suspense fallback={null}>
+            <Decor />
+          </Suspense>
           <Buses />
 
           <Snowfall />
