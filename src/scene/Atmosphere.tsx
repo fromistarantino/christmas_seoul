@@ -9,21 +9,18 @@ import {
   BackSide,
   BufferAttribute,
   BufferGeometry,
-  CanvasTexture,
   Color,
   Fog,
   MathUtils,
   ShaderMaterial,
-  SRGBColorSpace,
   Vector3,
   type DirectionalLight,
   type Group,
   type HemisphereLight,
   type Sprite,
 } from 'three'
-import { world } from '../world/worldState'
-import { moonDirection, sunDirection } from './celestial'
-import { createSkyLook, sampleSky } from './skyPalette'
+import { env } from './env'
+import { createDiscTexture, createGlowTexture, createMoonTexture } from './textures'
 
 /** 해, 달, 별을 그리는 거리 (카메라가 볼 수 있는 한계 2000보다 안쪽) */
 const SKY_RADIUS = 900
@@ -131,75 +128,6 @@ function createStarGeometry(count: number): BufferGeometry {
   return geometry
 }
 
-// ---------- 해와 달에 쓰는 그림(코드로 직접 그린다) ----------
-
-/** 가운데가 밝고 가장자리로 갈수록 사라지는 둥근 빛 번짐 */
-function createGlowTexture(): CanvasTexture {
-  const size = 128
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = size
-  const ctx = canvas.getContext('2d')!
-  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
-  g.addColorStop(0, 'rgba(255,255,255,0.9)')
-  g.addColorStop(0.25, 'rgba(255,255,255,0.35)')
-  g.addColorStop(0.6, 'rgba(255,255,255,0.08)')
-  g.addColorStop(1, 'rgba(255,255,255,0)')
-  ctx.fillStyle = g
-  ctx.fillRect(0, 0, size, size)
-  const texture = new CanvasTexture(canvas)
-  texture.colorSpace = SRGBColorSpace
-  return texture
-}
-
-/** 가장자리만 살짝 부드러운 둥근 원판 (해) */
-function createDiscTexture(): CanvasTexture {
-  const size = 128
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = size
-  const ctx = canvas.getContext('2d')!
-  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
-  g.addColorStop(0, 'rgba(255,255,255,1)')
-  g.addColorStop(0.8, 'rgba(255,255,255,1)')
-  g.addColorStop(1, 'rgba(255,255,255,0)')
-  ctx.fillStyle = g
-  ctx.fillRect(0, 0, size, size)
-  const texture = new CanvasTexture(canvas)
-  texture.colorSpace = SRGBColorSpace
-  return texture
-}
-
-/** 옅은 얼룩이 있는 보름달 */
-function createMoonTexture(): CanvasTexture {
-  const size = 256
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = size
-  const ctx = canvas.getContext('2d')!
-  const c = size / 2
-  const edge = ctx.createRadialGradient(c, c, 0, c, c, c)
-  edge.addColorStop(0, 'rgba(255,252,240,1)')
-  edge.addColorStop(0.9, 'rgba(250,246,230,1)')
-  edge.addColorStop(1, 'rgba(250,246,230,0)')
-  ctx.fillStyle = edge
-  ctx.fillRect(0, 0, size, size)
-  // 달의 바다(어두운 얼룩) 몇 개
-  ctx.fillStyle = 'rgba(190,196,215,0.35)'
-  const spots: [number, number, number][] = [
-    [0.38, 0.36, 0.14],
-    [0.6, 0.3, 0.09],
-    [0.55, 0.58, 0.16],
-    [0.32, 0.62, 0.07],
-    [0.7, 0.5, 0.06],
-  ]
-  for (const [x, y, r] of spots) {
-    ctx.beginPath()
-    ctx.arc(x * size, y * size, r * size, 0, Math.PI * 2)
-    ctx.fill()
-  }
-  const texture = new CanvasTexture(canvas)
-  texture.colorSpace = SRGBColorSpace
-  return texture
-}
-
 // ---------- 본체 ----------
 
 export function Atmosphere() {
@@ -258,48 +186,50 @@ export function Atmosphere() {
   // 매 프레임 새로 만들지 않도록 계산용 그릇을 미리 만들어 둔다.
   const scratch = useMemo(
     () => ({
-      look: createSkyLook(),
-      sunDir: new Vector3(),
-      moonDir: new Vector3(),
       white: new Color('#ffffff'),
+      zenith: new Color(),
       fog: new Fog('#dde3ea', 80, 750),
     }),
     [],
   )
 
   useFrame((state) => {
-    const t = world.getCycleSeconds()
-    const { look, sunDir, moonDir, white, fog } = scratch
-    sampleSky(t, look)
-    sunDirection(t, sunDir)
-    moonDirection(t, moonDir)
+    const { look, sunDir, moonDir, snow } = env
+    const { white, zenith, fog } = scratch
 
-    // 하늘색
+    // 하늘색. 눈이 많이 오면 하늘 전체가 지평선 색에 가깝게 뿌예진다.
     const u = skyMaterial.uniforms
-    u.uZenith.value.copy(look.zenith)
+    zenith.copy(look.zenith).lerp(look.horizon, snow * 0.55)
+    u.uZenith.value.copy(zenith)
     u.uHorizon.value.copy(look.horizon)
     u.uGlow.value.copy(look.glow)
-    u.uGlowPower.value = look.glowPower
+    u.uGlowPower.value = look.glowPower * (1 - snow * 0.5)
     u.uSunDir.value.copy(sunDir)
 
     // 안개색은 지평선 색과 같게 해서, 먼 땅이 하늘로 자연스럽게 녹아들게 한다.
     if (scene.fog !== fog) scene.fog = fog
     fog.color.copy(look.horizon)
+    fog.near = env.fogNear
+    fog.far = env.fogFar
 
-    // 별
+    // 별: 눈이 펑펑 오면 구름에 가려 보이지 않는다.
     starMaterial.uniforms.uTime.value = state.clock.elapsedTime
-    starMaterial.uniforms.uOpacity.value = look.stars
+    starMaterial.uniforms.uOpacity.value = look.stars * (1 - MathUtils.smoothstep(snow, 0.3, 0.9))
     starMaterial.uniforms.uPixelRatio.value = gl.getPixelRatio()
 
     // 하늘 전체는 카메라를 따라다닌다(아무리 걸어도 해와 달에 가까워지지 않게).
     skyGroup.current?.position.copy(camera.position)
 
+    // 눈구름이 해와 달을 가리는 정도
+    const veil = 1 - 0.7 * MathUtils.smoothstep(snow, 0.4, 1)
+
     // 해: 지평선 아래로 내려가면 서서히 사라진다.
-    const sunVisible = MathUtils.smoothstep(sunDir.y, -0.05, 0.03)
+    const sunVisible = MathUtils.smoothstep(sunDir.y, -0.05, 0.03) * veil
     if (sunCore.current && sunGlow.current) {
       sunCore.current.position.copy(sunDir).multiplyScalar(SKY_RADIUS)
       sunGlow.current.position.copy(sunCore.current.position)
-      sunCore.current.material.color.copy(look.light).lerp(white, 0.45)
+      // 1보다 밝게 해서 블룸으로 살짝 번지게 한다.
+      sunCore.current.material.color.copy(look.light).lerp(white, 0.45).multiplyScalar(1.6)
       sunCore.current.material.opacity = sunVisible
       sunGlow.current.material.color.copy(look.glow)
       sunGlow.current.material.opacity = sunVisible * (0.35 + 0.4 * look.glowPower)
@@ -307,7 +237,7 @@ export function Atmosphere() {
     }
 
     // 달
-    const moonVisible = MathUtils.smoothstep(moonDir.y, -0.05, 0.03)
+    const moonVisible = MathUtils.smoothstep(moonDir.y, -0.05, 0.03) * veil
     if (moonCore.current && moonGlow.current) {
       moonCore.current.position.copy(moonDir).multiplyScalar(SKY_RADIUS)
       moonGlow.current.position.copy(moonCore.current.position)
@@ -325,7 +255,8 @@ export function Atmosphere() {
       keyLight.current.target.position.copy(LIGHT_TARGET)
       keyLight.current.target.updateMatrixWorld()
       keyLight.current.color.copy(look.light)
-      keyLight.current.intensity = look.lightIntensity * height * LIGHT_SCALE
+      // 눈구름이 끼면 직사광이 약해지고 그림자가 옅어진다.
+      keyLight.current.intensity = look.lightIntensity * height * LIGHT_SCALE * (1 - snow * 0.55)
     }
 
     // 사방에서 들어오는 은은한 빛
@@ -333,7 +264,7 @@ export function Atmosphere() {
       ambientLight.current.color.copy(look.ambient)
       // 눈 덮인 땅이 빛을 많이 되비추므로, 아래에서 올라오는 빛도 넉넉하게 준다.
       ambientLight.current.groundColor.copy(look.ambient).multiplyScalar(0.85)
-      ambientLight.current.intensity = look.ambientIntensity * LIGHT_SCALE
+      ambientLight.current.intensity = look.ambientIntensity * LIGHT_SCALE * (1 + snow * 0.12)
     }
   })
 
@@ -387,6 +318,7 @@ export function Atmosphere() {
         <sprite ref={moonCore} scale={[58, 58, 1]} renderOrder={-997}>
           <spriteMaterial
             map={moonTexture}
+            color={[1.5, 1.5, 1.5]}
             transparent
             depthWrite={false}
             fog={false}

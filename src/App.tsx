@@ -1,7 +1,15 @@
 import { Canvas } from '@react-three/fiber'
 import { Atmosphere } from './scene/Atmosphere'
+import { Effects } from './scene/Effects'
+import { EnvDriver } from './scene/env'
+import { Snowfall } from './scene/Snowfall'
 import { TempLookControls, START_POSITION } from './scene/TempLookControls'
 import { TempTerrain } from './scene/TempTerrain'
+import { ChristmasTree } from './scene/props/ChristmasTree'
+import { SnowPiles } from './scene/props/SnowPiles'
+import { StreetLamps } from './scene/props/StreetLamps'
+import { StringLights } from './scene/props/StringLights'
+import { SoundControl } from './ui/SoundControl'
 import { TimeIcon } from './ui/TimeIcon'
 
 export default function App() {
@@ -14,12 +22,24 @@ export default function App() {
         dpr={[1, 2]}
         camera={{ position: START_POSITION.toArray(), fov: 55, near: 0.1, far: 2000 }}
       >
+        {/* 시간과 날씨를 읽어 이번 프레임의 환경 값을 계산한다 */}
+        <EnvDriver />
         <Atmosphere />
         <TempTerrain />
+
+        {/* 연말 소품 */}
+        <StreetLamps />
+        <StringLights />
+        <ChristmasTree />
+        <SnowPiles />
+
+        <Snowfall />
         <TempLookControls />
+        <Effects />
       </Canvas>
 
       {/* 3D 화면 위에 얹는 작은 안내 요소들 */}
+      <SoundControl />
       <TimeIcon />
     </>
   )

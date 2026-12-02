@@ -23,3 +23,55 @@ body,
   line-height: 0;
   user-select: none;
 }
+
+/* 화면 왼쪽 위의 소리 버튼과 음량 막대 */
+.sound-control {
+  position: fixed;
+  top: 14px;
+  left: 16px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 22px;
+  background: rgba(22, 30, 62, 0.32);
+  backdrop-filter: blur(6px);
+}
+
+.sound-button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.92);
+  cursor: pointer;
+}
+
+.sound-button:hover,
+.sound-button:focus-visible {
+  background: rgba(255, 255, 255, 0.14);
+  outline: none;
+}
+
+/* 음량 막대는 평소에 접혀 있다가, 마우스를 올리거나 키보드로 선택하면 펼쳐진다 */
+.sound-volume {
+  width: 0;
+  opacity: 0;
+  margin: 0;
+  accent-color: #ffd08a;
+  transition:
+    width 0.25s ease,
+    opacity 0.25s ease,
+    margin 0.25s ease;
+}
+
+.sound-control:hover .sound-volume,
+.sound-control:focus-within .sound-volume {
+  width: 92px;
+  opacity: 1;
+  margin: 0 10px 0 2px;
+}

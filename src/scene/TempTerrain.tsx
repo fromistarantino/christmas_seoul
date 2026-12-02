@@ -4,6 +4,12 @@
  *
  * 방향 약속: 북쪽 = -z. 광화문은 북쪽(z = -60)에 있고 광장은 남쪽으로 뻗는다.
  */
+import { useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
+import { AdditiveBlending, Color, type MeshBasicMaterial, type MeshStandardMaterial } from 'three'
+import { env, lampOn } from './env'
+import { seededRandom } from './layout'
+import { createPoolTexture, createWindowTexture } from './textures'
 
 interface BlockProps {
   /** 가운데 바닥의 위치 [x, 바닥 높이, z] */
@@ -11,14 +17,66 @@ interface BlockProps {
   /** 크기 [가로, 높이, 세로] */
   size: [number, number, number]
   color: string
+  /** 밤에 따뜻한 조명을 받은 것처럼 빛나는 정도 (0이면 안 빛남) */
+  nightGlow?: number
 }
 
+/** 궁궐을 비추는 조명의 색 */
+const FLOODLIGHT = new Color('#ffb070')
+
 /** 바닥 위에 놓이는 상자 하나 */
-function Block({ at, size, color }: BlockProps) {
+function Block({ at, size, color, nightGlow = 0 }: BlockProps) {
+  const material = useRef<MeshStandardMaterial>(null)
+  // 조명을 받으면 '제 색 x 조명 색'으로 빛난다.
+  const emissive = useMemo(() => new Color(color).multiply(FLOODLIGHT), [color])
+
+  useFrame(() => {
+    if (nightGlow > 0 && material.current) {
+      material.current.emissiveIntensity = env.lampLevel * nightGlow
+    }
+  })
+
   return (
     <mesh position={[at[0], at[1] + size[1] / 2, at[2]]} castShadow receiveShadow>
       <boxGeometry args={size} />
-      <meshStandardMaterial color={color} roughness={0.95} />
+      <meshStandardMaterial
+        ref={material}
+        color={color}
+        roughness={0.95}
+        emissive={nightGlow > 0 ? emissive : '#000000'}
+        emissiveIntensity={0}
+      />
+    </mesh>
+  )
+}
+
+/** 창문에 불이 켜지는 건물 */
+function Building({ at, size, color, seed }: BlockProps & { seed: number }) {
+  const material = useRef<MeshStandardMaterial>(null)
+  const windows = useMemo(() => {
+    const texture = createWindowTexture(seed)
+    // 창 8칸이 가로 24m, 8층이 높이 28m를 차지하도록 반복한다.
+    texture.repeat.set(Math.max(Math.round(size[0] / 3), 1) / 8, Math.max(Math.round(size[1] / 3.5), 1) / 8)
+    return texture
+  }, [seed, size])
+  // 건물마다 불이 켜지는 때가 조금씩 다르다.
+  const order = useMemo(() => seededRandom(seed)(), [seed])
+
+  useFrame(() => {
+    if (material.current) material.current.emissiveIntensity = lampOn(env.lampLevel, order) * 1.6
+  })
+
+  return (
+    <mesh position={[at[0], at[1] + size[1] / 2, at[2]]} castShadow receiveShadow>
+      <boxGeometry args={size} />
+      <meshStandardMaterial
+        ref={material}
+        color={color}
+        roughness={0.95}
+        emissive="#ffffff"
+        emissiveMap={windows}
+        emissiveIntensity={0}
+      />
     </mesh>
   )
 }
@@ -34,29 +92,55 @@ function TempGate() {
   return (
     <group>
       {/* 석축(돌로 쌓은 아랫부분) */}
-      <Block at={[0, 0, z]} size={[46, 9, 14]} color={STONE} />
+      <Block at={[0, 0, z]} size={[46, 9, 14]} color={STONE} nightGlow={0.55} />
       {/* 문 세 개 (어두운 상자로 뚫린 느낌만 낸다) */}
       <Block at={[0, 0, z + 7]} size={[5.5, 6.2, 0.2]} color="#2a2622" />
       <Block at={[-11.5, 0, z + 7]} size={[4.2, 5.2, 0.2]} color="#2a2622" />
       <Block at={[11.5, 0, z + 7]} size={[4.2, 5.2, 0.2]} color="#2a2622" />
       {/* 문루 1층과 지붕 */}
-      <Block at={[0, 9, z]} size={[34, 4, 9]} color={WOOD_RED} />
-      <Block at={[0, 13, z]} size={[43, 1.2, 15]} color={ROOF} />
+      <Block at={[0, 9, z]} size={[34, 4, 9]} color={WOOD_RED} nightGlow={1.0} />
+      <Block at={[0, 13, z]} size={[43, 1.2, 15]} color={ROOF} nightGlow={0.5} />
       <Block at={[0, 14.2, z]} size={[42, 0.35, 14]} color={SNOW} />
       {/* 문루 2층과 지붕 */}
-      <Block at={[0, 14.2, z]} size={[26, 3.2, 7]} color={WOOD_RED} />
-      <Block at={[0, 17.4, z]} size={[35, 1.3, 12]} color={ROOF} />
+      <Block at={[0, 14.2, z]} size={[26, 3.2, 7]} color={WOOD_RED} nightGlow={1.0} />
+      <Block at={[0, 17.4, z]} size={[35, 1.3, 12]} color={ROOF} nightGlow={0.5} />
       <Block at={[0, 18.7, z]} size={[34, 0.35, 11]} color={SNOW} />
       <Block at={[0, 18.7, z]} size={[22, 1, 1.6]} color={ROOF} />
       {/* 양옆으로 뻗는 궁궐 담장 */}
       {[-1, 1].map((side) => (
         <group key={side}>
-          <Block at={[side * 83, 0, z]} size={[120, 5, 2.4]} color={STONE} />
+          <Block at={[side * 83, 0, z]} size={[120, 5, 2.4]} color={STONE} nightGlow={0.3} />
           <Block at={[side * 83, 5, z]} size={[120, 0.7, 3.4]} color={ROOF} />
           <Block at={[side * 83, 5.7, z]} size={[120, 0.25, 3]} color={SNOW} />
         </group>
       ))}
     </group>
+  )
+}
+
+/** 광화문을 비추는 조명이 앞마당 눈 위에 번진 빛 */
+function GateFloodlight() {
+  const material = useRef<MeshBasicMaterial>(null)
+  const texture = useMemo(createPoolTexture, [])
+
+  useFrame(() => {
+    if (!material.current) return
+    material.current.color.copy(FLOODLIGHT).multiplyScalar(env.lampLevel * 0.55)
+    material.current.visible = env.lampLevel > 0.001
+  })
+
+  return (
+    <mesh position={[0, 0.09, -40]} rotation-x={-Math.PI / 2} scale={[1.7, 1, 1]} renderOrder={2}>
+      <planeGeometry args={[60, 60]} />
+      <meshBasicMaterial
+        ref={material}
+        map={texture}
+        blending={AdditiveBlending}
+        transparent
+        depthWrite={false}
+        fog={false}
+      />
+    </mesh>
   )
 }
 
@@ -95,10 +179,11 @@ export function TempTerrain() {
       </mesh>
 
       <TempGate />
+      <GateFloodlight />
 
       {BUILDINGS.map(([x, z, w, h, d, color], i) => (
         <group key={i}>
-          <Block at={[x, 0, z]} size={[w, h, d]} color={color} />
+          <Building at={[x, 0, z]} size={[w, h, d]} color={color} seed={i + 1} />
           {/* 지붕에 쌓인 눈 */}
           <Block at={[x, h, z]} size={[w - 0.6, 0.4, d - 0.6]} color={SNOW} />
         </group>

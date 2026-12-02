@@ -1,0 +1,101 @@
+/**
+ * 환경음. 음원 파일 없이 코드로 직접 소리를 만든다.
+ *  - 먼 도시의 낮은 웅웅거림 (걸러 낸 잡음)
+ *  - 가끔 멀리서 들리는 종소리 (여러 높이의 음을 겹쳐 만든 소리)
+ */
+
+/** 낮게 깔리는 잡음을 계속 내보낸다. 돌려받은 GainNode로 크기를 조절한다. */
+export function startCityHum(ctx: AudioContext, output: AudioNode): GainNode {
+  // 8초 길이의 '갈색 잡음'(낮은 소리가 많은 잡음)을 만들어 반복 재생한다.
+  const seconds = 8
+  const buffer = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate)
+  const data = buffer.getChannelData(0)
+  let last = 0
+  for (let i = 0; i < data.length; i++) {
+    const white = Math.random() * 2 - 1
+    last = (last + 0.02 * white) / 1.02
+    data[i] = last * 3.5
+  }
+  // 반복되는 이음매가 튀지 않게 끝과 처음을 부드럽게 잇는다.
+  const fade = Math.floor(ctx.sampleRate * 0.5)
+  for (let i = 0; i < fade; i++) {
+    const f = i / fade
+    data[i] = data[i] * f + data[data.length - fade + i] * (1 - f)
+  }
+
+  const source = ctx.createBufferSource()
+  source.buffer = buffer
+  source.loop = true
+  source.loopEnd = seconds - 0.5
+
+  const lowpass = ctx.createBiquadFilter()
+  lowpass.type = 'lowpass'
+  lowpass.frequency.value = 340
+
+  // 바람처럼 아주 느리게 커졌다 작아진다.
+  const swell = ctx.createGain()
+  swell.gain.value = 0.8
+  const lfo = ctx.createOscillator()
+  lfo.frequency.value = 0.06
+  const lfoDepth = ctx.createGain()
+  lfoDepth.gain.value = 0.2
+  lfo.connect(lfoDepth).connect(swell.gain)
+
+  const volume = ctx.createGain()
+  volume.gain.value = 0
+  source.connect(lowpass).connect(swell).connect(volume).connect(output)
+  source.start()
+  lfo.start()
+  return volume
+}
+
+/** 종의 울림을 이루는 음들: [기본음에 대한 높이 비율, 크기, 사라지는 시간(초)] */
+const BELL_PARTIALS: [number, number, number][] = [
+  [0.5, 0.3, 7],
+  [1, 1, 5.5],
+  [1.19, 0.55, 4],
+  [1.5, 0.35, 3.2],
+  [2, 0.45, 2.6],
+  [2.51, 0.2, 1.8],
+  [3.01, 0.15, 1.3],
+  [4.17, 0.08, 0.9],
+]
+
+/** 멀리서 들리는 종을 한 번 친다. */
+function strikeBell(ctx: AudioContext, output: AudioNode, when: number, loudness: number) {
+  const base = 330
+  for (const [ratio, level, decay] of BELL_PARTIALS) {
+    const osc = ctx.createOscillator()
+    osc.frequency.value = base * ratio
+    const gain = ctx.createGain()
+    gain.gain.setValueAtTime(0, when)
+    gain.gain.linearRampToValueAtTime(level * loudness, when + 0.012)
+    gain.gain.exponentialRampToValueAtTime(0.0001, when + decay)
+    osc.connect(gain).connect(output)
+    osc.start(when)
+    osc.stop(when + decay + 0.1)
+  }
+}
+
+/**
+ * 가끔 종이 두세 번 울리게 한다. 돌려받은 함수를 부르면 멈춘다.
+ * 첫 종은 30초쯤 뒤, 그 뒤로는 1분 반~3분에 한 번.
+ */
+export function startBells(ctx: AudioContext, output: AudioNode): () => void {
+  // 멀리서 들리는 느낌: 높은 소리를 깎는다.
+  const distance = ctx.createBiquadFilter()
+  distance.type = 'lowpass'
+  distance.frequency.value = 1700
+  distance.connect(output)
+
+  let timer = 0
+  const ring = () => {
+    const strikes = 2 + Math.floor(Math.random() * 2)
+    for (let i = 0; i < strikes; i++) {
+      strikeBell(ctx, distance, ctx.currentTime + 0.05 + i * 2.6, 0.035)
+    }
+    timer = window.setTimeout(ring, (90 + Math.random() * 90) * 1000)
+  }
+  timer = window.setTimeout(ring, (25 + Math.random() * 15) * 1000)
+  return () => window.clearTimeout(timer)
+}

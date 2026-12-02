@@ -1,0 +1,51 @@
+/**
+ * 소리 버튼: 누르면 음악과 환경음이 켜지고 꺼진다. 마우스를 올리면 음량 막대가 나온다.
+ */
+import { useSyncExternalStore } from 'react'
+import { audioEngine } from '../audio/audioEngine'
+
+export function SoundControl() {
+  const sound = useSyncExternalStore(audioEngine.subscribe, audioEngine.getState)
+  const label = sound.on ? '소리 끄기' : '소리 켜기'
+
+  return (
+    <div className="sound-control">
+      <button
+        type="button"
+        className="sound-button"
+        aria-label={label}
+        aria-pressed={sound.on}
+        title={label}
+        onClick={() => audioEngine.setOn(!sound.on)}
+      >
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+          {/* 음표 */}
+          <path
+            d="M9 17.5V6.2l9-2v10.3"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <ellipse cx="6.8" cy="17.6" rx="2.6" ry="2.1" fill="currentColor" />
+          <ellipse cx="15.8" cy="14.6" rx="2.6" ry="2.1" fill="currentColor" />
+          {/* 꺼져 있을 때는 빗금을 긋는다 */}
+          {!sound.on && (
+            <path d="M4 3.5l16 17" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          )}
+        </svg>
+      </button>
+      <input
+        className="sound-volume"
+        type="range"
+        min="0"
+        max="1"
+        step="0.01"
+        value={sound.volume}
+        aria-label="음량"
+        onChange={(e) => audioEngine.setVolume(Number(e.target.value))}
+      />
+    </div>
+  )
+}

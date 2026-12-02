@@ -1,0 +1,76 @@
+/**
+ * 이번 프레임의 환경 값 모음.
+ * 월드 상태(시간, 날씨)를 프레임마다 한 번만 읽어서 계산해 두고,
+ * 하늘, 조명, 눈, 소품이 모두 같은 값을 가져다 쓴다.
+ */
+import { useFrame } from '@react-three/fiber'
+import { MathUtils, Vector3 } from 'three'
+import { phaseAt } from '../world/clock'
+import { world } from '../world/worldState'
+import { moonDirection, sunDirection } from './celestial'
+import { createSkyLook, sampleSky } from './skyPalette'
+
+export const env = {
+  /** 하루 중 지금 시각(초) */
+  t: 0,
+  /** 가로등과 전구가 켜진 정도 (0 = 전부 꺼짐, 1 = 전부 켜짐) */
+  lampLevel: 0,
+  /** 눈이 내리는 양 (0~1) */
+  snow: 0,
+  /** 하늘과 빛의 색 */
+  look: createSkyLook(),
+  /** 해의 방향 */
+  sunDir: new Vector3(0, 1, 0),
+  /** 달의 방향 */
+  moonDir: new Vector3(0, -1, 0),
+  /** 안개가 시작되는 거리와 완전히 가려지는 거리 */
+  fogNear: 80,
+  fogFar: 750,
+}
+
+/**
+ * 조명이 켜진 정도: 초저녁에 서서히 올라가고, 밤 내내 켜져 있다가, 새벽에 꺼진다.
+ */
+export function lampLevelAt(cycleSeconds: number): number {
+  const phase = phaseAt(cycleSeconds)
+  switch (phase.id) {
+    case 'day':
+      return 0
+    case 'dusk':
+      return MathUtils.smoothstep(phase.progress, 0.12, 0.8)
+    case 'night':
+      return 1
+    case 'dawn':
+      return 1 - MathUtils.smoothstep(phase.progress, 0.35, 0.9)
+  }
+}
+
+/**
+ * 조명 하나가 켜진 정도. 조명마다 순서 값(0~1)이 달라서 하나씩 차례로 켜진다.
+ * (셰이더 안에도 같은 식이 있다)
+ */
+export function lampOn(lampLevel: number, order: number): number {
+  return MathUtils.smoothstep(lampLevel, order * 0.9, order * 0.9 + 0.1)
+}
+
+function updateEnv() {
+  const now = Date.now()
+  env.t = world.getCycleSeconds(now)
+  env.snow = world.getSnowAmount(now)
+  env.lampLevel = lampLevelAt(env.t)
+  sampleSky(env.t, env.look)
+  sunDirection(env.t, env.sunDir)
+  moonDirection(env.t, env.moonDir)
+  // 눈이 많이 올수록 안개가 가까이 다가온다.
+  env.fogNear = MathUtils.lerp(80, 4, env.snow)
+  env.fogFar = MathUtils.lerp(750, 150, Math.pow(env.snow, 0.8))
+}
+
+// 화면이 처음 그려지기 전에도 값이 들어 있도록 한 번 계산해 둔다.
+updateEnv()
+
+/** 장면에 하나만 넣는다. 다른 것들보다 먼저 실행되어 env를 채운다. */
+export function EnvDriver() {
+  useFrame(updateEnv, -10)
+  return null
+}

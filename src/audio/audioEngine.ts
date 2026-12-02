@@ -1,0 +1,185 @@
+/**
+ * 소리 엔진: 음악 재생목록, 환경음, 음량.
+ *
+ * 브라우저는 사용자가 무언가 누르기 전에는 소리를 내지 못하게 막는다.
+ * 그래서 start()는 반드시 버튼 클릭 같은 사용자 동작 안에서 불러야 한다.
+ */
+import playlist, { type Track } from 'virtual:playlist'
+import { world } from '../world/worldState'
+import { startBells, startCityHum } from './ambient'
+
+export interface SoundState {
+  /** 한 번이라도 소리를 시작했는지 */
+  started: boolean
+  /** 소리가 켜져 있는지 */
+  on: boolean
+  /** 음량 (0~1) */
+  volume: number
+  /** 지금 재생 중인 곡 번호 (곡이 없으면 -1) */
+  trackIndex: number
+}
+
+const STORAGE_KEY = 'christmas-seoul-sound'
+
+function loadVolume(): number {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}')
+    if (typeof saved.volume === 'number') return Math.min(Math.max(saved.volume, 0), 1)
+  } catch {
+    // 저장된 값을 읽지 못해도 기본값으로 계속한다.
+  }
+  return 0.6
+}
+
+let state: SoundState = {
+  started: false,
+  on: false,
+  volume: loadVolume(),
+  trackIndex: playlist.length > 0 ? 0 : -1,
+}
+const listeners = new Set<() => void>()
+
+function setState(patch: Partial<SoundState>) {
+  state = { ...state, ...patch }
+  for (const fn of listeners) fn()
+}
+
+// 소리가 지나가는 길:
+//   음악 ─┐
+//   환경음 ┴→ 먹먹함 필터 → 전체 음량 → 스피커
+let ctx: AudioContext | null = null
+let master: GainNode | null = null
+let muffle: BiquadFilterNode | null = null
+let humVolume: GainNode | null = null
+let musicElement: HTMLAudioElement | null = null
+let failedInARow = 0
+
+function trackUrl(track: Track): string {
+  return `${import.meta.env.BASE_URL}audio/${encodeURIComponent(track.file)}`
+}
+
+function playTrack(index: number) {
+  if (!musicElement || playlist.length === 0) return
+  const i = ((index % playlist.length) + playlist.length) % playlist.length
+  setState({ trackIndex: i })
+  musicElement.src = trackUrl(playlist[i])
+  // 재생이 막히거나 실패해도 오류로 멈추지 않는다.
+  musicElement.play().catch(() => {})
+}
+
+function applyMasterVolume() {
+  if (!ctx || !master) return
+  master.gain.setTargetAtTime(state.on ? state.volume : 0, ctx.currentTime, 0.15)
+}
+
+/** 날씨와 시간에 맞춰 소리의 느낌을 바꾼다. */
+function syncWithWorld() {
+  if (!ctx || !muffle || !humVolume) return
+  const snow = world.getSnowAmount()
+  // 눈이 펑펑 오면 높은 소리가 깎여 먹먹해진다 (18000Hz → 1300Hz).
+  const cutoff = 18000 * Math.pow(1300 / 18000, Math.pow(snow, 1.3))
+  muffle.frequency.setTargetAtTime(cutoff, ctx.currentTime, 0.4)
+
+  // 밤에는 도시 소음이 더 조용하다.
+  const phase = world.getPhase()
+  const night =
+    phase.id === 'night' ? 1 : phase.id === 'dusk' ? phase.progress : phase.id === 'dawn' ? 1 - phase.progress : 0
+  humVolume.gain.setTargetAtTime(0.11 - 0.06 * night, ctx.currentTime, 1)
+}
+
+function createGraph() {
+  ctx = new AudioContext()
+  master = ctx.createGain()
+  master.gain.value = 0
+  master.connect(ctx.destination)
+
+  muffle = ctx.createBiquadFilter()
+  muffle.type = 'lowpass'
+  muffle.frequency.value = 18000
+  muffle.connect(master)
+
+  // 음악
+  musicElement = new Audio()
+  musicElement.preload = 'auto'
+  const musicGain = ctx.createGain()
+  musicGain.gain.value = 0.8
+  ctx.createMediaElementSource(musicElement).connect(musicGain).connect(muffle)
+  // 한 곡이 끝나면 다음 곡으로, 마지막 곡 다음에는 처음으로 돌아간다.
+  musicElement.addEventListener('ended', () => playTrack(state.trackIndex + 1))
+  musicElement.addEventListener('playing', () => {
+    failedInARow = 0
+  })
+  // 파일이 깨졌거나 없으면 건너뛴다. 전부 실패하면 그만둔다.
+  musicElement.addEventListener('error', () => {
+    failedInARow++
+    if (failedInARow < playlist.length) playTrack(state.trackIndex + 1)
+  })
+
+  // 환경음
+  humVolume = startCityHum(ctx, muffle)
+  startBells(ctx, muffle)
+
+  syncWithWorld()
+  window.setInterval(syncWithWorld, 400)
+}
+
+export const audioEngine = {
+  /** 재생목록 (public/audio 폴더에서 자동으로 만들어진다) */
+  playlist,
+
+  getState(): SoundState {
+    return state
+  },
+
+  subscribe(listener: () => void): () => void {
+    listeners.add(listener)
+    return () => listeners.delete(listener)
+  },
+
+  /** 소리를 처음 시작한다. 사용자 동작(클릭) 안에서 불러야 한다. */
+  start() {
+    if (state.started) return
+    try {
+      createGraph()
+    } catch {
+      // 소리를 쓸 수 없는 환경이면 조용히 포기한다.
+      return
+    }
+    setState({ started: true, on: true })
+    applyMasterVolume()
+    playTrack(state.trackIndex)
+  },
+
+  /** 소리를 켜거나 끈다. */
+  setOn(on: boolean) {
+    if (!state.started) {
+      if (on) this.start()
+      return
+    }
+    setState({ on })
+    applyMasterVolume()
+    if (on) {
+      void ctx?.resume()
+      if (musicElement?.src) musicElement.play().catch(() => {})
+    } else {
+      musicElement?.pause()
+    }
+  },
+
+  /** 음량을 바꾼다 (0~1). */
+  setVolume(volume: number) {
+    const v = Math.min(Math.max(volume, 0), 1)
+    setState({ volume: v })
+    applyMasterVolume()
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ volume: v }))
+    } catch {
+      // 저장하지 못해도 이번 접속에서는 그대로 동작한다.
+    }
+  },
+
+  /** 재생목록에서 곡을 골라 재생한다. (관리자 기능) */
+  playTrack(index: number) {
+    playTrack(index)
+  },
+}
