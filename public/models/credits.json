@@ -56,11 +56,11 @@
     "note": "사용자가 내려받을 때 저장해 둔 자료로 CC0 또는 CC-BY임을 확인함. 둘 중 어느 쪽이든 문제없도록 저작자를 표시한다."
   },
   {
-    "title": "탈것 꾸러미 (Bus, SchoolBus, Taxi, Ambulance, Train, Bicycle 등 12개)",
-    "author": "확인 필요",
-    "source": "확인 필요",
+    "title": "Public Transport Pack (Bus, SchoolBus, Taxi, Ambulance, Train, Bicycle 등 12개)",
+    "author": "Quaternius",
+    "source": "https://quaternius.com/packs/publictransport.html",
     "license": "CC0 또는 CC-BY",
     "files": "props/vehicles/",
-    "note": "사용자가 CC0 또는 CC-BY임을 확인함. 꾸러미에 라이선스 파일과 제작자 이름이 없어서, CC-BY라면 제작자 이름을 알아내 여기에 적어야 한다. Blend 파일에서 색을 읽어 glb로 변환함."
+    "note": "사용자가 받은 페이지를 알려 줌. 사용자가 CC0 또는 CC-BY임을 확인했고, 어느 쪽이든 문제없도록 저작자를 표시한다. Blend 파일에서 색을 읽어 glb로 변환함."
   }
 ]
