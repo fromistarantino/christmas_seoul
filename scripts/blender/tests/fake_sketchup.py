@@ -5,6 +5,31 @@
 스크립트를 시험한다. 간단한 가상의 도시(땅, 도로, 건물, 나무)를 만들어 돌려준다.
 """
 import math
+import struct
+import zlib
+
+
+def write_png(path, width, height, alpha):
+    """시험용 그림 파일을 만든다(줄무늬, alpha가 True면 한쪽 구석이 투명)."""
+    channels = 4 if alpha else 3
+    rows = []
+    for y in range(height):
+        row = bytearray([0])
+        for x in range(width):
+            v = 200 if (x // 16 + y // 16) % 2 else 120
+            row += bytes((v, v // 2, 80))
+            if alpha:
+                row.append(0 if (x < width // 3 and y < height // 3) else 255)
+        rows.append(bytes(row))
+
+    def chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 6 if alpha else 2, 0, 0, 0)
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+                + chunk(b"IDAT", zlib.compress(b"".join(rows), 6)) + chunk(b"IEND", b""))
 
 
 class Layer:
@@ -19,9 +44,12 @@ class Texture:
         self.dimensions = (w, h, 1.0 / w, 1.0 / h)
         self.use_alpha_channel = alpha
 
+        self._alpha = alpha
+
     def write(self, filename):
-        with open(filename, "wb") as f:
-            f.write(b"fake")
+        # 실제 부품처럼 그림 파일을 써 준다. 시험이 빨리 끝나도록 크기는 4분의 1로 한다.
+        w, h = self.dimensions[0] // 4, self.dimensions[1] // 4
+        write_png(filename, w, h, self._alpha)
 
 
 class Material:
@@ -32,11 +60,20 @@ class Material:
         self.texture = texture if texture else False
 
 
+class Edge:
+    def __init__(self, smooth):
+        self._smooth = smooth
+
+    def GetSmooth(self):
+        return self._smooth
+
+
 class Face:
-    def __init__(self, verts, material=None):
+    def __init__(self, verts, material=None, smooth=False):
         self._verts = verts
         self.material = material
         self.st_scale = (1.0, 1.0)
+        self.edges = [Edge(False), Edge(smooth)]
 
     @property
     def tessfaces(self):
@@ -93,8 +130,9 @@ class Model:
         self._layers = [self.layer0, self.layer_off]
         self.mat = {
             "ground": Material("ground", (230, 230, 235, 255)),
-            "road": Material("road", (90, 90, 95, 255), Texture("road.jpg", 1024, 1024)),
-            "wall": Material("wall", (200, 180, 150, 255), Texture("wall.png", 2048, 2048, True)),
+            "road": Material("road", (90, 90, 95, 255), Texture("road.png", 1024, 1024)),
+            "wall": Material("wall", (200, 180, 150, 255), Texture("wall.png", 6000, 3000, True)),
+            "unused": Material("unused", (10, 10, 10, 255), Texture("unused.png", 512, 512)),
             "roof": Material("roof", (60, 60, 70, 255)),
             "leaf": Material("leaf", (40, 120, 60, 255)),
         }
@@ -115,6 +153,8 @@ class Model:
         # 나무: 줄기와 잎(안에 든 부품)
         leaf = Component("leaf_ball")
         leaf.entities._faces += box_faces(self.mat["leaf"])
+        for face in leaf.entities._faces:
+            face.edges = [Edge(True)]  # 잎은 매끈한 면으로 표시해 둔다
         tree = Component("tree")
         tree.entities._faces += box_faces()
         tree.entities._instances.append(Instance(leaf, transform(-1, -1, 1, 3, 3, 3)))
