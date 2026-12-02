@@ -8,7 +8,9 @@ import { MathUtils, Vector3 } from 'three'
 import { phaseAt } from '../world/clock'
 import { world } from '../world/worldState'
 import { moonDirection, sunDirection } from './celestial'
+import { createMood, sampleMood } from './mood'
 import { createSkyLook, sampleSky } from './skyPalette'
+import { snowUniforms } from './snowMaterial'
 
 export const env = {
   /** 하루 중 지금 시각(초) */
@@ -21,6 +23,8 @@ export const env = {
   snowCover: 0.7,
   /** 하늘과 빛의 색 */
   look: createSkyLook(),
+  /** 시간대별 분위기 값: 창문이 켜진 비율, 도시 불빛, 버스 간격 등 (mood.ts) */
+  mood: createMood(),
   /** 해의 방향 */
   sunDir: new Vector3(0, 1, 0),
   /** 달의 방향 */
@@ -43,7 +47,8 @@ export function lampLevelAt(cycleSeconds: number): number {
     case 'night':
       return 1
     case 'dawn':
-      return 1 - MathUtils.smoothstep(phase.progress, 0.35, 0.9)
+      // 하늘이 분홍빛으로 밝아 오는 동안에도 가로등은 한동안 켜져 있다가 꺼진다.
+      return 1 - MathUtils.smoothstep(phase.progress, 0.6, 0.97)
   }
 }
 
@@ -62,11 +67,20 @@ function updateEnv() {
   env.snowCover = world.getSnowCover(now)
   env.lampLevel = lampLevelAt(env.t)
   sampleSky(env.t, env.look)
+  sampleMood(env.t, env.mood)
   sunDirection(env.t, env.sunDir)
   moonDirection(env.t, env.moonDir)
   // 눈이 많이 올수록 안개가 가까이 다가온다.
   env.fogNear = MathUtils.lerp(80, 4, env.snow)
   env.fogFar = MathUtils.lerp(750, 150, Math.pow(env.snow, 0.8))
+
+  // 모든 재질의 셰이더가 함께 읽는 값
+  snowUniforms.uSnowCover.value = env.snowCover
+  snowUniforms.uWindowsLit.value = env.mood.windows
+  snowUniforms.uWarmLevel.value = env.lampLevel
+  // 눈 반짝임은 해(또는 달)의 빛을 받아 생긴다. 눈이 펑펑 오는 흐린 날에는 줄어든다.
+  snowUniforms.uSparkle.value = env.mood.sparkle * (1 - env.snow * 0.6)
+  snowUniforms.uSparkleColor.value.copy(env.look.light)
 }
 
 // 화면이 처음 그려지기 전에도 값이 들어 있도록 한 번 계산해 둔다.

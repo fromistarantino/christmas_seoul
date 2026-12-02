@@ -11,7 +11,7 @@ import { useFrame } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
 import { Color, type Mesh, type MeshStandardMaterial } from 'three'
 import { env } from './env'
-import { addSnow, snowUniforms } from './snowMaterial'
+import { addSnow } from './snowMaterial'
 
 const MODEL_URL = `${import.meta.env.BASE_URL}models/heunginjimun.glb`
 
@@ -40,11 +40,10 @@ export function CityModel() {
       if (seen.has(material)) return
       seen.add(material)
       // 밤의 분위기: 가까운 건물은 텍스처의 유리창에, 먼 건물은 칸칸이 창문 불빛을 켠다.
-      // 그리고 가로등 빛이 번진 것처럼 전체가 따뜻하게 살짝 떠오르게 한다.
+      // 가로등 빛이 표면에 묻는 효과는 모든 재질에 함께 들어간다(snowMaterial.ts).
       const isGlass = material.transparent
       addSnow(material, {
         windows: group === 'gate' || isGlass ? undefined : material.map ? 'glass' : group === 'near' ? undefined : 'grid',
-        streetGlow: group === 'gate' ? 0 : group === 'near' ? 0.22 : group === 'mid' ? 0.2 : 0.14,
       })
 
       if (group === 'gate' && !material.transparent) {
@@ -60,8 +59,6 @@ export function CityModel() {
   }, [scene])
 
   useFrame(() => {
-    snowUniforms.uSnowCover.value = env.snowCover
-    snowUniforms.uLampLevel.value = env.lampLevel
     const glow = env.lampLevel * 1.1
     for (const material of gateMaterials) material.emissiveIntensity = glow
   })

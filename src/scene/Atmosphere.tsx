@@ -50,6 +50,8 @@ const skyFragmentShader = /* glsl */ `
   uniform vec3 uGlow;
   uniform float uGlowPower;
   uniform vec3 uSunDir;
+  uniform vec3 uCityLow;
+  uniform vec3 uCityHigh;
   varying vec3 vDir;
 
   void main() {
@@ -65,6 +67,10 @@ const skyFragmentShader = /* glsl */ `
     float glow = pow(toSun, 5.0) * 0.55 + pow(toSun, 48.0) * 0.6;
     glow *= mix(1.0, 0.2, smoothstep(0.0, 0.6, max(h, 0.0)));
     col += uGlow * glow * uGlowPower;
+
+    // 도시 불빛: 지평선 가까이에 탁한 복숭아빛이 깔리고, 그 위로 보랏빛이 번진다.
+    float low = 1.0 - clamp(h, 0.0, 1.0);
+    col += uCityLow * pow(low, 9.0) + uCityHigh * pow(low, 3.0);
 
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
@@ -152,6 +158,8 @@ export function Atmosphere() {
           uGlow: { value: new Color() },
           uGlowPower: { value: 0 },
           uSunDir: { value: new Vector3(0, 1, 0) },
+          uCityLow: { value: new Color() },
+          uCityHigh: { value: new Color() },
         },
         side: BackSide,
         depthWrite: false,
@@ -187,8 +195,13 @@ export function Atmosphere() {
   const scratch = useMemo(
     () => ({
       white: new Color('#ffffff'),
-      warmBounce: new Color('#b98a6a'),
       zenith: new Color(),
+      horizon: new Color(),
+      // 도시 불빛의 색: 지평선의 탁한 복숭아빛과 그 위의 보랏빛
+      cityPeach: new Color('#a86a58'),
+      cityPurple: new Color('#3a2a56'),
+      // 안개가 머금는 조명의 색
+      fogWarm: new Color('#b98556'),
       fog: new Fog('#dde3ea', 80, 750),
     }),
     [],
@@ -210,21 +223,31 @@ export function Atmosphere() {
       shadowTimer.current = 0
       gl.shadowMap.needsUpdate = true
     }
-    const { look, sunDir, moonDir, snow } = env
-    const { white, zenith, fog } = scratch
+    const { look, mood, sunDir, moonDir, snow } = env
+    const { white, zenith, horizon, fog } = scratch
+
+    // 화면 전체의 밝기(노출)를 시간대에 맞춘다.
+    gl.toneMappingExposure = mood.exposure
+
+    // 도시 불빛: 눈이 많이 올수록 눈구름이 불빛을 받아 하늘이 더 밝고 분홍빛이 된다.
+    const u = skyMaterial.uniforms
+    u.uCityLow.value.copy(scratch.cityPeach).multiplyScalar(mood.cityGlow * (0.7 + snow * 0.9))
+    u.uCityHigh.value.copy(scratch.cityPurple).multiplyScalar(mood.cityGlow * (0.2 + snow * 1.3))
+    // 지평선에서 실제로 보이는 색 = 하늘의 지평선 색 + 도시 불빛
+    horizon.copy(look.horizon).add(u.uCityLow.value).add(u.uCityHigh.value)
 
     // 하늘색. 눈이 많이 오면 하늘 전체가 지평선 색에 가깝게 뿌예진다.
-    const u = skyMaterial.uniforms
-    zenith.copy(look.zenith).lerp(look.horizon, snow * 0.55)
+    zenith.copy(look.zenith).lerp(horizon, snow * 0.6)
     u.uZenith.value.copy(zenith)
     u.uHorizon.value.copy(look.horizon)
     u.uGlow.value.copy(look.glow)
     u.uGlowPower.value = look.glowPower * (1 - snow * 0.5)
     u.uSunDir.value.copy(sunDir)
 
-    // 안개색은 지평선 색과 같게 해서, 먼 땅이 하늘로 자연스럽게 녹아들게 한다.
+    // 안개색은 지평선에서 보이는 색과 같게 해서, 먼 땅이 하늘로 자연스럽게 녹아들게 한다.
+    // 눈이 오는 밤에는 안개가 가까운 조명의 따뜻한 색을 머금는다.
     if (scene.fog !== fog) scene.fog = fog
-    fog.color.copy(look.horizon)
+    fog.color.copy(horizon).lerp(scratch.fogWarm, mood.fogWarmth * snow * env.lampLevel * 0.45)
     fog.near = env.fogNear
     fog.far = env.fogFar
 
@@ -279,11 +302,8 @@ export function Atmosphere() {
     if (ambientLight.current) {
       ambientLight.current.color.copy(look.ambient)
       // 눈 덮인 땅이 빛을 많이 되비추므로, 아래에서 올라오는 빛도 넉넉하게 준다.
-      // 밤에는 가로등과 전구의 따뜻한 빛이 눈에 비쳐 아래에서 올라온다.
-      ambientLight.current.groundColor
-        .copy(look.ambient)
-        .multiplyScalar(0.85)
-        .lerp(scratch.warmBounce, env.lampLevel * 0.55)
+      // (따뜻한 빛은 여기서 전체에 깔지 않는다. 빛 지도가 조명 가까이에만 묻힌다)
+      ambientLight.current.groundColor.copy(look.ambient).multiplyScalar(0.85)
       ambientLight.current.intensity = look.ambientIntensity * LIGHT_SCALE * (1 + snow * 0.12)
     }
   })

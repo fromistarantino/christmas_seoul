@@ -9,6 +9,7 @@ import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Color, MathUtils, MeshStandardMaterial, type Group, type Mesh } from 'three'
 import { env } from '../scene/env'
+import { addSnow } from '../scene/snowMaterial'
 import { GESTURE_SECONDS, type CharacterLook, type GestureType } from '../world/characters'
 
 /** 캐릭터가 지금 어떻게 움직이고 있는지. 이 값을 바꾸면 모습이 따라온다. */
@@ -54,8 +55,12 @@ export function Character({ look, motion }: CharacterProps) {
 
   // 재질: 밤에도 캐릭터가 묻히지 않게, 주변 조명을 받은 것처럼 제 색으로 살짝 빛나게 한다.
   const materials = useMemo(() => {
-    const make = (color: string, roughness = 0.9) =>
-      new MeshStandardMaterial({ color, roughness, emissive: new Color(color), emissiveIntensity: 0 })
+    const make = (color: string, roughness = 0.9) => {
+      const material = new MeshStandardMaterial({ color, roughness, emissive: new Color(color), emissiveIntensity: 0 })
+      // 눈은 쌓이지 않고, 가로등과 트리의 따뜻한 빛은 조금 넉넉히 받는다.
+      addSnow(material, { snow: false, warmth: 1.25 })
+      return material
+    }
     return {
       coat: make(COAT),
       skin: make(SKIN, 0.8),
@@ -73,7 +78,8 @@ export function Character({ look, motion }: CharacterProps) {
     const w = motion.walk
     const s = motion.stride
 
-    const glow = env.lampLevel * 0.22
+    // 빛이 닿지 않는 어둠 속에서도 형태가 읽히도록 제 색을 아주 조금 남긴다.
+    const glow = env.lampLevel * 0.07
     for (const m of Object.values(materials)) m.emissiveIntensity = glow
 
     // 걸을 때: 한 걸음마다 통통 튄다. 서 있을 때: 숨 쉬듯 살짝 오르내린다.

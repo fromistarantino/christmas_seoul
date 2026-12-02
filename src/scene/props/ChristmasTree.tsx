@@ -5,20 +5,12 @@
  */
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import {
-  AdditiveBlending,
-  Color,
-  MeshStandardMaterial,
-  Object3D,
-  type InstancedMesh,
-  type Mesh,
-  type MeshBasicMaterial,
-} from 'three'
+import { Color, MeshStandardMaterial, Object3D, type InstancedMesh, type Mesh, type MeshBasicMaterial } from 'three'
 import { groundHeight } from '../../world/walkArea'
 import { env } from '../env'
 import { TREE_HEIGHT, TREE_POSITION, seededRandom } from '../layout'
 import { addSnow } from '../snowMaterial'
-import { createPoolTexture } from '../textures'
+import { setSpot, SPOT } from '../warmLight'
 import { GlowPoints, type GlowPoint } from './GlowPoints'
 
 /** 나무를 이루는 층의 수 */
@@ -51,8 +43,7 @@ export function ChristmasTree() {
   const ribbons = useRef<InstancedMesh>(null)
   const star = useRef<Mesh>(null)
   const starMaterial = useRef<MeshBasicMaterial>(null)
-  const pool = useRef<MeshBasicMaterial>(null)
-  const poolTexture = useMemo(createPoolTexture, [])
+  const treeLight = useMemo(() => new Color('#ffb060'), [])
 
   const leaves = useMemo(() => {
     const material = new MeshStandardMaterial({
@@ -101,7 +92,7 @@ export function ChristmasTree() {
           Math.sin(angle) * radius,
         ],
         color: BULB_COLORS[Math.floor(rand() * BULB_COLORS.length)],
-        size: 0.55 + rand() * 0.35,
+        size: 0.42 + rand() * 0.26,
         order: 0.1 + f * 0.45 + rand() * 0.1, // 아래에서 위로 켜진다
       })
     }
@@ -200,10 +191,9 @@ export function ChristmasTree() {
       star.current.rotation.y = state.clock.elapsedTime * 0.4
       star.current.scale.setScalar(1 + Math.sin(state.clock.elapsedTime * 2.1) * 0.06)
     }
-    if (pool.current) {
-      pool.current.color.setRGB(1.0, 0.72, 0.44).multiplyScalar(on * 0.75)
-      pool.current.visible = on > 0.001
-    }
+    // 트리의 불빛이 주변 눈과 벽, 사람을 물들인다. 숨 쉬듯 아주 천천히 밝아졌다 어두워진다.
+    const breathe = 1 + Math.sin(state.clock.elapsedTime * 0.9) * 0.05
+    setSpot(SPOT.tree, x, groundHeight(x, z) + H * 0.4, z, 34, treeLight, on * 1.25 * breathe)
   })
 
   return (
@@ -248,23 +238,8 @@ export function ChristmasTree() {
         </mesh>
       </group>
 
-      {/* 바닥에 떨어지는 빛 */}
-      <mesh position={[0, 0.1, 0]} rotation-x={-Math.PI / 2} renderOrder={2}>
-        <planeGeometry args={[H * 3.4, H * 3.4]} />
-        <meshBasicMaterial
-          ref={pool}
-          map={poolTexture}
-          blending={AdditiveBlending}
-          transparent
-          depthWrite={false}
-          fog={false}
-          polygonOffset
-          polygonOffsetFactor={-4}
-        />
-      </mesh>
-
-      <GlowPoints points={bulbs} intensity={1.8} twinkle={0.6} core={0.45} snowSpread={1.0} />
-      <GlowPoints points={glows} intensity={0.32} twinkle={0.1} core={0.08} snowSpread={0.5} />
+      <GlowPoints points={bulbs} intensity={1.25} twinkle={0.6} core={0.45} snowSpread={1.0} />
+      <GlowPoints points={glows} intensity={0.14} twinkle={0.1} core={0.08} snowSpread={0.5} />
     </group>
   )
 }

@@ -4,7 +4,7 @@
     "author": "Kenney",
     "source": "https://www.kenney.nl",
     "license": "CC0 1.0",
-    "files": "props/kenney/",
+    "files": "holiday/",
     "note": "꾸러미 안의 License.txt로 확인함. 표시는 필수가 아니지만 적어 둔다."
   },
   {
@@ -20,7 +20,7 @@
     "author": "Ev Amitay",
     "source": "Poly Pizza (https://poly.pizza/m/dOSjmdmKaxi)",
     "license": "CC0 또는 CC-BY",
-    "files": "props/misc/bench.glb",
+    "files": "props/bench.glb",
     "note": "사용자가 내려받을 때 저장해 둔 자료로 CC0 또는 CC-BY임을 확인함. 둘 중 어느 쪽이든 문제없도록 저작자를 표시한다."
   },
   {
@@ -28,7 +28,7 @@
     "author": "Quaternius",
     "source": "Poly Pizza (https://poly.pizza/m/Azj9hJwwwG)",
     "license": "CC0 또는 CC-BY",
-    "files": "props/misc/bonfire.glb",
+    "files": "props/bonfire.glb",
     "note": "사용자가 내려받을 때 저장해 둔 자료로 CC0 또는 CC-BY임을 확인함. 둘 중 어느 쪽이든 문제없도록 저작자를 표시한다."
   },
   {
@@ -36,7 +36,7 @@
     "author": "Alex Safayan",
     "source": "Poly Pizza (https://poly.pizza/m/aEdOj4cwMvU)",
     "license": "CC0 또는 CC-BY",
-    "files": "props/misc/christmas-scene.glb",
+    "files": "props/christmas-scene.glb",
     "note": "사용자가 내려받을 때 저장해 둔 자료로 CC0 또는 CC-BY임을 확인함. 둘 중 어느 쪽이든 문제없도록 저작자를 표시한다. 모양 자료를 압축함."
   },
   {
@@ -44,7 +44,7 @@
     "author": "Sammy",
     "source": "Poly Pizza (https://poly.pizza/m/3ytbP2GLb0b)",
     "license": "CC0 또는 CC-BY",
-    "files": "props/misc/park-bench.glb",
+    "files": "props/park-bench.glb",
     "note": "사용자가 내려받을 때 저장해 둔 자료로 CC0 또는 CC-BY임을 확인함. 둘 중 어느 쪽이든 문제없도록 저작자를 표시한다."
   },
   {
@@ -52,7 +52,7 @@
     "author": "FloopBadModels123",
     "source": "Poly Pizza (https://poly.pizza/m/YNldbeNRzs)",
     "license": "CC0 또는 CC-BY",
-    "files": "props/misc/snowman.glb",
+    "files": "props/snowman.glb",
     "note": "사용자가 내려받을 때 저장해 둔 자료로 CC0 또는 CC-BY임을 확인함. 둘 중 어느 쪽이든 문제없도록 저작자를 표시한다."
   },
   {
@@ -60,7 +60,7 @@
     "author": "Quaternius",
     "source": "https://quaternius.com/packs/publictransport.html",
     "license": "CC0 또는 CC-BY",
-    "files": "props/vehicles/",
+    "files": "vehicles/",
     "note": "사용자가 받은 페이지를 알려 줌. 사용자가 CC0 또는 CC-BY임을 확인했고, 어느 쪽이든 문제없도록 저작자를 표시한다. Blend 파일에서 색을 읽어 glb로 변환함."
   }
 ]

@@ -391,11 +391,11 @@ body,
 /* ---------- 음악 크레딧 ---------- */
 .credits {
   position: fixed;
-  right: 16px;
+  left: 16px;
   bottom: 16px;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 8px;
   font: 12px/1.45 system-ui, 'Malgun Gothic', sans-serif;
   color: rgba(255, 255, 255, 0.9);

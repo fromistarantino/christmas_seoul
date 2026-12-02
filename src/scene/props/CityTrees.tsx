@@ -31,7 +31,7 @@ export function CityTrees() {
   const leafMaterial = useMemo(() => {
     const material = new MeshStandardMaterial({ color: '#3a5d4a', roughness: 1, flatShading: true })
     // 밤에 나무가 검은 덩어리로 보이지 않게, 전구 빛을 받은 것처럼 따뜻하게 떠오르게 한다.
-    addSnow(material, { streetGlow: 0.55 })
+    addSnow(material, { warmth: 1.4 })
     return material
   }, [])
 

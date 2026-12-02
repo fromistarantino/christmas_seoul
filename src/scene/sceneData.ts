@@ -13,6 +13,7 @@ import {
   type RoundObstacle,
 } from '../world/walkArea'
 import { seededRandom, TREE_POSITION } from './layout'
+import { drawWarmMap, LAMP_COLOR, type WarmSource } from './warmLight'
 
 export interface TreeSpot {
   x: number
@@ -42,6 +43,13 @@ export const sceneData = {
   trees: [] as TreeSpot[],
   lights: [] as LightSpot[],
   lampPosts: [] as LampPost[],
+  /** 따뜻한 빛 지도에 그릴 빛의 자리. 거점(포장마차, 가게 문 등)이 생기면 여기에 더한다 */
+  warmSources: [] as WarmSource[],
+}
+
+/** 빛의 자리가 바뀌었을 때 따뜻한 빛 지도를 다시 그린다. */
+export function refreshWarmMap() {
+  drawWarmMap(sceneData.warmSources)
 }
 
 /** 후보들 중에서 서로 minGap 넘게 떨어진 것만 차례로 고른다. */
@@ -138,4 +146,12 @@ export async function loadSceneData(): Promise<void> {
   for (const post of sceneData.lampPosts) obstacles.push({ x: post.x, z: post.z, radius: 0.22 })
   obstacles.push({ x: tree.x, z: tree.z, radius: 3.6 })
   setFixedObstacles(obstacles)
+
+  // 따뜻한 빛 지도: 가로등마다 둥근 빛을 그린다. 높은 조명일수록 넓고 옅게 퍼진다.
+  sceneData.warmSources = sceneData.lights.map((light) =>
+    light.y > 8
+      ? { x: light.x, z: light.z, radius: 24, color: LAMP_COLOR, strength: 0.5 }
+      : { x: light.x, z: light.z, radius: 12, color: LAMP_COLOR, strength: 0.8 },
+  )
+  refreshWarmMap()
 }

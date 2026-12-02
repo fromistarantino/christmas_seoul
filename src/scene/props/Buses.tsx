@@ -32,6 +32,7 @@ interface BusPlan {
 function Bus({ plan, windows }: { plan: BusPlan; windows: MeshBasicMaterial }) {
   const group = useRef<Group>(null)
   const scratch = useMemo(() => ({ point: new Vector3(), tangent: new Vector3() }), [])
+  const lapState = useRef({ lap: -1, running: true })
   const body = useMemo(() => {
     const material = new MeshStandardMaterial({ color: plan.color, roughness: 0.6 })
     addSnow(material)
@@ -42,8 +43,15 @@ function Bus({ plan, windows }: { plan: BusPlan; windows: MeshBasicMaterial }) {
     if (!group.current) return
     // 길을 끝까지 가면 처음으로 돌아간다. 끝과 끝 사이에 잠깐 쉬는 구간을 둔다.
     const loop = plan.length + 60
-    const travelled = (state.clock.elapsedTime * SPEED + plan.startAt) % loop
-    if (travelled > plan.length) {
+    const distance = state.clock.elapsedTime * SPEED + plan.startAt
+    const travelled = distance % loop
+    // 이번 바퀴를 달릴지는 출발할 때 한 번 정한다: 차가 드문 시간대에는 건너뛰는 바퀴가 많다.
+    const lap = Math.floor(distance / loop)
+    if (lap !== lapState.current.lap) {
+      const chance = Math.abs(Math.sin(lap * 91.7 + plan.startAt * 0.37)) // 바퀴마다 정해진 값(0~1)
+      lapState.current = { lap, running: chance < env.mood.traffic }
+    }
+    if (travelled > plan.length || !lapState.current.running) {
       group.current.visible = false
       return
     }

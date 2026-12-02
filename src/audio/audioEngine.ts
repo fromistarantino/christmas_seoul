@@ -5,6 +5,7 @@
  * 그래서 start()는 반드시 버튼 클릭 같은 사용자 동작 안에서 불러야 한다.
  */
 import playlist, { type Track } from 'virtual:playlist'
+import { createMood, sampleMood } from '../scene/mood'
 import { world } from '../world/worldState'
 import { playSnowStep, startBells, startCityHum } from './ambient'
 
@@ -38,6 +39,7 @@ let state: SoundState = {
   trackIndex: playlist.length > 0 ? 0 : -1,
 }
 const listeners = new Set<() => void>()
+const mood = createMood()
 /** 마지막으로 반영한 관리자의 곡 선택 번호 */
 let appliedMusicSerial = world.getMusicSelection().serial
 
@@ -84,11 +86,9 @@ function syncWithWorld() {
   const cutoff = 18000 * Math.pow(1300 / 18000, Math.pow(snow, 1.3))
   muffle.frequency.setTargetAtTime(cutoff, ctx.currentTime, 0.4)
 
-  // 밤에는 도시 소음이 더 조용하다.
-  const phase = world.getPhase()
-  const night =
-    phase.id === 'night' ? 1 : phase.id === 'dusk' ? phase.progress : phase.id === 'dawn' ? 1 - phase.progress : 0
-  humVolume.gain.setTargetAtTime(0.11 - 0.06 * night, ctx.currentTime, 1)
+  // 도시 소음의 크기는 시간대별 분위기 표를 따른다: 저녁까지는 북적이고 심야에는 고요하다.
+  sampleMood(world.getCycleSeconds(), mood)
+  humVolume.gain.setTargetAtTime(0.11 * mood.sound, ctx.currentTime, 1)
 }
 
 function createGraph() {

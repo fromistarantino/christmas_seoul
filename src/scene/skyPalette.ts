@@ -1,9 +1,10 @@
 /**
  * 시간에 따른 하늘과 빛의 색.
  * 하루 중 몇몇 시점의 색을 정해 두고(키), 그 사이는 부드럽게 섞어서 끊김 없이 이어지게 한다.
+ * 시점은 시계 시각으로 적는다(clock.ts의 가상 시계). 낮 7:30이 하루의 시작(0초)이다.
  */
 import { Color, MathUtils } from 'three'
-import { CYCLE_SECONDS, PHASE_START, wrapCycle } from '../world/clock'
+import { clockHoursToCycle, CYCLE_SECONDS, wrapCycle } from '../world/clock'
 
 /** 어느 한 순간의 하늘과 빛의 모습 */
 export interface SkyLook {
@@ -54,53 +55,67 @@ interface KeyDef {
   stars: number
 }
 
-const DAY = PHASE_START.day
-const DUSK = PHASE_START.dusk
-const NIGHT = PHASE_START.night
-const DAWN = PHASE_START.dawn
+/** 시계 시각(0~24시)을 하루 안 시각(초)으로 */
+const H = clockHoursToCycle
 
-// 낮의 모습(두 번 쓰인다)
+// 낮의 모습(두 번 쓰인다): 크림빛이 도는 흐린 하늘, 낮게 뜬 금빛 해, 푸른 그늘
 const dayLook = {
-  zenith: '#8fa2b8',
-  horizon: '#dde3ea',
-  glow: '#fff3e0',
-  glowPower: 0.25,
-  light: '#fff4e6',
-  lightIntensity: 1.1,
-  ambient: '#d3dceb',
-  ambientIntensity: 0.78,
+  zenith: '#b3b9c2',
+  horizon: '#eee4d4',
+  glow: '#ffe9c8',
+  glowPower: 0.4,
+  light: '#ffe4b8',
+  lightIntensity: 1.15,
+  ambient: '#c2cfe8',
+  ambientIntensity: 0.7,
   stars: 0,
 }
 
-// 깊은 밤의 모습(두 번 쓰인다)
-const nightLook = {
-  zenith: '#0c1236',
-  horizon: '#33305f',
+// 저녁 밤의 모습: 보랏빛 남색. 빛이 닿지 않는 눈은 #2a2550 근처로 가라앉는다
+const eveningLook = {
+  zenith: '#0e0f2c',
+  horizon: '#2b244d',
   glow: '#2a2a60',
   glowPower: 0,
-  light: '#a9bcff',
-  lightIntensity: 0.3,
-  ambient: '#5b62a8',
-  ambientIntensity: 0.62,
+  light: '#b7c4ff',
+  lightIntensity: 0.2,
+  ambient: '#4a3f8c',
+  ambientIntensity: 0.33,
+  stars: 0.7,
+}
+
+// 심야의 모습: 더 깊고 맑다. 별이 선명하고 달빛이 조금 더 또렷하다
+const lateNightLook = {
+  zenith: '#080a22',
+  horizon: '#1f1c40',
+  glow: '#2a2a60',
+  glowPower: 0,
+  light: '#b7c4ff',
+  lightIntensity: 0.26,
+  ambient: '#40387e',
+  ambientIntensity: 0.3,
   stars: 1,
 }
 
+// prettier-ignore
 const KEY_DEFS: KeyDef[] = [
-  // 낮: 흐린 겨울 하늘, 부드러운 흰 빛
-  { t: DAY, zenith: '#8ea3bd', horizon: '#ead9d0', glow: '#ffd9b0', glowPower: 0.5, light: '#ffe6cc', lightIntensity: 1.1, ambient: '#c7d2e6', ambientIntensity: 0.8, stars: 0 },
-  { t: DAY + 90, ...dayLook },
-  { t: DUSK - 90, ...dayLook },
-  // 초저녁: 금빛 → 주황 → 보라
-  { t: DUSK, zenith: '#7388b0', horizon: '#f0c39a', glow: '#ffc98a', glowPower: 0.7, light: '#ffd2a0', lightIntensity: 1.3, ambient: '#cfc8d6', ambientIntensity: 0.8, stars: 0 },
-  { t: DUSK + 100, zenith: '#4d5594', horizon: '#ff9a63', glow: '#ff8a4a', glowPower: 1.0, light: '#ff9a5c', lightIntensity: 1.0, ambient: '#b79bb8', ambientIntensity: 0.65, stars: 0 },
-  { t: DUSK + 188, zenith: '#2f2a66', horizon: '#c45a7c', glow: '#ff6a5a', glowPower: 0.8, light: '#ff8060', lightIntensity: 0.5, ambient: '#7a6aa8', ambientIntensity: 0.52, stars: 0.15 },
-  { t: DUSK + 250, zenith: '#161a45', horizon: '#5a3a78', glow: '#9a4a8a', glowPower: 0.3, light: '#9db4ff', lightIntensity: 0.3, ambient: '#4a5296', ambientIntensity: 0.46, stars: 0.6 },
-  // 밤: 짙은 남색 하늘, 달과 별
-  { t: NIGHT, ...nightLook },
-  { t: DAWN, ...nightLook },
+  // 아침: 해가 막 올라 금빛이 감돈다
+  { t: H(7.5), zenith: '#a9b3c2', horizon: '#f0dccb', glow: '#ffd9a8', glowPower: 0.6, light: '#ffdcae', lightIntensity: 0.95, ambient: '#c4cee2', ambientIntensity: 0.72, stars: 0 },
+  { t: H(8.6), ...dayLook },
+  { t: H(15.4), ...dayLook },
+  // 초저녁: 금빛 → 주황 → 보라. 노을빛이 눈과 벽을 물들인다
+  { t: H(17), zenith: '#7c8ab0', horizon: '#f3c79b', glow: '#ffc27e', glowPower: 0.8, light: '#ffc98f', lightIntensity: 1.25, ambient: '#cdc4d2', ambientIntensity: 0.74, stars: 0 },
+  { t: H(17.67), zenith: '#4f5494', horizon: '#ff9862', glow: '#ff8444', glowPower: 1.0, light: '#ff9456', lightIntensity: 1.0, ambient: '#b294b4', ambientIntensity: 0.6, stars: 0 },
+  { t: H(18.25), zenith: '#2f2964', horizon: '#c9597a', glow: '#ff6a5a', glowPower: 0.8, light: '#ff7a5c', lightIntensity: 0.45, ambient: '#75639f', ambientIntensity: 0.46, stars: 0.15 },
+  { t: H(18.67), zenith: '#19183f', horizon: '#5f3a72', glow: '#9a4a8a', glowPower: 0.3, light: '#aab6ff', lightIntensity: 0.22, ambient: '#4d4290', ambientIntensity: 0.37, stars: 0.5 },
+  // 저녁 밤 → 심야
+  { t: H(19), ...eveningLook },
+  { t: H(23.5), ...eveningLook },
+  { t: H(1), ...lateNightLook },
+  { t: H(5.2), ...lateNightLook },
   // 새벽: 분홍빛으로 밝아 온다
-  { t: DAWN + 80, zenith: '#2a3468', horizon: '#d98f8f', glow: '#ffb09a', glowPower: 0.6, light: '#a9bcff', lightIntensity: 0.2, ambient: '#6a6aa0', ambientIntensity: 0.5, stars: 0.25 },
-  { t: DAWN + 130, zenith: '#6f86b0', horizon: '#f2c4b0', glow: '#ffd0a8', glowPower: 0.8, light: '#ffd9c0', lightIntensity: 0.6, ambient: '#a9b0cc', ambientIntensity: 0.65, stars: 0 },
+  { t: H(6.4), zenith: '#2c3468', horizon: '#dc8f8f', glow: '#ffb09a', glowPower: 0.6, light: '#aab6ff', lightIntensity: 0.15, ambient: '#6c669e', ambientIntensity: 0.45, stars: 0.2 },
+  { t: H(7.05), zenith: '#7186b0', horizon: '#f3c4ae', glow: '#ffd0a6', glowPower: 0.8, light: '#ffd6b6', lightIntensity: 0.6, ambient: '#a8aecb', ambientIntensity: 0.62, stars: 0 },
 ]
 
 interface Key extends Omit<KeyDef, 'zenith' | 'horizon' | 'glow' | 'light' | 'ambient'> {
