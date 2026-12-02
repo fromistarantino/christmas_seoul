@@ -39,7 +39,13 @@ export function CityModel() {
       const material = mesh.material as MeshStandardMaterial
       if (seen.has(material)) return
       seen.add(material)
-      addSnow(material, { windows: group === 'far' || (group === 'mid' && !material.map) })
+      // 밤의 분위기: 가까운 건물은 텍스처의 유리창에, 먼 건물은 칸칸이 창문 불빛을 켠다.
+      // 그리고 가로등 빛이 번진 것처럼 전체가 따뜻하게 살짝 떠오르게 한다.
+      const isGlass = material.transparent
+      addSnow(material, {
+        windows: group === 'gate' || isGlass ? undefined : material.map ? 'glass' : group === 'near' ? undefined : 'grid',
+        streetGlow: group === 'gate' ? 0 : group === 'near' ? 0.22 : group === 'mid' ? 0.2 : 0.14,
+      })
 
       if (group === 'gate' && !material.transparent) {
         // 밤에 조명을 받은 것처럼: 제 그림(텍스처)을 따뜻한 색으로 스스로 빛나게 한다.

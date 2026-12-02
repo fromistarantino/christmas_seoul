@@ -74,14 +74,14 @@ const dayLook = {
 
 // 깊은 밤의 모습(두 번 쓰인다)
 const nightLook = {
-  zenith: '#0a0f2e',
-  horizon: '#222a5c',
+  zenith: '#0c1236',
+  horizon: '#33305f',
   glow: '#2a2a60',
   glowPower: 0,
   light: '#a9bcff',
   lightIntensity: 0.3,
-  ambient: '#4a59a6',
-  ambientIntensity: 0.55,
+  ambient: '#5b62a8',
+  ambientIntensity: 0.62,
   stars: 1,
 }
 

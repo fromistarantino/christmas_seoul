@@ -175,6 +175,26 @@ export function snapToWalkable(pos: { x: number; z: number }, radius: number): b
   return false
 }
 
+/**
+ * 걸을 수 있는 칸을 띄엄띄엄 훑으며 (x, z, 바닥 높이)를 넘겨준다.
+ * 가로등이나 나무를 세울 자리를 고를 때 쓴다. stride는 몇 칸마다 하나씩 볼지.
+ */
+export function forEachOpenCell(stride: number, visit: (x: number, z: number, height: number) => void) {
+  if (!grid) return
+  for (let iz = 0; iz < grid.height; iz += stride) {
+    for (let ix = 0; ix < grid.width; ix += stride) {
+      const i = iz * grid.width + ix
+      if (grid.mask[i] !== 1) continue
+      visit(grid.minX + (ix + 0.5) * grid.cell, grid.minZ + (iz + 0.5) * grid.cell, grid.heightCm[i] / 100)
+    }
+  }
+}
+
+/** 그 자리에서 사방 radius 안이 모두 걸을 수 있는 칸인지 (격자만 본다) */
+export function isOpenAround(x: number, z: number, radius: number): boolean {
+  return fitsGrid(x, z, radius)
+}
+
 /** 걸을 수 있는 아무 자리나 하나 고른다. */
 export function randomWalkablePoint(radius: number): { x: number; z: number } {
   if (!grid || grid.openCells.length === 0) return { x: SPAWN_POINT.x, z: SPAWN_POINT.z }

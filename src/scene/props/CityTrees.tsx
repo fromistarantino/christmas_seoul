@@ -8,6 +8,19 @@ import { MeshStandardMaterial, Object3D, type InstancedMesh } from 'three'
 import { seededRandom } from '../layout'
 import { sceneData } from '../sceneData'
 import { addSnow } from '../snowMaterial'
+import { GlowPoints, type GlowPoint } from './GlowPoints'
+
+/** 이 거리(m) 안의 나무에만 전구를 두른다 */
+const LIGHTS_WITHIN = 130
+/** 나무 한 그루에 다는 전구 수 */
+const BULBS_PER_TREE = 36
+
+const BULB_COLORS: [number, number, number][] = [
+  [1.0, 0.8, 0.52],
+  [1.0, 0.8, 0.52],
+  [1.0, 0.72, 0.4],
+  [1.0, 0.86, 0.66],
+]
 
 export function CityTrees() {
   const trees = sceneData.trees
@@ -17,7 +30,8 @@ export function CityTrees() {
 
   const leafMaterial = useMemo(() => {
     const material = new MeshStandardMaterial({ color: '#3a5d4a', roughness: 1, flatShading: true })
-    addSnow(material)
+    // 밤에 나무가 검은 덩어리로 보이지 않게, 전구 빛을 받은 것처럼 따뜻하게 떠오르게 한다.
+    addSnow(material, { streetGlow: 0.55 })
     return material
   }, [])
 
@@ -50,9 +64,39 @@ export function CityTrees() {
     }
   }, [trees])
 
+  // 나무 전구: 잎 덩어리의 겉면에 점점이 박는다.
+  const bulbs = useMemo<GlowPoint[]>(() => {
+    const rand = seededRandom(909)
+    const points: GlowPoint[] = []
+    for (const tree of trees) {
+      if (Math.hypot(tree.x + 25, tree.z - 30) > LIGHTS_WITHIN) continue
+      const height = Math.min(tree.height, 11)
+      const crown = Math.min(Math.max(tree.radius, 1.3), 3.6)
+      const order = rand()
+      for (let i = 0; i < BULBS_PER_TREE; i++) {
+        // 덩어리의 위쪽 반구에서 고르게 뽑는다(아래쪽은 잎에 가려 안 보인다).
+        const upper = i % 3 === 0
+        const up = 0.1 + rand() * 0.85
+        const ring = Math.sqrt(1 - up * up)
+        const angle = rand() * Math.PI * 2
+        const rx = (upper ? crown * 0.66 : crown) * 1.03
+        const ry = (upper ? height * 0.2 : height * 0.3) * 1.03
+        const cy = tree.y + height * (upper ? 0.84 : 0.58)
+        points.push({
+          position: [tree.x + Math.cos(angle) * ring * rx, cy + up * ry, tree.z + Math.sin(angle) * ring * rx],
+          color: BULB_COLORS[Math.floor(rand() * BULB_COLORS.length)],
+          size: 0.62,
+          order: Math.min(Math.max(order + (rand() - 0.5) * 0.2, 0), 1),
+        })
+      }
+    }
+    return points
+  }, [trees])
+
   if (trees.length === 0) return null
   return (
     <group>
+      <GlowPoints points={bulbs} intensity={1.5} twinkle={0.5} core={0.42} snowSpread={1.1} />
       <instancedMesh ref={trunks} args={[undefined, undefined, trees.length]} castShadow>
         <cylinderGeometry args={[0.7, 1, 1, 7]} />
         <meshStandardMaterial color="#4a3a30" roughness={1} />

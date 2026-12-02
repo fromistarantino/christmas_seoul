@@ -9,7 +9,7 @@ export function Effects() {
   return (
     <EffectComposer>
       {/* 밝기 1을 넘는 부분만 약하게 번진다 */}
-      <Bloom intensity={0.55} luminanceThreshold={1} luminanceSmoothing={0.25} mipmapBlur />
+      <Bloom intensity={0.8} luminanceThreshold={0.92} luminanceSmoothing={0.3} mipmapBlur />
       {/* 밝기 범위를 화면에 맞게 눌러 주는 마무리 단계 */}
       <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
     </EffectComposer>

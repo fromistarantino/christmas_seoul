@@ -36,6 +36,8 @@ export function SoundControl() {
           )}
         </svg>
       </button>
+      {/* 브라우저는 무언가 누르기 전에는 소리를 못 내게 막는다. 처음 한 번만 알려 준다. */}
+      {!sound.started && <span className="sound-hint">화면을 누르면 음악이 시작돼요</span>}
       <input
         className="sound-volume"
         type="range"

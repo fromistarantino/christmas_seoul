@@ -187,6 +187,7 @@ export function Atmosphere() {
   const scratch = useMemo(
     () => ({
       white: new Color('#ffffff'),
+      warmBounce: new Color('#b98a6a'),
       zenith: new Color(),
       fog: new Fog('#dde3ea', 80, 750),
     }),
@@ -278,7 +279,11 @@ export function Atmosphere() {
     if (ambientLight.current) {
       ambientLight.current.color.copy(look.ambient)
       // 눈 덮인 땅이 빛을 많이 되비추므로, 아래에서 올라오는 빛도 넉넉하게 준다.
-      ambientLight.current.groundColor.copy(look.ambient).multiplyScalar(0.85)
+      // 밤에는 가로등과 전구의 따뜻한 빛이 눈에 비쳐 아래에서 올라온다.
+      ambientLight.current.groundColor
+        .copy(look.ambient)
+        .multiplyScalar(0.85)
+        .lerp(scratch.warmBounce, env.lampLevel * 0.55)
       ambientLight.current.intensity = look.ambientIntensity * LIGHT_SCALE * (1 + snow * 0.12)
     }
   })

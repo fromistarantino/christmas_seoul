@@ -7,6 +7,7 @@
  *   ?snow=heavy    눈의 단계를 정한다 (none / light / heavy)
  *   ?debug=1       개발자 도구에서 window.__world로 월드 상태를 볼 수 있다
  *   ?fx=0          빛 번짐 같은 후처리 효과를 끈다 (App.tsx에서 읽는다)
+ *   ?spawn=x,z     그 자리 근처에서 시작한다 (sceneData.ts에서 읽는다)
  *
  * 날씨, 시간, 음악은 관리자 패널(?admin=1)에서 바꾼다.
  * 이 옵션들은 화면을 빠르게 확인하기 위한 것이며, 배포 단계에서 없앤다.
