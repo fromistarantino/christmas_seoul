@@ -47,9 +47,11 @@ export interface PropModelOptions {
   /** 따뜻한 빛을 받는 정도 */
   warmth?: number
   castShadow?: boolean
+  /** 모델 높이의 이 비율보다 위에 있는 조각은 뺀다 (택시의 지붕 표시등을 떼어 승용차로 쓸 때) */
+  dropAbove?: number
 }
 
-interface Part {
+export interface Part {
   geometry: BufferGeometry
   material: Material
 }
@@ -110,6 +112,7 @@ function buildParts(scene: Object3D, options: PropModelOptions, cacheKey: string
       }
       geometry.applyMatrix4(transform)
       if (!geometry.getAttribute('normal')) geometry.computeVertexNormals()
+      if (options.dropAbove !== undefined) dropTrianglesAbove(geometry, size.y * scale * (options.dropAbove - (options.sink ?? 0)))
       const list = groups.get(material) ?? []
       list.push(geometry)
       groups.set(material, list)
@@ -138,6 +141,33 @@ function buildParts(scene: Object3D, options: PropModelOptions, cacheKey: string
   }
   partCache.set(cacheKey, parts)
   return parts
+}
+
+/** 꼭짓점 하나라도 limit 높이보다 위에 있는 삼각형을 지운다. */
+function dropTrianglesAbove(geometry: BufferGeometry, limit: number) {
+  const names = Object.keys(geometry.attributes)
+  const position = geometry.getAttribute('position')
+  const keep: number[] = []
+  for (let i = 0; i < position.count; i += 3) {
+    if (Math.max(position.getY(i), position.getY(i + 1), position.getY(i + 2)) <= limit) keep.push(i, i + 1, i + 2)
+  }
+  for (const name of names) {
+    const attribute = geometry.getAttribute(name)
+    const size = attribute.itemSize
+    const values = new Float32Array(keep.length * size)
+    keep.forEach((from, to) => {
+      for (let c = 0; c < size; c++) values[to * size + c] = attribute.getComponent(from, c)
+    })
+    geometry.setAttribute(name, new BufferAttribute(values, size))
+  }
+}
+
+/** 모델을 읽어 '크기를 맞추고 재질별로 합친 덩어리'로 돌려준다. 직접 mesh로 그릴 때 쓴다. */
+export function usePropParts(file: string, options: PropModelOptions): Part[] {
+  const url = `${import.meta.env.BASE_URL}models/${file}`
+  const { scene } = useGLTF(url)
+  const key = `${file}|${JSON.stringify(options)}`
+  return useMemo(() => buildParts(scene, options, key), [scene, key]) // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 function PartInstances({ part, placements, castShadow }: { part: Part; placements: PropPlacement[]; castShadow: boolean }) {

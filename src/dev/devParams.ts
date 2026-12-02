@@ -8,6 +8,7 @@
  *   ?debug=1       개발자 도구에서 window.__world(월드 상태), window.__scene(소품 자리)을 볼 수 있다
  *   ?city=0        큰 도시 모델 없이 소품만 그린다 (App.tsx에서 읽는다)
  *   ?look=방위,기울기  카메라가 그 쪽을 보며 시작한다. 방위는 도(0 북, 90 동, 180 남, 270 서) (Player.tsx에서 읽는다)
+ *   ?midnight=1    들어오자마자 자정 이벤트를 시작한다
  *   ?fx=0          빛 번짐 같은 후처리 효과를 끈다 (App.tsx에서 읽는다)
  *   ?spawn=x,z     그 자리 근처에서 시작한다 (sceneData.ts에서 읽는다)
  *
@@ -44,6 +45,9 @@ export function applyDevParams() {
     debug.__world = world
     debug.__scene = sceneData
   }
+
+  // ?midnight=1 이면 들어오자마자 자정 이벤트(종, 트리, 불꽃놀이)를 시작한다.
+  if (params.has('midnight')) world.startMidnightEvent()
 
   const snow = params.get('snow') as SnowLevel | null
   if (snow && SNOW_LEVELS.includes(snow)) world.setSnowLevel(snow, true)

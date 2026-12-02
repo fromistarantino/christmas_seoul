@@ -166,3 +166,42 @@ export function playDeepBell(ctx: AudioContext, output: AudioNode, loudness = 0.
     osc.stop(when + decay * 1.8 + 0.1)
   }
 }
+
+/**
+ * 불꽃이 터지는 소리: 멀리서 '펑' 하고 울린 뒤 잘게 타닥거린다.
+ * @param size 불꽃의 크기 (1이 기준). 클수록 낮고 크게 울린다
+ */
+export function playFireworkBoom(ctx: AudioContext, output: AudioNode, size = 1) {
+  // 빛보다 소리가 조금 늦게 온다.
+  const when = ctx.currentTime + 0.25 + Math.random() * 0.15
+  const thump = ctx.createOscillator()
+  thump.frequency.setValueAtTime(95 / size, when)
+  thump.frequency.exponentialRampToValueAtTime(34, when + 0.5)
+  const thumpGain = ctx.createGain()
+  thumpGain.gain.setValueAtTime(0, when)
+  thumpGain.gain.linearRampToValueAtTime(0.32 * size, when + 0.015)
+  thumpGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.9)
+  thump.connect(thumpGain).connect(output)
+  thump.start(when)
+  thump.stop(when + 1)
+
+  // 타닥거리는 잔소리: 짧은 잡음을 여러 번
+  const length = 1.3
+  const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * length), ctx.sampleRate)
+  const data = buffer.getChannelData(0)
+  for (let i = 0; i < data.length; i++) {
+    const f = i / data.length
+    const crackle = Math.random() < 0.012 + 0.03 * (1 - f) ? 1 : 0.12
+    data[i] = (Math.random() * 2 - 1) * crackle * Math.pow(1 - f, 1.6)
+  }
+  const source = ctx.createBufferSource()
+  source.buffer = buffer
+  const filter = ctx.createBiquadFilter()
+  filter.type = 'bandpass'
+  filter.frequency.value = 2400
+  filter.Q.value = 0.6
+  const gain = ctx.createGain()
+  gain.gain.value = 0.1 * size
+  source.connect(filter).connect(gain).connect(output)
+  source.start(when + 0.05)
+}

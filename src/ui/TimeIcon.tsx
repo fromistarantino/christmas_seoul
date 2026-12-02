@@ -13,6 +13,8 @@ interface IconState {
   along: number
   /** 시간대 이름 (낮, 초저녁, 밤, 새벽) */
   label: string
+  /** 아이콘 아래에 띄우는 짧은 예고 (없으면 빈 글) */
+  notice: string
 }
 
 function readIconState(): IconState {
@@ -26,6 +28,8 @@ function readIconState(): IconState {
     body,
     along: Math.round((angle / 180) * 200) / 200,
     label: world.getPhase().label,
+    // 자정 2분 전부터 작은 예고를 띄우고, 불꽃놀이 중에는 하늘을 보라고 알려 준다.
+    notice: world.getMidnightElapsed() !== null ? '하늘을 보세요' : world.isMidnightSoon() ? '곧 자정이에요' : '',
   }
 }
 
@@ -41,7 +45,7 @@ export function TimeIcon() {
     const id = window.setInterval(() => {
       const next = readIconState()
       setState((prev) =>
-        prev.body === next.body && prev.along === next.along && prev.label === next.label
+        prev.body === next.body && prev.along === next.along && prev.label === next.label && prev.notice === next.notice
           ? prev
           : next,
       )
@@ -53,6 +57,19 @@ export function TimeIcon() {
   const x = CENTER_X + Math.cos(angle) * RADIUS
   const y = HORIZON_Y - Math.sin(angle) * RADIUS
 
+  return (
+    <>
+      {state.notice && (
+        <div className="time-notice" aria-live="polite">
+          {state.notice}
+        </div>
+      )}
+      <TimeDial state={state} x={x} y={y} />
+    </>
+  )
+}
+
+function TimeDial({ state, x, y }: { state: IconState; x: number; y: number }) {
   return (
     <div className="time-icon" role="img" aria-label={`지금은 ${state.label}`} title={state.label}>
       <svg width="72" height="44" viewBox="0 0 72 44">

@@ -39,7 +39,7 @@ const LOOK_SENSITIVITY = 0.005
 const TURN_SPEED = 1.7
 const TILT_SPEED = 0.9
 /** 카메라 높낮이 각도의 한계 (라디안) */
-const PITCH_MIN = -0.16
+const PITCH_MIN = -0.34
 const PITCH_MAX = 1.15
 
 /** 두 각도 사이의 가장 짧은 회전량 (-파이 ~ +파이) */
@@ -91,6 +91,9 @@ export function Player() {
     markerShown: 0,
     /** 지금 카메라가 떨어져 있는 거리. 건물에 막히면 줄어든다. */
     cameraDistance: CAMERA_DISTANCE,
+    /** 불꽃놀이가 시작될 때 시점을 들어 올리는 연출에 쓰는 값 */
+    fireworksSeen: false,
+    liftPitchUntil: 0,
   })
   const scratch = useMemo(
     () => ({
@@ -132,6 +135,13 @@ export function Player() {
       PITCH_MIN,
       PITCH_MAX,
     )
+    // 불꽃놀이가 시작되면 시점을 한 번 살짝 들어 하늘이 보이게 한다(그 뒤로는 마음대로 움직일 수 있다).
+    const fireworks = world.isFireworksOn(now)
+    if (fireworks && !s.fireworksSeen) s.liftPitchUntil = now + 2500
+    s.fireworksSeen = fireworks
+    if (now < s.liftPitchUntil && turn.y === 0 && drag.y === 0) {
+      s.cameraPitch = MathUtils.damp(s.cameraPitch, Math.min(s.cameraPitch, -0.22), 2.5, dt)
+    }
 
     // 자리에서 일어난다: 앉아 있었다면 의자 앞으로 나온다.
     const standUp = () => {

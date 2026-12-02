@@ -146,6 +146,12 @@ export function AdminPanel() {
             흐름 재개
           </button>
         </div>
+        <div className="admin-row">
+          <button type="button" className="admin-button" onClick={() => world.startMidnightEvent()}>
+            자정 이벤트 지금 보기
+          </button>
+        </div>
+        <p className="admin-note">자정 이벤트는 시간이 흐르다가 0시를 넘을 때 한 번 시작됩니다. 시간을 멈춘 동안에는 시작되지 않습니다.</p>
       </section>
 
       <section>

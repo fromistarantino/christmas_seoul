@@ -13,6 +13,7 @@ import {
   type GestureType,
 } from './characters'
 import { enterSpot, leaveSpot } from './activity'
+import { fireworksOn } from './midnight'
 import { SPOTS, type Spot } from './places'
 import { snowmanObstacles } from './snowmen'
 import { moveWithCollision, randomWalkablePoint, snapToWalkable } from './walkArea'
@@ -180,8 +181,8 @@ export function tickNpcs(nowMs: number, dt: number, local: CharacterState | unde
       continue
     }
 
-    // 몸짓을 하는 동안과 쉬는 동안은 서 있는다.
-    if (activeGesture(s, nowMs) || nowMs < npc.pauseUntilMs) continue
+    // 몸짓을 하는 동안과 쉬는 동안은 서 있는다. 불꽃놀이 중에는 걸음을 멈추고 하늘을 본다.
+    if (activeGesture(s, nowMs) || nowMs < npc.pauseUntilMs || fireworksOn(nowMs)) continue
 
     const dx = npc.targetX - s.x
     const dz = npc.targetZ - s.z

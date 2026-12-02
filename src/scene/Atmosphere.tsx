@@ -20,6 +20,7 @@ import {
   type Sprite,
 } from 'three'
 import { env } from './env'
+import { warmUniforms } from './warmLight'
 import { createDiscTexture, createGlowTexture, createMoonTexture } from './textures'
 
 /** 해, 달, 별을 그리는 거리 (카메라가 볼 수 있는 한계 2000보다 안쪽) */
@@ -52,6 +53,7 @@ const skyFragmentShader = /* glsl */ `
   uniform vec3 uSunDir;
   uniform vec3 uCityLow;
   uniform vec3 uCityHigh;
+  uniform vec3 uFlash;
   varying vec3 vDir;
 
   void main() {
@@ -72,6 +74,8 @@ const skyFragmentShader = /* glsl */ `
     float low = 1.0 - clamp(h, 0.0, 1.0);
     col += uCityLow * pow(low, 9.0) + uCityHigh * pow(low, 3.0);
 
+    // 불꽃이 터지는 순간 하늘이 그 색으로 잠깐 밝아진다.
+    col += uFlash * 0.9;
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -160,6 +164,7 @@ export function Atmosphere() {
           uSunDir: { value: new Vector3(0, 1, 0) },
           uCityLow: { value: new Color() },
           uCityHigh: { value: new Color() },
+          uFlash: warmUniforms.uFlash,
         },
         side: BackSide,
         depthWrite: false,

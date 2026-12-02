@@ -7,6 +7,7 @@ import { Player } from './player/Player'
 import { Atmosphere } from './scene/Atmosphere'
 import { CityModel } from './scene/CityModel'
 import { Effects } from './scene/Effects'
+import { Fireworks } from './scene/Fireworks'
 import { Footprints } from './scene/Footprints'
 import { EnvDriver } from './scene/env'
 import { loadSceneData, sceneData } from './scene/sceneData'
@@ -14,6 +15,8 @@ import { Snowfall } from './scene/Snowfall'
 import { Snowmen } from './scene/Snowmen'
 import { SparkleBursts } from './scene/SparkleBursts'
 import { Buses } from './scene/props/Buses'
+import { Cars } from './scene/props/Cars'
+import { Cats } from './scene/props/Cats'
 import { ChristmasTree } from './scene/props/ChristmasTree'
 import { CityLights } from './scene/props/CityLights'
 import { CityTrees } from './scene/props/CityTrees'
@@ -43,6 +46,7 @@ export default function App() {
       if (cancelled) return
       // 테스트 버전: 다른 사람이 있는 느낌을 보기 위해 NPC 5명을 돌아다니게 한다.
       world.startNpcs(5)
+      world.startCats()
       setReady(true)
     })
     return () => {
@@ -102,14 +106,20 @@ export default function App() {
           {/* 머무는 자리: 모닥불, 포장마차, 드럼통 난로, 합주 자리 */}
           <Hubs />
           <Buses />
+          <Suspense fallback={null}>
+            <Cars />
+          </Suspense>
 
           <Snowfall />
           {/* 캐릭터들과 그들이 만든 것 */}
           <Player />
           <OtherCharacters />
+          <Cats />
           <Snowmen />
           <Footprints />
           <SparkleBursts />
+          {/* 자정의 불꽃놀이 */}
+          <Fireworks />
 
           {EFFECTS_ON && <Effects />}
         </Canvas>

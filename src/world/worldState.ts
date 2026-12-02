@@ -32,8 +32,17 @@ import {
   spotOf,
   tickActivities,
 } from './activity'
+import { initCats, listCats, tickCats } from './cats'
 import { CYCLE_SECONDS, phaseAt, wrapCycle, type PhaseInfo } from './clock'
 import type { Spot } from './places'
+import {
+  fireworksOn,
+  midnightElapsed,
+  NOTICE_SECONDS,
+  secondsUntilMidnight,
+  startMidnightNow,
+  tickMidnight,
+} from './midnight'
 import { initNpcs, tickNpcs } from './npcSim'
 import {
   listSnowmen,
@@ -345,9 +354,48 @@ export const world = {
     initNpcs(count)
   },
 
+  // ---------- 자정 이벤트 ----------
+
+  /** 자정 이벤트가 진행 중이면 시작한 뒤 지난 시간(초), 아니면 null */
+  getMidnightElapsed(nowMs: number = Date.now()): number | null {
+    return midnightElapsed(nowMs)
+  },
+
+  /** 지금 불꽃놀이 중인지 */
+  isFireworksOn(nowMs: number = Date.now()): boolean {
+    return fireworksOn(nowMs)
+  },
+
+  /** 곧 자정인지: 자정 2분 전부터 true. 시간이 멈춰 있으면 예고하지 않는다 */
+  isMidnightSoon(nowMs: number = Date.now()): boolean {
+    if (time.frozen || midnightElapsed(nowMs) !== null) return false
+    return secondsUntilMidnight(cycleSecondsAt(nowMs)) <= NOTICE_SECONDS
+  },
+
+  /** 자정 이벤트를 지금 바로 시작한다. (관리자 기능, 확인용) */
+  startMidnightEvent() {
+    startMidnightNow(Date.now())
+    notify()
+  },
+
+  // ---------- 길고양이 ----------
+
+  /** 길고양이를 풀어놓는다. */
+  startCats() {
+    initCats()
+  },
+  getCats: listCats,
+  /**
+   * 고양이를 조금 움직인다. 고양이는 시간대에 따라 활발함이 달라서, 그 값을 아는 화면 쪽(env)이 매 프레임 부른다.
+   */
+  tickCats(dt: number, activity: number, fireOn: number) {
+    tickCats(Date.now(), dt, activity, fireOn)
+  },
+
   /** 매 프레임 한 번 불러서 세계를 조금 진행시킨다. */
   tick(dt: number) {
     const now = Date.now()
+    tickMidnight(now, cycleSecondsAt(now), time.frozen)
     tickNpcs(now, dt, getCharacter(LOCAL_ID))
     tickActivities(now)
     pruneSnowmen(now)
@@ -368,3 +416,4 @@ export const world = {
 export type { CharacterLook, CharacterState, GestureType } from './characters'
 export type { Snowman } from './snowmen'
 export type { Spot } from './places'
+export type { CatState } from './cats'

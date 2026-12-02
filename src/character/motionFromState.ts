@@ -50,6 +50,9 @@ export function syncMotion(
   motion.holding = character.holding
   motion.beat = ensembleTimeAt(nowMs).beat
 
+  // 불꽃놀이 중에는 하늘을 올려다본다.
+  motion.lookUp = world.isFireworksOn(nowMs) && !moving ? 1 : 0
+
   // 온기: 모닥불, 난로, 포장마차 가까이에서는 표정이 풀리고 추위가 빠르게 가신다.
   const cozy = cosinessAt(character.x, character.z)
   motion.cozy = cozy

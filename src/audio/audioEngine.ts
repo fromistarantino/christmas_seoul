@@ -7,7 +7,7 @@
 import playlist, { type Track } from 'virtual:playlist'
 import { createMood, sampleMood } from '../scene/mood'
 import { world } from '../world/worldState'
-import { playChime, playDeepBell, playSnowStep, startBells, startCityHum } from './ambient'
+import { playChime, playDeepBell, playFireworkBoom, playSnowStep, startBells, startCityHum } from './ambient'
 import { createEnsemblePlayer, type EnsemblePlayer } from './ensemblePlayer'
 
 export interface SoundState {
@@ -221,6 +221,12 @@ export const audioEngine = {
   chime() {
     if (!ctx || !muffle || !state.on) return
     playChime(ctx, muffle)
+  },
+
+  /** 불꽃이 터지는 소리 */
+  fireworkBoom(size: number) {
+    if (!ctx || !muffle || !state.on) return
+    playFireworkBoom(ctx, muffle, size)
   },
 
   /** 낮고 긴 종소리 (자정) */

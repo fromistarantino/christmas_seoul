@@ -102,6 +102,8 @@ export function EnvDriver() {
     world.tick(Math.min(delta, 0.1))
     updateEnv()
     updateTreeLight(env.t, Math.min(delta, 0.1), env.lampLevel)
+    // 길고양이: 심야에 더 활발하고, 모닥불이 환한 밤에는 불가로 모인다.
+    world.tickCats(Math.min(delta, 0.1), env.mood.cats, env.lampLevel)
   }, -10)
   return null
 }

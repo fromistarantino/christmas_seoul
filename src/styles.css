@@ -24,6 +24,31 @@ body,
   user-select: none;
 }
 
+/* 해/달 아이콘 아래의 작은 예고 (자정이 가까울 때) */
+.time-notice {
+  position: fixed;
+  top: 66px;
+  right: 16px;
+  padding: 6px 11px;
+  border-radius: 12px;
+  background: rgba(60, 38, 20, 0.58);
+  border: 1px solid rgba(255, 208, 138, 0.45);
+  backdrop-filter: blur(6px);
+  color: #ffe9c8;
+  font: 600 12px/1 system-ui, 'Malgun Gothic', sans-serif;
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+  animation: time-notice-in 0.8s ease;
+}
+
+@keyframes time-notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
 /* 화면 왼쪽 위의 소리 버튼과 음량 막대 */
 .sound-control {
   position: fixed;
@@ -151,7 +176,7 @@ body,
 .admin-panel,
 .admin-toggle {
   position: fixed;
-  top: 74px;
+  top: 100px;
   right: 16px;
   color: rgba(255, 255, 255, 0.92);
   font: 13px/1.45 system-ui, 'Malgun Gothic', sans-serif;

@@ -17,7 +17,8 @@ const LANE_OFFSET = 3.3
 /** 길의 양 끝에서 이 거리(m) 동안 서서히 나타나고 사라진다 */
 const FADE_DISTANCE = 30
 
-const BODY_COLORS = ['#2f6fbf', '#3a9a5c', '#2f6fbf', '#d9483b']
+// 서울 버스의 색: 파랑(간선)과 초록(지선). 글자나 표지는 넣지 않는다.
+const BODY_COLORS = ['#2f6fbf', '#3a9a5c', '#2f6fbf', '#3a9a5c']
 
 interface BusPlan {
   route: CatmullRomCurve3
@@ -29,7 +30,14 @@ interface BusPlan {
   color: string
 }
 
-function Bus({ plan, windows }: { plan: BusPlan; windows: MeshBasicMaterial }) {
+interface BusLights {
+  windows: MeshBasicMaterial
+  head: MeshBasicMaterial
+  tail: MeshBasicMaterial
+}
+
+function Bus({ plan, lights }: { plan: BusPlan; lights: BusLights }) {
+  const windows = lights.windows
   const group = useRef<Group>(null)
   const scratch = useMemo(() => ({ point: new Vector3(), tangent: new Vector3() }), [])
   const lapState = useRef({ lap: -1, running: true })
@@ -99,13 +107,11 @@ function Bus({ plan, windows }: { plan: BusPlan; windows: MeshBasicMaterial }) {
       {/* 전조등과 후미등 */}
       {[-0.85, 0.85].map((lx) => (
         <group key={lx}>
-          <mesh position={[lx, 0.95, 5.52]}>
+          <mesh position={[lx, 0.95, 5.52]} material={lights.head}>
             <sphereGeometry args={[0.16, 8, 8]} />
-            <meshBasicMaterial color={[3.0, 2.7, 2.0]} />
           </mesh>
-          <mesh position={[lx, 1.0, -5.52]}>
+          <mesh position={[lx, 1.0, -5.52]} material={lights.tail}>
             <sphereGeometry args={[0.13, 8, 8]} />
-            <meshBasicMaterial color={[2.4, 0.3, 0.2]} />
           </mesh>
         </group>
       ))}
@@ -115,7 +121,10 @@ function Bus({ plan, windows }: { plan: BusPlan; windows: MeshBasicMaterial }) {
 
 export function Buses() {
   // 창문 재질은 모든 버스가 함께 쓴다. 밤에는 실내등이 켜진 것처럼 따뜻하게 빛난다.
-  const windows = useMemo(() => new MeshBasicMaterial(), [])
+  const lights = useMemo<BusLights>(
+    () => ({ windows: new MeshBasicMaterial(), head: new MeshBasicMaterial(), tail: new MeshBasicMaterial() }),
+    [],
+  )
 
   const plans = useMemo<BusPlan[]>(() => {
     const list: BusPlan[] = []
@@ -137,15 +146,18 @@ export function Buses() {
   }, [])
 
   useFrame(() => {
-    // 낮: 어두운 유리색, 밤: 따뜻한 실내등 (1보다 큰 값은 블룸으로 번진다)
+    // 낮: 어두운 유리색, 밤: 호박색 실내등 (1보다 큰 값은 블룸으로 번진다)
     const on = env.lampLevel
-    windows.color.setRGB(0.16 + on * 1.5, 0.2 + on * 1.15, 0.26 + on * 0.6)
+    lights.windows.color.setRGB(0.16 + on * 1.75, 0.2 + on * 1.0, 0.26 + on * 0.22)
+    // 전조등은 따뜻한 흰색, 후미등은 붉은색. 낮에는 꺼진 등으로 보인다.
+    lights.head.color.setRGB(0.85 + on * 2.3, 0.85 + on * 1.8, 0.8 + on * 0.8)
+    lights.tail.color.setRGB(0.5 + on * 1.9, 0.08 + on * 0.16, 0.06 + on * 0.1)
   })
 
   return (
     <group>
       {plans.map((plan, i) => (
-        <Bus key={i} plan={plan} windows={windows} />
+        <Bus key={i} plan={plan} lights={lights} />
       ))}
     </group>
   )
