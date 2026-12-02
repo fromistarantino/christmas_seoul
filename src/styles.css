@@ -1,0 +1,11 @@
+/* 화면 전체를 3D 캔버스로 채우기 위한 기본 스타일 */
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  /* 3D가 그려지기 전에도 겨울밤 색이 보이도록 */
+  background: #0b1026;
+}
