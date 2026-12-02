@@ -9,3 +9,17 @@ body,
   /* 3D가 그려지기 전에도 겨울밤 색이 보이도록 */
   background: #0b1026;
 }
+
+/* 화면 오른쪽 위의 작은 해/달 아이콘 */
+.time-icon {
+  position: fixed;
+  top: 14px;
+  right: 16px;
+  padding: 4px 6px 0;
+  border-radius: 14px;
+  /* 밝은 낮 하늘 위에서도 보이도록 옅고 어두운 바탕을 깐다 */
+  background: rgba(22, 30, 62, 0.32);
+  backdrop-filter: blur(6px);
+  line-height: 0;
+  user-select: none;
+}
