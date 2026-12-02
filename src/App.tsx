@@ -2,6 +2,7 @@ import { Suspense, useEffect, useState } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { AdminPanel, isAdminMode } from './admin/AdminPanel'
 import { audioEngine } from './audio/audioEngine'
+import { Breath } from './character/Breath'
 import { OtherCharacters } from './character/OtherCharacters'
 import { Player } from './player/Player'
 import { Atmosphere } from './scene/Atmosphere'
@@ -114,6 +115,8 @@ export default function App() {
           {/* 캐릭터들과 그들이 만든 것 */}
           <Player />
           <OtherCharacters />
+          {/* 추운 야외에서 캐릭터들의 입가에 서리는 김 */}
+          <Breath />
           <Cats />
           <Snowmen />
           <Footprints />
