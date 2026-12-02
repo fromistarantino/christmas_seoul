@@ -10,6 +10,7 @@
 import {
   activeGesture,
   addCharacter,
+  countAtSpot,
   getCharacter,
   listCharacters,
   onSparkle,
@@ -213,6 +214,9 @@ export const world = {
       heading,
       gesture: null,
       gestureStartedMs: 0,
+      spotId: null,
+      holding: null,
+      holdingUntilMs: 0,
     }
     addCharacter(state)
     return state
@@ -248,6 +252,9 @@ export const world = {
 
   /** 두 캐릭터가 같은 몸짓을 해서 반짝임이 생길 때 알림을 받는다. */
   onSparkle,
+
+  /** 어떤 자리(벤치, 불가, 악기)를 지금 몇 명이 쓰고 있는지 */
+  countAtSpot,
 
   // ---------- 눈사람 ----------
 

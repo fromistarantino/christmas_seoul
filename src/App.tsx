@@ -17,6 +17,7 @@ import { ChristmasTree } from './scene/props/ChristmasTree'
 import { CityLights } from './scene/props/CityLights'
 import { CityTrees } from './scene/props/CityTrees'
 import { Decor } from './scene/props/Decor'
+import { Hubs } from './scene/props/Hubs'
 import { LampPosts } from './scene/props/LampPosts'
 import { Steam } from './scene/props/Steam'
 import { StringLights } from './scene/props/StringLights'
@@ -97,6 +98,8 @@ export default function App() {
           <Suspense fallback={null}>
             <Decor />
           </Suspense>
+          {/* 머무는 자리: 모닥불, 포장마차, 드럼통 난로, 합주 자리 */}
+          <Hubs />
           <Buses />
 
           <Snowfall />

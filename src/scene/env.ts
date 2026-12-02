@@ -87,6 +87,8 @@ function updateEnv() {
 
   // 가게 문 앞의 빛은 창문과 함께 움직인다: 저녁에 가장 밝고, 심야에는 문 닫은 가게처럼 어둑하다.
   setWarmGroupLevel('shop', MathUtils.clamp(0.18 + env.mood.windows * 1.0, 0, 1))
+  // 포장마차의 불빛: 어두울 때 켜고, 영업을 쉬는 심야에는 줄인다.
+  setWarmGroupLevel('stall', 0.12 + 0.88 * env.mood.stall)
   flushWarmMap()
 }
 

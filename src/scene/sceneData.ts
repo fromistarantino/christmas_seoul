@@ -15,6 +15,7 @@ import {
   SPAWN_POINT,
   type RoundObstacle,
 } from '../world/walkArea'
+import { hubClearZones, hubObstacles, STAGE, STALLS } from '../world/places'
 import { seededRandom, TREE_POSITION } from './layout'
 import { LAMP_COLOR, refreshWarmMap, warmSources } from './warmLight'
 
@@ -86,6 +87,8 @@ export const sceneData = {
   strings: [] as StringSpan[],
   /** 맨홀과 환풍구에서 올라오는 김 */
   steam: [] as SteamSource[],
+  /** 포장마차의 솥과 불판에서 올라오는 김 */
+  stallSteam: [] as SteamSource[],
   /** 소품 자리: 이름은 props/Decor.tsx의 모델 목록과 짝을 이룬다 */
   decor: {} as Record<string, PropSpot[]>,
   /** 소품 가운데 스스로 빛나는 것(작은 트리의 전구, 등불)의 자리 */
@@ -161,7 +164,11 @@ export async function loadSceneData(): Promise<void> {
     fetch(`${base}models/lights.json`).then((r) => r.json()) as Promise<number[][]>,
     loadWalkArea(base),
   ])
-  sceneData.trees = trees.map(([x, y, z, height, radius]) => ({ x, y, z, height, radius }))
+  // 머무는 자리(모닥불, 포장마차 등)의 둘레에는 나무도 가로등도 장식도 세우지 않는다.
+  const keepClear = hubClearZones()
+  const inHub = (p: { x: number; z: number }, gap = 0) =>
+    keepClear.some((k) => Math.hypot(k.x - p.x, k.z - p.z) < k.radius + gap)
+  sceneData.trees = trees.map(([x, y, z, height, radius]) => ({ x, y, z, height, radius })).filter((t) => !inHub(t))
   sceneData.lights = lights.map(([x, y, z]) => ({ x, y, z }))
 
   // 테스트용: 주소에 ?spawn=x,z 를 붙이면 그 근처에서 시작한다.
@@ -181,7 +188,7 @@ export async function loadSceneData(): Promise<void> {
   // 가로등: 길 가장자리(벽이나 경계에서 1~2m 떨어진 곳)를 따라 13m쯤마다 하나씩 세운다.
   const lampCandidates: LampPost[] = []
   forEachOpenCell(4, (x, z, y) => {
-    if (isOpenAround(x, z, 0.9) && !isOpenAround(x, z, 2.2)) lampCandidates.push({ x, y, z })
+    if (isOpenAround(x, z, 0.9) && !isOpenAround(x, z, 2.2) && !inHub({ x, z })) lampCandidates.push({ x, y, z })
   })
   const lampTaken = [
     ...sceneData.lights.filter((l) => l.y < 8),
@@ -196,7 +203,7 @@ export async function loadSceneData(): Promise<void> {
   // 나무: 잔디(포장 바닥보다 한 턱 높은 곳)의 넓은 자리에 더 심는다.
   const treeCandidates: TreeSpot[] = []
   forEachOpenCell(6, (x, z, y) => {
-    if (y >= 0.15 && isOpenAround(x, z, 2.5)) {
+    if (y >= 0.15 && isOpenAround(x, z, 2.5) && !inHub({ x, z }, 1.5)) {
       treeCandidates.push({ x, y, z, height: 5.5 + rand() * 3.5, radius: 1.8 + rand() * 1.0 })
     }
   })
@@ -227,8 +234,8 @@ export async function loadSceneData(): Promise<void> {
     )
   }
 
-  // 머무는 자리(모닥불, 포장마차 등)를 먼저 잡고, 그 둘레를 피해 장식을 놓는다.
-  const keepClear = planHubs()
+  // 머무는 자리의 물건과 불빛을 등록하고, 그 둘레를 피해 장식을 놓는다.
+  planHubs()
   planDoors(rand, keepClear)
   planStrings(tree)
   planSteam(rand, keepClear)
@@ -269,7 +276,8 @@ function planDoors(rand: () => number, keepClear: RoundObstacle[]) {
     if (!isWalkable(x + nx * 1.5, z + nz * 1.5) || !isWalkable(x + nx * 3, z + nz * 3)) return
     candidates.push({ x, y, z, nx, nz })
   })
-  sceneData.doors = pickSpaced(shuffle(candidates, rand), 6.5, 70, [...keepClear])
+  const outside = candidates.filter((c) => !keepClear.some((k) => Math.hypot(k.x - c.x, k.z - c.z) < k.radius))
+  sceneData.doors = pickSpaced(shuffle(outside, rand), 6.5, 70, [])
   for (const door of sceneData.doors) {
     warmSources.push({
       x: door.x + door.nx * 1.2,
@@ -331,9 +339,11 @@ function planStrings(tree: { x: number; z: number }) {
 function planSteam(rand: () => number, keepClear: RoundObstacle[]) {
   const manholes: { x: number; y: number; z: number }[] = []
   forEachOpenCell(8, (x, z, y) => {
-    if (y < 0.15 && isOpenAround(x, z, 1.8) && !isOpenAround(x, z, 4)) manholes.push({ x, y, z })
+    if (y >= 0.15 || !isOpenAround(x, z, 1.8) || isOpenAround(x, z, 4)) return
+    if (keepClear.some((k) => Math.hypot(k.x - x, k.z - z) < k.radius + 2)) return
+    manholes.push({ x, y, z })
   })
-  const taken = [...keepClear, { x: SPAWN_POINT.x, z: SPAWN_POINT.z }]
+  const taken = [{ x: SPAWN_POINT.x, z: SPAWN_POINT.z }]
   sceneData.steam = pickSpaced(shuffle(manholes, rand), 30, 7, taken).map((m) => ({
     x: m.x, y: m.y + 0.05, z: m.z, size: 1.5, rise: 3.2,
   }))
@@ -470,6 +480,35 @@ function planDecor(rand: () => number, tree: { x: number; z: number }, keepClear
  * 머무는 자리(거점)를 잡는다. 거점의 자리와 부품은 hubs.ts에 있다.
  * 다른 장식이 거점을 침범하지 않도록, 비워 둘 둥근 구역들을 돌려준다.
  */
-function planHubs(): RoundObstacle[] {
-  return []
+function planHubs() {
+  sceneData.obstacles.push(...hubObstacles())
+
+  sceneData.stallSteam = []
+  for (const stall of STALLS) {
+    const fx = Math.sin(stall.heading)
+    const fz = Math.cos(stall.heading)
+    // 포장마차 앞으로 쏟아지는 주황빛. 'stall' 무리라서 심야에는 어둑해진다.
+    warmSources.push({
+      x: stall.x + fx * 1.4,
+      z: stall.z + fz * 1.4,
+      radius: 7,
+      color: '#ff9c50',
+      strength: 0.95,
+      stretch: { angle: Math.atan2(fz, fx), length: 1.4 },
+      group: 'stall',
+    })
+    // 솥과 불판 위의 김
+    const y = groundHeight(stall.x, stall.z)
+    for (const side of [-0.55, 0.5]) {
+      sceneData.stallSteam.push({
+        x: stall.x + Math.cos(stall.heading) * side + fx * 0.35,
+        y: y + 1.05,
+        z: stall.z - Math.sin(stall.heading) * side + fz * 0.35,
+        size: 0.85,
+        rise: 1.7,
+      })
+    }
+  }
+  // 합주 자리의 작은 조명
+  warmSources.push({ x: STAGE.x, z: STAGE.z, radius: 9, color: LAMP_COLOR, strength: 0.75 })
 }

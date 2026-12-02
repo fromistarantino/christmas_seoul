@@ -75,9 +75,11 @@ interface SteamProps {
   sources: SteamSource[]
   /** 김의 짙기 (0~1). 함수로 주면 시간에 따라 바꿀 수 있다 */
   strength?: number | (() => number)
+  /** 색에 곱하는 값. 장작 연기처럼 회색빛이 돌게 할 때 쓴다 (기본 1 = 흰 김) */
+  tint?: number
 }
 
-export function Steam({ sources, strength = 0.3 }: SteamProps) {
+export function Steam({ sources, strength = 0.3, tint = 1 }: SteamProps) {
   const geometry = useMemo(() => {
     const rand = seededRandom(515)
     const n = sources.length * PUFFS_PER_SOURCE
@@ -130,7 +132,7 @@ export function Steam({ sources, strength = 0.3 }: SteamProps) {
     u.uStrength.value = typeof strength === 'function' ? strength() : strength
     // 조명이 없는 곳의 김: 주변 빛을 따라 낮에는 희고 밤에는 어두운 푸른빛이다.
     const brightness = Math.min(0.2 + env.look.ambientIntensity * 0.95 + env.look.lightIntensity * 0.25, 1)
-    u.uDayColor.value.copy(env.look.ambient).lerp(white, 0.55).multiplyScalar(brightness)
+    u.uDayColor.value.copy(env.look.ambient).lerp(white, 0.55).multiplyScalar(brightness * tint)
     material.visible = u.uStrength.value > 0.005
   })
 

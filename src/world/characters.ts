@@ -3,6 +3,8 @@
  * 내 캐릭터와 다른 캐릭터(지금은 NPC, 나중에는 다른 접속자)가 같은 형태로 들어 있다.
  */
 
+import type { FoodKind } from './places'
+
 /** 캐릭터의 차림 */
 export interface CharacterLook {
   scarfColor: string
@@ -30,6 +32,11 @@ export interface CharacterState {
   /** 마지막으로 한 몸짓과 시작한 시각 */
   gesture: GestureType | null
   gestureStartedMs: number
+  /** 지금 쓰고 있는 자리(벤치, 불가, 악기 등)의 이름표. 없으면 null (places.ts의 Spot.id) */
+  spotId: string | null
+  /** 손에 든 음식과, 그것을 다 먹는 시각 */
+  holding: FoodKind | null
+  holdingUntilMs: number
 }
 
 /** 목도리와 모자에 쓰는 색 */
@@ -118,6 +125,13 @@ export function startGesture(id: string, type: GestureType, nowMs: number): bool
   }
   for (const fn of gestureListeners) fn(c, type)
   return true
+}
+
+/** 어떤 자리를 지금 몇 명이 쓰고 있는지 */
+export function countAtSpot(spotId: string): number {
+  let count = 0
+  for (const c of characters.values()) if (c.spotId === spotId) count++
+  return count
 }
 
 /** 반짝임이 생길 때 알림을 받는다. */
