@@ -25,3 +25,7 @@ Thumbs.db
 .vscode/
 .idea/
 *.log
+
+# 파이썬이 만드는 임시 파일
+__pycache__/
+*.pyc
