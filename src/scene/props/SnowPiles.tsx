@@ -35,6 +35,10 @@ export function SnowPiles() {
       if (Math.abs(x) < 16) continue // 문 앞은 비운다
       list.push({ x, z: -52.2 - rand(), width: 3 + rand() * 3, height: 0.7 + rand() * 0.8 })
     }
+    // 광장 남쪽 끝: 구역의 경계를 눈 더미로 가린다
+    for (let x = -24; x <= 24; x += 2.5 + rand() * 2.5) {
+      list.push({ x, z: 73 + rand() * 1.5, width: 3 + rand() * 2.5, height: 0.8 + rand() * 0.9 })
+    }
     // 트리 둘레
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 + rand()

@@ -75,3 +75,41 @@ body,
   opacity: 1;
   margin: 0 10px 0 2px;
 }
+
+/* 화면 아래 가운데의 작은 조작 안내 */
+.key-hints {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 16px;
+  padding: 7px 14px;
+  border-radius: 16px;
+  background: rgba(22, 30, 62, 0.32);
+  backdrop-filter: blur(6px);
+  color: rgba(255, 255, 255, 0.88);
+  font: 500 12px/1 system-ui, 'Malgun Gothic', sans-serif;
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+}
+
+.key-hint {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.key-hint kbd {
+  min-width: 18px;
+  padding: 3px 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.16);
+  font: inherit;
+  text-align: center;
+}
+
+.key-hint kbd:last-of-type {
+  margin-right: 3px;
+}

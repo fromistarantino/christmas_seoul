@@ -49,6 +49,34 @@ export function startCityHum(ctx: AudioContext, output: AudioNode): GainNode {
   return volume
 }
 
+/**
+ * 눈 밟는 소리 한 번: 아주 짧은 잡음을 걸러서 '뽀득' 하는 느낌을 낸다.
+ * 걸음마다 높이와 크기가 조금씩 달라서 기계적으로 들리지 않는다.
+ */
+export function playSnowStep(ctx: AudioContext, output: AudioNode) {
+  const duration = 0.11
+  const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * duration), ctx.sampleRate)
+  const data = buffer.getChannelData(0)
+  for (let i = 0; i < data.length; i++) {
+    const f = i / data.length
+    // 빠르게 커졌다가 서서히 사라지는 잡음
+    data[i] = (Math.random() * 2 - 1) * Math.min(f * 12, 1) * Math.pow(1 - f, 2)
+  }
+  const source = ctx.createBufferSource()
+  source.buffer = buffer
+  source.playbackRate.value = 0.8 + Math.random() * 0.4
+
+  const band = ctx.createBiquadFilter()
+  band.type = 'bandpass'
+  band.frequency.value = 1100 + Math.random() * 500
+  band.Q.value = 0.9
+
+  const gain = ctx.createGain()
+  gain.gain.value = 0.16 + Math.random() * 0.06
+  source.connect(band).connect(gain).connect(output)
+  source.start()
+}
+
 /** 종의 울림을 이루는 음들: [기본음에 대한 높이 비율, 크기, 사라지는 시간(초)] */
 const BELL_PARTIALS: [number, number, number][] = [
   [0.5, 0.3, 7],

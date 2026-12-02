@@ -6,7 +6,7 @@
  */
 import playlist, { type Track } from 'virtual:playlist'
 import { world } from '../world/worldState'
-import { startBells, startCityHum } from './ambient'
+import { playSnowStep, startBells, startCityHum } from './ambient'
 
 export interface SoundState {
   /** 한 번이라도 소리를 시작했는지 */
@@ -176,6 +176,12 @@ export const audioEngine = {
     } catch {
       // 저장하지 못해도 이번 접속에서는 그대로 동작한다.
     }
+  },
+
+  /** 눈 밟는 소리를 한 번 낸다. 소리가 꺼져 있으면 아무 일도 하지 않는다. */
+  footstep() {
+    if (!ctx || !muffle || !state.on) return
+    playSnowStep(ctx, muffle)
   },
 
   /** 재생목록에서 곡을 골라 재생한다. (관리자 기능) */
