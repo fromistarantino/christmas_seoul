@@ -1,23 +1,15 @@
 /**
- * 임시 지형 위 소품의 자리.
- * 방향 약속: 북쪽 = -z (광화문 쪽), 동쪽 = +x.
+ * 장면의 주요 자리.
+ * 방향 약속: 북쪽 = -z, 동쪽 = +x. 원점은 흥인지문 동쪽 광장이다.
+ * 흥인지문은 원점에서 서쪽(-x)으로 약 68m 떨어져 있고, 정면이 동쪽을 향한다.
  */
 
-/** 가로등 높이(m) */
-export const LAMP_HEIGHT = 5.2
+/** 흥인지문의 자리 [x, z] */
+export const GATE_POSITION: [number, number] = [-68, 2]
 
-/** 가로등 자리 [x, z]: 광장 양쪽 가장자리를 따라 13m 간격 */
-export const LAMP_POSITIONS: [number, number][] = (() => {
-  const list: [number, number][] = []
-  for (const x of [-20.5, 20.5]) {
-    for (let i = 0; i < 9; i++) list.push([x, -44 + i * 13])
-  }
-  return list
-})()
-
-/** 큰 크리스마스 트리 자리 [x, z]와 높이 */
-export const TREE_POSITION: [number, number] = [-14, 12]
-export const TREE_HEIGHT = 13
+/** 큰 크리스마스 트리 자리 [x, z]: 문 앞 북쪽 잔디밭. 입장했을 때 문 오른편에 보인다 */
+export const TREE_POSITION: [number, number] = [-32, -24]
+export const TREE_HEIGHT = 11
 
 /** 정해진 씨앗으로 매번 같은 순서의 난수를 만든다(새로고침해도 배치가 같다). */
 export function seededRandom(seed: number): () => number {

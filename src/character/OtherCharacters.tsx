@@ -5,6 +5,7 @@
 import { useMemo, useRef, useSyncExternalStore } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { MathUtils, type Group } from 'three'
+import { groundHeight } from '../world/walkArea'
 import { world, type CharacterState } from '../world/worldState'
 import { Character, createMotion } from './Character'
 
@@ -37,7 +38,7 @@ function OtherCharacter({ character }: { character: CharacterState }) {
     motion.gestureTime = motion.gesture ? (now - character.gestureStartedMs) / 1000 : 0
 
     if (group.current) {
-      group.current.position.set(s.x, 0, s.z)
+      group.current.position.set(s.x, groundHeight(s.x, s.z), s.z)
       group.current.rotation.y = s.heading
     }
   })

@@ -18,7 +18,7 @@ import { audioEngine } from '../audio/audioEngine'
 import { Character, createMotion } from '../character/Character'
 import { input } from '../input/input'
 import { randomLook } from '../world/characters'
-import { resolveCollision, SPAWN_POINT } from '../world/walkArea'
+import { groundHeight, isSolid, moveWithCollision, snapToWalkable, SPAWN_POINT } from '../world/walkArea'
 import { world } from '../world/worldState'
 
 /** 걷는 속도(m/s). 광장 끝에서 끝까지 1분 남짓 걸린다. */
@@ -46,7 +46,8 @@ function shortestAngle(from: number, to: number): number {
   return Math.atan2(Math.sin(to - from), Math.cos(to - from))
 }
 
-const GROUND = new Plane(new Vector3(0, 1, 0), 0)
+/** 처음에 바라보는 방향: 서쪽의 흥인지문 */
+const START_HEADING = -Math.PI / 2
 
 export function Player() {
   const { camera, gl } = useThree()
@@ -59,10 +60,10 @@ export function Player() {
 
   const state = useRef({
     position: new Vector3(SPAWN_POINT.x, 0, SPAWN_POINT.z),
-    /** 캐릭터가 바라보는 방향. 0이면 +z(남쪽), 파이면 -z(북쪽, 광화문 쪽) */
-    heading: Math.PI,
-    /** 카메라가 캐릭터 둘레의 어느 쪽에 있는지. 0이면 남쪽에서 북쪽을 본다. */
-    cameraYaw: 0,
+    /** 캐릭터가 바라보는 방향. 0이면 +z(남쪽), -파이/2면 -x(서쪽, 흥인지문 쪽) */
+    heading: START_HEADING,
+    /** 카메라가 캐릭터 둘레의 어느 쪽에 있는지. 파이/2면 동쪽에 서서 서쪽(흥인지문)을 본다. */
+    cameraYaw: Math.PI / 2,
     cameraPitch: 0.17,
     /** 부드럽게 따라가는 카메라 중심점 */
     cameraTarget: new Vector3(SPAWN_POINT.x, CAMERA_TARGET_HEIGHT, SPAWN_POINT.z),
@@ -73,6 +74,8 @@ export function Player() {
     blockedSeconds: 0,
     /** 목적지 표시가 보이는 정도 (0~1) */
     markerShown: 0,
+    /** 지금 카메라가 떨어져 있는 거리. 건물에 막히면 줄어든다. */
+    cameraDistance: CAMERA_DISTANCE,
   })
   const scratch = useMemo(
     () => ({
@@ -81,6 +84,7 @@ export function Player() {
       look: { x: 0, y: 0 },
       click: new Vector2(),
       raycaster: new Raycaster(),
+      ground: new Plane(new Vector3(0, 1, 0), 0),
       hit: new Vector3(),
     }),
     [],
@@ -91,7 +95,7 @@ export function Player() {
 
   // 세계에 내 캐릭터를 들여보낸다.
   useEffect(() => {
-    world.enterLocalCharacter(look, SPAWN_POINT.x, SPAWN_POINT.z, Math.PI)
+    world.enterLocalCharacter(look, SPAWN_POINT.x, SPAWN_POINT.z, START_HEADING)
     return () => world.leaveLocalCharacter()
   }, [look])
 
@@ -125,13 +129,16 @@ export function Player() {
 
     // 3) 땅을 클릭하면 그 자리가 목적지가 된다.
     if (input.consumeClick(scratch.click) && !busy) {
+      // 캐릭터가 선 높이의 평면과 만나는 점을 클릭한 자리로 본다.
+      scratch.ground.constant = -s.position.y
       scratch.raycaster.setFromCamera(scratch.click, camera)
-      if (scratch.raycaster.ray.intersectPlane(GROUND, scratch.hit)) {
+      if (scratch.raycaster.ray.intersectPlane(scratch.ground, scratch.hit)) {
         // 갈 수 없는 곳을 눌렀으면 가장 가까운 갈 수 있는 자리로 바꾼다.
         const goal = { x: scratch.hit.x, z: scratch.hit.z }
-        resolveCollision(goal, BODY_RADIUS, world.getSnowmanObstacles())
-        s.goal = goal
-        s.blockedSeconds = 0
+        if (snapToWalkable(goal, BODY_RADIUS)) {
+          s.goal = goal
+          s.blockedSeconds = 0
+        }
       }
     }
 
@@ -164,9 +171,7 @@ export function Player() {
       const beforeX = s.position.x
       const beforeZ = s.position.z
       const stepLength = WALK_SPEED * dt
-      s.position.x += dirX * stepLength
-      s.position.z += dirZ * stepLength
-      resolveCollision(s.position, BODY_RADIUS, world.getSnowmanObstacles())
+      moveWithCollision(s.position, dirX * stepLength, dirZ * stepLength, BODY_RADIUS, world.getSnowmanObstacles())
 
       if (s.goal) {
         const moved = Math.hypot(s.position.x - beforeX, s.position.z - beforeZ)
@@ -190,6 +195,8 @@ export function Player() {
       audioEngine.footstep()
     }
 
+    // 바닥 높이(포장 바닥과 잔디의 턱)를 부드럽게 따라간다.
+    s.position.y = MathUtils.damp(s.position.y, groundHeight(s.position.x, s.position.z), 14, dt)
     world.moveLocalCharacter(s.position.x, s.position.z, s.heading)
     if (group.current) {
       group.current.position.copy(s.position)
@@ -200,27 +207,42 @@ export function Player() {
     s.markerShown = MathUtils.damp(s.markerShown, s.goal ? 1 : 0, 8, dt)
     if (marker.current) {
       marker.current.visible = s.markerShown > 0.01
-      if (s.goal) marker.current.position.set(s.goal.x, 0.12, s.goal.z)
+      if (s.goal) marker.current.position.set(s.goal.x, groundHeight(s.goal.x, s.goal.z) + 0.1, s.goal.z)
       const pulse = 1 + Math.sin(frame.clock.elapsedTime * 5) * 0.08
       marker.current.scale.setScalar(pulse * (0.6 + 0.4 * s.markerShown))
       ;(marker.current.material as MeshBasicMaterial).opacity = s.markerShown * 0.75
     }
 
     // 6) 카메라: 캐릭터를 조금 늦게 따라가서 움직임이 부드럽다.
+    s.cameraTarget.y = s.position.y + CAMERA_TARGET_HEIGHT
     s.cameraTarget.x = MathUtils.damp(s.cameraTarget.x, s.position.x, 8, dt)
     s.cameraTarget.z = MathUtils.damp(s.cameraTarget.z, s.position.z, 8, dt)
-    const flat = Math.cos(s.cameraPitch) * CAMERA_DISTANCE
+    //    카메라와 캐릭터 사이에 건물이나 두꺼운 벽이 끼면, 그 앞까지만 물러난다.
+    const sinYaw = Math.sin(s.cameraYaw)
+    const cosYaw = Math.cos(s.cameraYaw)
+    const flatPerMeter = Math.cos(s.cameraPitch)
+    let allowed = CAMERA_DISTANCE
+    for (let dist = 0.5; dist <= CAMERA_DISTANCE; dist += 0.25) {
+      const reach = dist * flatPerMeter
+      if (isSolid(s.cameraTarget.x + sinYaw * reach, s.cameraTarget.z + cosYaw * reach)) {
+        allowed = Math.max(dist - 0.5, 1.2)
+        break
+      }
+    }
+    // 막히면 빨리 다가가고, 풀리면 천천히 물러난다.
+    s.cameraDistance = MathUtils.damp(s.cameraDistance, allowed, allowed < s.cameraDistance ? 18 : 3, dt)
+    const flat = flatPerMeter * s.cameraDistance
     camera.position.set(
-      s.cameraTarget.x + Math.sin(s.cameraYaw) * flat,
-      Math.max(s.cameraTarget.y + Math.sin(s.cameraPitch) * CAMERA_DISTANCE, 0.35),
-      s.cameraTarget.z + Math.cos(s.cameraYaw) * flat,
+      s.cameraTarget.x + sinYaw * flat,
+      Math.max(s.cameraTarget.y + Math.sin(s.cameraPitch) * s.cameraDistance, s.position.y + 0.35),
+      s.cameraTarget.z + cosYaw * flat,
     )
     camera.lookAt(s.cameraTarget)
   })
 
   return (
     <>
-      <group ref={group} position={[SPAWN_POINT.x, 0, SPAWN_POINT.z]} rotation-y={Math.PI}>
+      <group ref={group} position={[SPAWN_POINT.x, 0, SPAWN_POINT.z]} rotation-y={START_HEADING}>
         <Character look={look} motion={motion} />
       </group>
 

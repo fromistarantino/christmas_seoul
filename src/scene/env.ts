@@ -17,6 +17,8 @@ export const env = {
   lampLevel: 0,
   /** 눈이 내리는 양 (0~1) */
   snow: 0,
+  /** 바닥과 지붕에 쌓인 눈의 양 (0~1) */
+  snowCover: 0.7,
   /** 하늘과 빛의 색 */
   look: createSkyLook(),
   /** 해의 방향 */
@@ -57,6 +59,7 @@ function updateEnv() {
   const now = Date.now()
   env.t = world.getCycleSeconds(now)
   env.snow = world.getSnowAmount(now)
+  env.snowCover = world.getSnowCover(now)
   env.lampLevel = lampLevelAt(env.t)
   sampleSky(env.t, env.look)
   sunDirection(env.t, env.sunDir)

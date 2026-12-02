@@ -66,9 +66,9 @@ const dayLook = {
   glow: '#fff3e0',
   glowPower: 0.25,
   light: '#fff4e6',
-  lightIntensity: 1.5,
+  lightIntensity: 1.1,
   ambient: '#d3dceb',
-  ambientIntensity: 0.95,
+  ambientIntensity: 0.78,
   stars: 0,
 }
 

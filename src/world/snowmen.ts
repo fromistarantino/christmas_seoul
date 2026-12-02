@@ -3,7 +3,7 @@
  * 한 사람이 눈사람을 하나만 가질 수 있다. 새로 지으면 전에 지은 것은 사라진다.
  */
 import type { CharacterState } from './characters'
-import { resolveCollision, type RoundObstacle } from './walkArea'
+import { snapToWalkable, type RoundObstacle } from './walkArea'
 
 /** 눈사람을 짓는 데 걸리는 시간(초): 아래 → 위 → 얼굴 순서로 1초씩 */
 export const SNOWMAN_BUILD_SECONDS = 3
@@ -65,7 +65,7 @@ export function startSnowman(owner: CharacterState, nowMs: number): Snowman {
     z: owner.z + Math.cos(owner.heading) * BUILD_DISTANCE,
   }
   // 벽이나 트리 속에 짓지 않도록 갈 수 있는 자리로 고친다.
-  resolveCollision(spot, SNOWMAN_RADIUS)
+  snapToWalkable(spot, SNOWMAN_RADIUS)
 
   const snowman: Snowman = {
     id: nextId++,

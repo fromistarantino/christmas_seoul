@@ -30,6 +30,25 @@ Blender 안에서 실행한다. skp의 모양, 배치, 재질, 텍스처를 작�
 그 안의 `upload` 폴더에 18MB씩 나눈 전달용 파일이 들어 있다.
 나눈 파일을 순서대로 이어 붙이면 zip 파일 하나가 된다.
 
+## build_model.py (3차: 웹용 모델 만들기)
+
+내보낸 묶음을 읽어 걷는 구역 주변만 남기고, 멀수록 가볍게 줄여 glTF로 만든다.
+걸을 수 있는 구역의 격자 지도, 나무 자리, 가로등 불빛 자리도 함께 만든다.
+
+```bash
+python scripts/build_model.py <묶음의 data 폴더> <훑어보기 폴더> <작업 폴더>
+npx @gltf-transform/cli webp <작업 폴더>/scene.gltf step1.glb --quality 78
+npx @gltf-transform/cli meshopt step1.glb public/models/heunginjimun.glb --level medium
+```
+
+그다음 작업 폴더의 walk.bin, walk.json, trees.json, lights.json을 public/models/ 로 옮긴다.
+
+- 구간: 문(gate), 40m 안(near), 120m 안(mid), 그 밖(far). 멀수록 큰 덩어리만 남기고 더 많이 줄인다.
+- 먼 건물은 텍스처 없이 단색으로 칠해 하나로 합친다. 밤의 창문 불빛은 화면에서 그린다.
+- 결과: 약 139만 삼각형, 31MB (원본을 전부 펼치면 3,150만 삼각형)
+
+필요한 것: numpy, pillow, scipy, meshoptimizer
+
 ## scan_plan.py (평면도 그리기)
 
 훑어보기 결과로 전체 평면도와 문 주변 확대 그림을 그린다. 걸을 수 있는 바닥을 색으로 칠한다.

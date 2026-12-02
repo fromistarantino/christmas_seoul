@@ -13,7 +13,7 @@ import {
   type GestureType,
 } from './characters'
 import { snowmanObstacles } from './snowmen'
-import { resolveCollision, WALK_BOUNDS } from './walkArea'
+import { moveWithCollision, randomWalkablePoint } from './walkArea'
 
 const NPC_RADIUS = 0.4
 /** 이 거리 안에서 내가 몸짓을 하면 NPC가 따라 한다(m) */
@@ -39,21 +39,18 @@ interface Npc {
 const npcs: Npc[] = []
 
 function randomSpot() {
-  return {
-    x: WALK_BOUNDS.minX + 2 + Math.random() * (WALK_BOUNDS.maxX - WALK_BOUNDS.minX - 4),
-    z: WALK_BOUNDS.minZ + 4 + Math.random() * (WALK_BOUNDS.maxZ - WALK_BOUNDS.minZ - 8),
-  }
+  return randomWalkablePoint(NPC_RADIUS)
 }
 
 function pickTarget(npc: Npc) {
-  const spot = randomSpot()
-  // 너무 멀리 가지 않게, 지금 자리에서 30m 안쪽으로 고른다.
-  const dx = spot.x - npc.state.x
-  const dz = spot.z - npc.state.z
-  const dist = Math.hypot(dx, dz)
-  const scale = dist > 30 ? 30 / dist : 1
-  npc.targetX = npc.state.x + dx * scale
-  npc.targetZ = npc.state.z + dz * scale
+  // 너무 멀리 가지 않게, 몇 군데를 뽑아 보고 35m 안쪽의 자리를 고른다.
+  let spot = randomSpot()
+  for (let tries = 0; tries < 8; tries++) {
+    if (Math.hypot(spot.x - npc.state.x, spot.z - npc.state.z) <= 35) break
+    spot = randomSpot()
+  }
+  npc.targetX = spot.x
+  npc.targetZ = spot.z
 }
 
 function faceToward(state: CharacterState, x: number, z: number) {
@@ -84,7 +81,6 @@ export function initNpcs(count: number) {
       greetAfterMs: 0,
       stuckSeconds: 0,
     }
-    resolveCollision(npc.state, NPC_RADIUS)
     pickTarget(npc)
     npcs.push(npc)
     addCharacter(npc.state)
@@ -141,9 +137,7 @@ export function tickNpcs(nowMs: number, dt: number, local: CharacterState | unde
     const beforeX = s.x
     const beforeZ = s.z
     const step = Math.min(npc.speed * dt, dist)
-    s.x += (dx / dist) * step
-    s.z += (dz / dist) * step
-    resolveCollision(s, NPC_RADIUS, snowmanObstacles())
+    moveWithCollision(s, (dx / dist) * step, (dz / dist) * step, NPC_RADIUS, snowmanObstacles())
     s.heading = Math.atan2(dx, dz)
 
     // 장애물에 막혀 거의 못 움직였으면 시간을 센다.

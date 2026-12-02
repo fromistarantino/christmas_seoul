@@ -2,7 +2,7 @@
  * 하늘, 해, 달, 별, 빛, 안개.
  * 매 프레임 월드 상태에서 지금 시각을 읽어, 그 시각에 맞는 모습으로 전부 맞춘다.
  */
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import {
   AdditiveBlending,
@@ -30,7 +30,7 @@ const SKY_RADIUS = 900
  */
 const LIGHT_SCALE = Math.PI
 /** 그림자를 만드는 빛이 바라보는 중심점 */
-const LIGHT_TARGET = new Vector3(0, 0, -10)
+const LIGHT_TARGET = new Vector3(-25, 0, 30)
 
 // ---------- 하늘 돔: 머리 위를 덮는 큰 구 ----------
 
@@ -193,7 +193,22 @@ export function Atmosphere() {
     [],
   )
 
-  useFrame((state) => {
+  // 그림자는 해가 천천히 움직이는 만큼만 가끔 다시 계산한다(매 프레임 계산하면 모델이 커서 무겁다).
+  const shadowTimer = useRef(0)
+  useEffect(() => {
+    gl.shadowMap.autoUpdate = false
+    gl.shadowMap.needsUpdate = true
+    return () => {
+      gl.shadowMap.autoUpdate = true
+    }
+  }, [gl])
+
+  useFrame((state, delta) => {
+    shadowTimer.current += delta
+    if (shadowTimer.current > 0.6) {
+      shadowTimer.current = 0
+      gl.shadowMap.needsUpdate = true
+    }
     const { look, sunDir, moonDir, snow } = env
     const { white, zenith, fog } = scratch
 
@@ -336,7 +351,7 @@ export function Atmosphere() {
         shadow-bias={-0.0004}
         shadow-normalBias={0.05}
       >
-        <orthographicCamera attach="shadow-camera" args={[-120, 120, 120, -120, 1, 600]} />
+        <orthographicCamera attach="shadow-camera" args={[-115, 115, 115, -115, 1, 600]} />
       </directionalLight>
     </>
   )

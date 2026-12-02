@@ -2,7 +2,7 @@
  * 해와 달이 하늘 어디에 있는지 계산한다.
  *
  * 방향 약속: 북쪽 = -z, 남쪽 = +z, 동쪽 = +x, 위 = +y.
- * 광화문은 북쪽에 있고, 방문자는 남쪽에서 북쪽을 바라보며 들어온다.
+ * 흥인지문은 서쪽에 있고, 방문자는 동쪽 광장에서 서쪽을 바라보며 들어온다.
  */
 import { MathUtils, Vector3 } from 'three'
 import { PHASE_START, CYCLE_SECONDS, wrapCycle } from '../world/clock'
@@ -66,17 +66,17 @@ function orbitDirection(
 
 /**
  * 해의 방향. 겨울 해라서 낮게 뜬다(최고 고도 35도).
- * 동남쪽에서 떠서 남서쪽 하늘을 지나 북서쪽으로 진다.
- * 그래서 낮에는 광화문 정면에 빛이 닿고, 노을은 광화문 왼편 하늘에 걸린다.
+ * 동북동쪽에서 떠서 남동쪽 하늘을 지나 서남서쪽으로 진다.
+ * 그래서 낮 동안 흥인지문 정면(동쪽 면)에 빛이 비스듬히 닿고, 노을은 문 왼편 하늘에 걸린다.
  */
 export function sunDirection(cycleSeconds: number, out: Vector3): Vector3 {
-  return orbitDirection(sunAngleDeg(cycleSeconds), 35, 1, -35, out)
+  return orbitDirection(sunAngleDeg(cycleSeconds), 35, 1, 40, out)
 }
 
 /**
- * 달의 방향. 실제와 달리 북쪽 하늘을 지나게 했다.
- * 밤에 광화문을 바라보면 달이 지붕 위를 오른쪽에서 왼쪽으로 건너간다.
+ * 달의 방향. 실제와 달리 서쪽 하늘을 지나게 했다.
+ * 밤에 흥인지문(서쪽)을 바라보면 달이 지붕 위를 오른쪽(북)에서 왼쪽(남)으로 건너간다.
  */
 export function moonDirection(cycleSeconds: number, out: Vector3): Vector3 {
-  return orbitDirection(moonAngleDeg(cycleSeconds), 30, -1, 0, out)
+  return orbitDirection(moonAngleDeg(cycleSeconds), 30, -1, 90, out)
 }

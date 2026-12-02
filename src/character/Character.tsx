@@ -155,39 +155,44 @@ export function Character({ look, motion }: CharacterProps) {
   return (
     // 캐릭터는 +z 방향을 바라본다. 기준점은 발밑이다.
     <group ref={root}>
+      {/* 발밑의 둥근 그림자: 진짜 그림자 계산 없이 가볍게 흉내 낸다 */}
+      <mesh position={[0, 0.03, 0]} rotation-x={-Math.PI / 2} renderOrder={1}>
+        <circleGeometry args={[0.46, 20]} />
+        <meshBasicMaterial color="#0a1026" transparent opacity={0.28} depthWrite={false} />
+      </mesh>
       {/* 발 */}
-      <mesh ref={footL} position={[-0.15, 0.08, 0]} scale={[1, 0.7, 1.3]} material={materials.boots} castShadow>
+      <mesh ref={footL} position={[-0.15, 0.08, 0]} scale={[1, 0.7, 1.3]} material={materials.boots}>
         <sphereGeometry args={[0.11, 12, 10]} />
       </mesh>
-      <mesh ref={footR} position={[0.15, 0.08, 0]} scale={[1, 0.7, 1.3]} material={materials.boots} castShadow>
+      <mesh ref={footR} position={[0.15, 0.08, 0]} scale={[1, 0.7, 1.3]} material={materials.boots}>
         <sphereGeometry args={[0.11, 12, 10]} />
       </mesh>
 
       {/* 손 (벙어리장갑) */}
-      <mesh ref={handL} position={[-0.37, 0.42, 0]} material={materials.hat} castShadow>
+      <mesh ref={handL} position={[-0.37, 0.42, 0]} material={materials.hat}>
         <sphereGeometry args={[0.09, 12, 10]} />
       </mesh>
-      <mesh ref={handR} position={[0.37, 0.42, 0]} material={materials.hat} castShadow>
+      <mesh ref={handR} position={[0.37, 0.42, 0]} material={materials.hat}>
         <sphereGeometry args={[0.09, 12, 10]} />
       </mesh>
 
       <group ref={upper}>
         {/* 몸 */}
-        <mesh position={[0, 0.4, 0]} scale={[1, 0.95, 0.95]} material={materials.coat} castShadow>
+        <mesh position={[0, 0.4, 0]} scale={[1, 0.95, 0.95]} material={materials.coat}>
           <sphereGeometry args={[0.33, 20, 16]} />
         </mesh>
 
         {/* 목도리: 목에 두른 도넛과 앞으로 늘어진 끝자락 */}
-        <mesh position={[0, 0.66, 0]} rotation-x={Math.PI / 2} material={materials.scarf} castShadow>
+        <mesh position={[0, 0.66, 0]} rotation-x={Math.PI / 2} material={materials.scarf}>
           <torusGeometry args={[0.2, 0.085, 10, 20]} />
         </mesh>
-        <mesh position={[0.13, 0.5, 0.26]} rotation={[0.25, 0, -0.15]} material={materials.scarf} castShadow>
+        <mesh position={[0.13, 0.5, 0.26]} rotation={[0.25, 0, -0.15]} material={materials.scarf}>
           <boxGeometry args={[0.13, 0.3, 0.06]} />
         </mesh>
 
         <group ref={head} position={[0, 0.98, 0]}>
           {/* 머리 */}
-          <mesh material={materials.skin} castShadow>
+          <mesh material={materials.skin}>
             <sphereGeometry args={[0.36, 24, 18]} />
           </mesh>
           {/* 눈 */}
@@ -206,13 +211,13 @@ export function Character({ look, motion }: CharacterProps) {
           </mesh>
 
           {/* 털모자: 반구 + 털 테두리 + 방울 */}
-          <mesh position={[0, 0.13, -0.02]} material={materials.hat} castShadow>
+          <mesh position={[0, 0.13, -0.02]} material={materials.hat}>
             <sphereGeometry args={[0.385, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
           </mesh>
-          <mesh position={[0, 0.15, -0.02]} rotation-x={Math.PI / 2} material={materials.fluff} castShadow>
+          <mesh position={[0, 0.15, -0.02]} rotation-x={Math.PI / 2} material={materials.fluff}>
             <torusGeometry args={[0.365, 0.075, 10, 24]} />
           </mesh>
-          <mesh position={[0, 0.55, -0.02]} material={materials.fluff} castShadow>
+          <mesh position={[0, 0.55, -0.02]} material={materials.fluff}>
             <sphereGeometry args={[0.11, 12, 10]} />
           </mesh>
         </group>

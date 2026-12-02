@@ -4,6 +4,7 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { AdditiveBlending, MeshStandardMaterial, type MeshBasicMaterial } from 'three'
+import { groundHeight } from '../../world/walkArea'
 import { env } from '../env'
 import { TREE_HEIGHT, TREE_POSITION, seededRandom } from '../layout'
 import { createPoolTexture } from '../textures'
@@ -81,7 +82,7 @@ export function ChristmasTree() {
   })
 
   return (
-    <group position={[x, 0, z]}>
+    <group position={[x, groundHeight(x, z), z]}>
       {/* 줄기 */}
       <mesh position={[0, H * 0.07, 0]} castShadow>
         <cylinderGeometry args={[H * 0.035, H * 0.045, H * 0.14, 10]} />

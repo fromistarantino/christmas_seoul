@@ -7,6 +7,7 @@ import { useRef, useSyncExternalStore } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { MathUtils, type Group } from 'three'
 import { SNOWMAN_BUILD_SECONDS, SNOWMAN_FADE_SECONDS } from '../world/snowmen'
+import { groundHeight } from '../world/walkArea'
 import { world, type Snowman } from '../world/worldState'
 
 const SNOW = '#f6f9fd'
@@ -52,7 +53,11 @@ function SnowmanMesh({ snowman }: { snowman: Snowman }) {
 
   return (
     // 눈사람은 +z 방향(지은 사람 쪽)을 바라본다.
-    <group ref={root} position={[snowman.x, 0, snowman.z]} rotation-y={snowman.heading}>
+    <group
+      ref={root}
+      position={[snowman.x, groundHeight(snowman.x, snowman.z), snowman.z]}
+      rotation-y={snowman.heading}
+    >
       {/* 아래 눈덩이 */}
       <group ref={bottom} position={[0, 0.36, 0]}>
         <mesh castShadow receiveShadow>

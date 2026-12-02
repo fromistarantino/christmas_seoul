@@ -33,7 +33,7 @@ import {
 /** 내 캐릭터의 이름표(화면에는 보이지 않는다) */
 const LOCAL_ID = 'me'
 
-/** 눈이 그친 뒤 이 시간(초)이 지나면 쌓인 눈이 줄어 눈사람을 만들 수 없다 */
+/** 눈이 그친 뒤 쌓인 눈이 다 사라지기까지 걸리는 시간(초). 거의 사라지면 눈사람을 만들 수 없다 */
 export const SNOW_COVER_SECONDS = 5 * 60
 
 interface TimeControl {
@@ -78,11 +78,26 @@ function snowAmountAt(nowMs: number): number {
   return weather.fromAmount + (SNOW_AMOUNT[weather.level] - weather.fromAmount) * eased
 }
 
+/** 쌓인 눈의 양(0~1)과 그 값을 마지막으로 계산한 시각 */
+let snowCover = { amount: 0.7, atMs: Date.now() }
+
+/**
+ * 쌓인 눈의 양. 눈이 오는 동안 서서히 늘고(펑펑 오면 1분 반, 조금 오면 4분쯤에 가득),
+ * 그친 뒤에는 SNOW_COVER_SECONDS에 걸쳐 서서히 줄어든다.
+ */
+function snowCoverAt(nowMs: number): number {
+  const dt = Math.min(Math.max((nowMs - snowCover.atMs) / 1000, 0), 60)
+  if (dt > 0) {
+    const falling = snowAmountAt(nowMs)
+    const rate = falling > 0.02 ? falling / 90 : -1 / SNOW_COVER_SECONDS
+    snowCover = { amount: Math.min(Math.max(snowCover.amount + rate * dt, 0), 1), atMs: nowMs }
+  }
+  return snowCover.amount
+}
+
 /** 눈사람을 만들 만큼 눈이 쌓여 있는지 */
 function hasSnowCover(nowMs: number): boolean {
-  if (weather.level !== 'none') return true
-  const stoppedAtMs = weather.changedAtMs + SNOW_TRANSITION_SECONDS * 1000
-  return nowMs - stoppedAtMs < SNOW_COVER_SECONDS * 1000
+  return snowCoverAt(nowMs) > 0.12
 }
 
 /** 관리자가 고른 음악. serial은 고를 때마다 1씩 늘어서, 같은 곡을 다시 골라도 알아챌 수 있다. */
@@ -150,6 +165,11 @@ export const world = {
   /** 지금 눈이 내리는 양 (0~1). 단계가 바뀌면 10초에 걸쳐 서서히 변한다. */
   getSnowAmount(nowMs: number = Date.now()): number {
     return snowAmountAt(nowMs)
+  },
+
+  /** 바닥과 지붕에 쌓인 눈의 양 (0~1). 눈이 오면 늘고 그치면 서서히 준다. */
+  getSnowCover(nowMs: number = Date.now()): number {
+    return snowCoverAt(nowMs)
   },
 
   /**
