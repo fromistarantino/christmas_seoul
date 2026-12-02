@@ -62,3 +62,10 @@ python scripts/scan_plan.py <scan 폴더> <그림 저장 폴더> <한글 글꼴 
 ## blender/tests/fake_sketchup.py
 
 skp 읽기 부품은 Windows에서만 돌아가서, 같은 모양의 흉내 모듈로 스크립트를 시험한다.
+
+## 받은 에셋 꾸러미 다루기
+
+- 3D 에셋의 출처와 라이선스는 `public/models/credits.json`에 적는다. 확인되지 않은 것은 저장소에 넣지 않는다.
+- glb가 아닌 꾸러미(Blend, FBX, OBJ)는 Blender로 glb로 바꾼다. OBJ와 FBX에는 색이 빠져 있는 경우가 있어서,
+  그럴 때는 Blend 파일을 열어 재질의 색을 읽은 뒤 내보낸다(파일 안의 스크립트는 실행하지 않는다).
+- 큰 모델은 `gltf-transform`의 resize, webp, meshopt 순서로 줄인다.
