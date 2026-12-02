@@ -5,6 +5,7 @@
  */
 import { useEffect, useState } from 'react'
 import { useProgress } from '@react-three/drei'
+import { startIntro } from '../scene/intro'
 
 interface LoadingScreenProps {
   /** 걷는 구역 지도 같은 준비 자료를 다 읽었는지 */
@@ -29,7 +30,11 @@ export function LoadingScreen({ dataReady }: LoadingScreenProps) {
   useEffect(() => {
     if (!finished) return
     // 다 읽은 뒤 첫 화면이 그려질 틈을 잠깐 주고 걷는다.
-    const fade = window.setTimeout(() => setLeaving(true), 700)
+    const fade = window.setTimeout(() => {
+      setLeaving(true)
+      // 화면이 걷히는 순간부터 첫 접속 연출(불이 하나씩 켜짐)이 시작된다.
+      startIntro()
+    }, 700)
     const remove = window.setTimeout(() => setGone(true), 700 + 1600)
     return () => {
       window.clearTimeout(fade)

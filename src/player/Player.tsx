@@ -18,6 +18,7 @@ import { audioEngine } from '../audio/audioEngine'
 import { Character, createMotion } from '../character/Character'
 import { createFeel, syncMotion } from '../character/motionFromState'
 import { input } from '../input/input'
+import { introCameraPull } from '../scene/intro'
 import { randomLook } from '../world/characters'
 import { groundHeight, isSolid, moveWithCollision, snapToWalkable, SPAWN_POINT } from '../world/walkArea'
 import { world } from '../world/worldState'
@@ -253,7 +254,7 @@ export function Player() {
       const side = step % 2 === 0 ? 0.11 : -0.11
       world.addFootprint(s.position.x + Math.cos(s.heading) * side, s.position.z - Math.sin(s.heading) * side, s.heading)
     }
-    audioEngine.setListener(s.position.x, s.position.z)
+    audioEngine.setListener(s.position.x, s.position.z, s.cameraYaw)
 
     // 바닥 높이(포장 바닥과 잔디의 턱)를 부드럽게 따라간다.
     s.position.y = MathUtils.damp(s.position.y, groundHeight(s.position.x, s.position.z), 14, dt)
@@ -281,8 +282,12 @@ export function Player() {
     const sinYaw = Math.sin(s.cameraYaw)
     const cosYaw = Math.cos(s.cameraYaw)
     const flatPerMeter = Math.cos(s.cameraPitch)
-    let allowed = CAMERA_DISTANCE
-    for (let dist = 0.5; dist <= CAMERA_DISTANCE; dist += 0.25) {
+    // 첫 접속 연출: 조금 멀고 높은 곳에서 시작해 캐릭터 뒤로 다가온다.
+    const pull = introCameraPull()
+    const wanted = CAMERA_DISTANCE + pull * 4.5
+    const pitch = s.cameraPitch + pull * 0.16
+    let allowed = wanted
+    for (let dist = 0.5; dist <= wanted; dist += 0.25) {
       const reach = dist * flatPerMeter
       if (isSolid(s.cameraTarget.x + sinYaw * reach, s.cameraTarget.z + cosYaw * reach)) {
         allowed = Math.max(dist - 0.5, 1.2)
@@ -294,7 +299,7 @@ export function Player() {
     const flat = flatPerMeter * s.cameraDistance
     camera.position.set(
       s.cameraTarget.x + sinYaw * flat,
-      Math.max(s.cameraTarget.y + Math.sin(s.cameraPitch) * s.cameraDistance, s.position.y + 0.35),
+      Math.max(s.cameraTarget.y + Math.sin(pitch) * s.cameraDistance, s.position.y + 0.35),
       s.cameraTarget.z + cosYaw * flat,
     )
     camera.lookAt(s.cameraTarget)

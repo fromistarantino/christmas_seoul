@@ -18,6 +18,7 @@ import {
   type Texture,
 } from 'three'
 import { env } from '../env'
+import { reportMovingSound } from '../../audio/soundField'
 import { BUS_ROUTES, ROAD_HEIGHT } from '../layout'
 import { addSnow } from '../snowMaterial'
 import { usePropParts, type Part } from './PropModel'
@@ -85,6 +86,7 @@ function Car({ plan, parts, lights }: { plan: CarPlan; parts: Part[]; lights: { 
   const scratch = useMemo(() => ({ point: new Vector3(), tangent: new Vector3() }), [])
   const lapState = useRef({ lap: -1, running: true })
   const kind = KINDS[plan.kind]
+  const soundId = useMemo(() => `car-${plan.startAt}-${plan.direction}`, [plan])
 
   useFrame((state) => {
     if (!group.current) return
@@ -99,6 +101,7 @@ function Car({ plan, parts, lights }: { plan: CarPlan; parts: Part[]; lights: { 
     }
     if (travelled > plan.length || !lapState.current.running) {
       group.current.visible = false
+      reportMovingSound(soundId, 0, 0, 0)
       return
     }
     group.current.visible = true
@@ -111,6 +114,7 @@ function Car({ plan, parts, lights }: { plan: CarPlan; parts: Part[]; lights: { 
       scratch.point.z + scratch.tangent.x * LANE_OFFSET,
     )
     group.current.rotation.y = Math.atan2(scratch.tangent.x, scratch.tangent.z)
+    reportMovingSound(soundId, group.current.position.x, group.current.position.z, 0.55)
     const edge = Math.min(travelled, plan.length - travelled)
     group.current.scale.setScalar(Math.min(edge / FADE_DISTANCE, 1) * 0.999 + 0.001)
   })

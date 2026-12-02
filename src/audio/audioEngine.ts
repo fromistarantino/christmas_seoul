@@ -9,6 +9,7 @@ import { createMood, sampleMood } from '../scene/mood'
 import { world } from '../world/worldState'
 import { playChime, playDeepBell, playFireworkBoom, playSnowStep, startBells, startCityHum } from './ambient'
 import { createEnsemblePlayer, type EnsemblePlayer } from './ensemblePlayer'
+import { createSpatialSounds, type SpatialSounds } from './spatial'
 
 export interface SoundState {
   /** 한 번이라도 소리를 시작했는지 */
@@ -59,8 +60,9 @@ let humVolume: GainNode | null = null
 let musicElement: HTMLAudioElement | null = null
 let musicGain: GainNode | null = null
 let ensemble: EnsemblePlayer | null = null
-/** 듣는 자리: 내 캐릭터의 위치. 위치가 있는 소리의 크기를 정하는 데 쓴다 */
-const listener = { x: 0, z: 0 }
+let spatial: SpatialSounds | null = null
+/** 듣는 자리: 내 캐릭터의 위치와 화면이 보는 방향. 위치가 있는 소리의 크기와 좌우를 정하는 데 쓴다 */
+const listener = { x: 0, z: 0, yaw: 0 }
 let failedInARow = 0
 
 function trackUrl(track: Track): string {
@@ -130,9 +132,12 @@ function createGraph() {
 
   // 거리 합주: 누군가 악기를 연주하면 그 파트가 들린다.
   ensemble = createEnsemblePlayer(ctx, muffle)
+  // 위치가 있는 소리: 모닥불, 포장마차, 지나가는 버스와 차
+  spatial = createSpatialSounds(ctx, muffle)
   window.setInterval(() => {
     if (!ctx || !ensemble || !musicGain) return
     ensemble.update(listener.x, listener.z)
+    spatial?.update(listener)
     // 합주가 가까이 들릴 때는 배경 음악을 줄여 합주가 주인공이 되게 한다.
     musicGain.gain.setTargetAtTime(0.8 * (1 - 0.8 * Math.min(ensemble.presence() * 1.6, 1)), ctx.currentTime, 0.6)
   }, 100)
@@ -211,10 +216,11 @@ export const audioEngine = {
     playSnowStep(ctx, muffle)
   },
 
-  /** 듣는 자리(내 캐릭터의 위치)를 알린다. 매 프레임 불러도 된다. */
-  setListener(x: number, z: number) {
+  /** 듣는 자리(내 캐릭터의 위치와 카메라의 방향)를 알린다. 매 프레임 불러도 된다. */
+  setListener(x: number, z: number, yaw: number) {
     listener.x = x
     listener.z = z
+    listener.yaw = yaw
   },
 
   /** 작고 맑은 종소리 (트리에 불이 켜질 때) */

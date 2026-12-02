@@ -8,6 +8,7 @@ import { MathUtils, Vector3 } from 'three'
 import { phaseAt } from '../world/clock'
 import { world } from '../world/worldState'
 import { moonDirection, sunDirection } from './celestial'
+import { introLampFactor, introSparkle } from './intro'
 import { createMood, sampleMood } from './mood'
 import { createSkyLook, sampleSky } from './skyPalette'
 import { snowUniforms } from './snowMaterial'
@@ -67,9 +68,12 @@ function updateEnv() {
   env.t = world.getCycleSeconds(now)
   env.snow = world.getSnowAmount(now)
   env.snowCover = world.getSnowCover(now)
-  env.lampLevel = lampLevelAt(env.t)
+  // 첫 접속 연출 중에는 불이 어둑하게 시작해 하나씩 켜진다(intro.ts).
+  const lampFactor = introLampFactor()
+  env.lampLevel = lampLevelAt(env.t) * lampFactor
   sampleSky(env.t, env.look)
   sampleMood(env.t, env.mood)
+  env.mood.windows *= lampFactor
   sunDirection(env.t, env.sunDir)
   moonDirection(env.t, env.moonDir)
   // 눈이 많이 올수록 안개가 가까이 다가온다.
@@ -81,7 +85,7 @@ function updateEnv() {
   snowUniforms.uWindowsLit.value = env.mood.windows
   snowUniforms.uWarmLevel.value = env.lampLevel
   // 눈 반짝임은 해(또는 달)의 빛을 받아 생긴다. 눈이 펑펑 오는 흐린 날에는 줄어든다.
-  snowUniforms.uSparkle.value = env.mood.sparkle * (1 - env.snow * 0.6)
+  snowUniforms.uSparkle.value = env.mood.sparkle * (1 - env.snow * 0.6) * introSparkle()
   snowUniforms.uSparkleColor.value.copy(env.look.light)
   snowUniforms.uSceneTime.value = (performance.now() / 1000) % 3600
 

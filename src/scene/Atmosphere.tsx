@@ -20,6 +20,7 @@ import {
   type Sprite,
 } from 'three'
 import { env } from './env'
+import { introExposure } from './intro'
 import { warmUniforms } from './warmLight'
 import { createDiscTexture, createGlowTexture, createMoonTexture } from './textures'
 
@@ -232,7 +233,8 @@ export function Atmosphere() {
     const { white, zenith, horizon, fog } = scratch
 
     // 화면 전체의 밝기(노출)를 시간대에 맞춘다.
-    gl.toneMappingExposure = mood.exposure
+    // 첫 접속 연출 중에는 화면이 조금 어둡게 시작해 서서히 밝아진다.
+    gl.toneMappingExposure = mood.exposure * introExposure()
 
     // 도시 불빛: 눈이 많이 올수록 눈구름이 불빛을 받아 하늘이 더 밝고 분홍빛이 된다.
     const u = skyMaterial.uniforms

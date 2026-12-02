@@ -8,6 +8,7 @@ import { useFrame } from '@react-three/fiber'
 import { CatmullRomCurve3, MeshBasicMaterial, MeshStandardMaterial, Vector3, type Group } from 'three'
 import { env } from '../env'
 import { BUS_ROUTES, ROAD_HEIGHT } from '../layout'
+import { reportMovingSound } from '../../audio/soundField'
 import { addSnow } from '../snowMaterial'
 
 /** 버스의 빠르기(m/s) */
@@ -41,6 +42,7 @@ function Bus({ plan, lights }: { plan: BusPlan; lights: BusLights }) {
   const group = useRef<Group>(null)
   const scratch = useMemo(() => ({ point: new Vector3(), tangent: new Vector3() }), [])
   const lapState = useRef({ lap: -1, running: true })
+  const soundId = useMemo(() => `bus-${plan.startAt}-${plan.direction}`, [plan])
   const body = useMemo(() => {
     const material = new MeshStandardMaterial({ color: plan.color, roughness: 0.6 })
     addSnow(material)
@@ -61,6 +63,7 @@ function Bus({ plan, lights }: { plan: BusPlan; lights: BusLights }) {
     }
     if (travelled > plan.length || !lapState.current.running) {
       group.current.visible = false
+      reportMovingSound(soundId, 0, 0, 0)
       return
     }
     group.current.visible = true
@@ -76,6 +79,8 @@ function Bus({ plan, lights }: { plan: BusPlan; lights: BusLights }) {
       scratch.point.z + rightZ * LANE_OFFSET,
     )
     group.current.rotation.y = Math.atan2(scratch.tangent.x, scratch.tangent.z)
+    // 지나가는 소리가 이 자리에서 나게 한다(버스는 승용차보다 크게 들린다).
+    reportMovingSound(soundId, group.current.position.x, group.current.position.z, 1)
     // 양 끝에서는 작아졌다가 커지며 자연스럽게 나타나고 사라진다(멀어서 눈에 잘 띄지 않는다).
     const edge = Math.min(travelled, plan.length - travelled)
     group.current.scale.setScalar(Math.min(edge / FADE_DISTANCE, 1) * 0.999 + 0.001)
