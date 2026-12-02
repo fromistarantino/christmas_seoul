@@ -9,6 +9,7 @@
 import { listCharacters } from './characters'
 import { BONFIRE } from './places'
 import { moveWithCollision, snapToWalkable } from './walkArea'
+import { worldNow } from './time'
 
 export type CatMood = 'walk' | 'sit' | 'groom' | 'curl' | 'flee'
 
@@ -83,11 +84,11 @@ export function initCats() {
     const start = { x: x + 3, z: z + 3 }
     snapToWalkable(start, CAT_RADIUS)
     const cat: Cat = {
-      state: { id: `cat-${i + 1}`, coat, x: start.x, z: start.z, heading: Math.random() * 6.28, mood: 'sit', lookAt: null, moodStartedMs: Date.now() },
+      state: { id: `cat-${i + 1}`, coat, x: start.x, z: start.z, heading: Math.random() * 6.28, mood: 'sit', lookAt: null, moodStartedMs: worldNow() },
       home: { x, z, radius },
       targetX: start.x,
       targetZ: start.z,
-      untilMs: Date.now() + 2000 + Math.random() * 5000,
+      untilMs: worldNow() + 2000 + Math.random() * 5000,
       stuckSeconds: 0,
     }
     cats.push(cat)

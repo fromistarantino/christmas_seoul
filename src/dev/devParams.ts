@@ -13,7 +13,8 @@
  *   ?spawn=x,z     그 자리 근처에서 시작한다 (sceneData.ts에서 읽는다)
  *
  * 날씨, 시간, 음악은 관리자 패널(?admin=1)에서 바꾼다.
- * 이 옵션들은 화면을 빠르게 확인하기 위한 것이며, 배포 단계에서 없앤다.
+ * 이 옵션들은 화면을 빠르게 확인하기 위한 것이다.
+ * 동시 접속 버전에서는 시간과 날씨를 서버가 정하므로 speed, time, snow, midnight 옵션은 듣지 않는다.
  */
 import { PHASES, PHASE_START, type PhaseId } from '../world/clock'
 import { sceneData } from '../scene/sceneData'
@@ -23,6 +24,15 @@ const SNOW_LEVELS: SnowLevel[] = ['none', 'light', 'heavy']
 
 export function applyDevParams() {
   const params = new URLSearchParams(window.location.search)
+
+  // ?debug=1 이면 브라우저 개발자 도구에서 월드 상태를 들여다볼 수 있다.
+  if (params.has('debug')) {
+    const debug = window as unknown as { __world: typeof world; __scene: typeof sceneData }
+    debug.__world = world
+    debug.__scene = sceneData
+  }
+  // 동시 접속 버전에서는 시간과 날씨를 서버가 정한다. 주소 옵션으로는 바꿀 수 없다.
+  if (world.isOnlineBuild()) return
 
   const speed = Number(params.get('speed'))
   if (params.has('speed') && Number.isFinite(speed) && speed > 0) {
@@ -37,13 +47,6 @@ export function applyDevParams() {
     } else if (Number.isFinite(Number(timeParam))) {
       world.freezeTimeAt(Number(timeParam))
     }
-  }
-
-  // ?debug=1 이면 브라우저 개발자 도구에서 월드 상태를 들여다볼 수 있다.
-  if (params.has('debug')) {
-    const debug = window as unknown as { __world: typeof world; __scene: typeof sceneData }
-    debug.__world = world
-    debug.__scene = sceneData
   }
 
   // ?midnight=1 이면 들어오자마자 자정 이벤트(종, 트리, 불꽃놀이)를 시작한다.

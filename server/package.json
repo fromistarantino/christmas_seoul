@@ -1,0 +1,16 @@
+{
+  "name": "christmas-seoul-room-server",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "흥인지문의 연말: 동시 접속용 방 서버",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

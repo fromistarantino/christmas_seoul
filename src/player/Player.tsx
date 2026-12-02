@@ -22,6 +22,7 @@ import { introCameraPull } from '../scene/intro'
 import { randomLook } from '../world/characters'
 import { groundHeight, isSolid, moveWithCollision, snapToWalkable, SPAWN_POINT } from '../world/walkArea'
 import { world } from '../world/worldState'
+import { worldNow } from '../world/time'
 
 /** 걷는 속도(m/s). 광장 끝에서 끝까지 1분 남짓 걸린다. */
 const WALK_SPEED = 1.9
@@ -121,11 +122,18 @@ export function Player() {
   useFrame((frame, delta) => {
     const dt = Math.min(delta, 0.05)
     const s = state.current
-    const now = Date.now()
+    const now = worldNow()
     const me = world.getCharacters().find((c) => c.isLocal)
     const gesture = me ? world.getActiveGesture(me, now) : null
     // 눈사람을 짓는 3초 동안은 자리를 지킨다.
     const busy = gesture === 'build'
+
+    // 동시 접속: 서버가 내 위치를 받아들이지 않았으면(너무 빨랐거나 자리가 찼을 때) 알려 준 자리로 돌아간다.
+    const corrected = world.consumeCorrection()
+    if (corrected) {
+      s.position.set(corrected.x, s.position.y, corrected.z)
+      s.goal = null
+    }
 
     // 1) 시점: 방향키나 드래그로 카메라가 캐릭터 둘레를 돈다.
     const turn = input.getTurn(scratch.turn)

@@ -106,6 +106,11 @@ export function secondsUntilMidnight(cycleSeconds: number): number {
   return wrapCycle(MIDNIGHT_CYCLE - cycleSeconds)
 }
 
+/** 동시 접속: 서버가 알려 준 시작 시각을 그대로 쓴다(진행 중이 아니면 null). */
+export function setMidnightStart(atMs: number | null) {
+  startedAtMs = atMs
+}
+
 /** 테스트용: 지금 바로 이벤트를 시작한다(관리자 패널의 버튼). */
 export function startMidnightNow(nowMs: number) {
   startedAtMs = nowMs

@@ -7,6 +7,7 @@
 import { listCharacters } from '../world/characters'
 import { ensembleTimeAt, type NoteEvent } from '../world/ensemble'
 import { INSTRUMENTS, STAGE, type InstrumentKind } from '../world/places'
+import { worldNow } from '../world/time'
 
 /** 이만큼(밀리초) 앞의 음표까지 미리 예약한다 */
 const LOOKAHEAD_MS = 260
@@ -145,7 +146,7 @@ export function createEnsemblePlayer(ctx: AudioContext, output: AudioNode): Ense
       bus.gain.setTargetAtTime(volume, ctx.currentTime, 0.2)
       distance.frequency.setTargetAtTime(900 + 15000 * Math.pow(near, 2.5), ctx.currentTime, 0.3)
 
-      const nowMs = Date.now()
+      const nowMs = worldNow()
       const untilMs = nowMs + LOOKAHEAD_MS
       if (active.size === 0 || volume < 0.002) {
         scheduledUntilMs = untilMs

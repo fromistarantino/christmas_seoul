@@ -43,6 +43,11 @@ function setSnowmen(next: Snowman[]) {
   for (const fn of listeners) fn()
 }
 
+/** 동시 접속: 서버가 보내 준 눈사람 목록으로 통째로 바꾼다. */
+export function replaceSnowmen(next: Snowman[]) {
+  setSnowmen(next)
+}
+
 export function listSnowmen(): readonly Snowman[] {
   return snowmen
 }
@@ -57,15 +62,20 @@ export function subscribeSnowmen(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-/** 캐릭터 바로 앞에 눈사람을 짓기 시작한다. */
-export function startSnowman(owner: CharacterState, nowMs: number): Snowman {
-  const buildMs = SNOWMAN_BUILD_SECONDS * 1000
+/** 눈사람이 놓일 자리: 캐릭터 바로 앞. 벽이나 트리 속이면 갈 수 있는 가까운 자리로 고친다. */
+export function snowmanSpot(owner: CharacterState): { x: number; z: number } {
   const spot = {
     x: owner.x + Math.sin(owner.heading) * BUILD_DISTANCE,
     z: owner.z + Math.cos(owner.heading) * BUILD_DISTANCE,
   }
-  // 벽이나 트리 속에 짓지 않도록 갈 수 있는 자리로 고친다.
   snapToWalkable(spot, SNOWMAN_RADIUS)
+  return spot
+}
+
+/** 캐릭터 바로 앞에 눈사람을 짓기 시작한다. */
+export function startSnowman(owner: CharacterState, nowMs: number): Snowman {
+  const buildMs = SNOWMAN_BUILD_SECONDS * 1000
+  const spot = snowmanSpot(owner)
 
   const snowman: Snowman = {
     id: nextId++,

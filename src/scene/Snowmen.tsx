@@ -9,6 +9,7 @@ import { MathUtils, type Group } from 'three'
 import { SNOWMAN_BUILD_SECONDS, SNOWMAN_FADE_SECONDS } from '../world/snowmen'
 import { groundHeight } from '../world/walkArea'
 import { world, type Snowman } from '../world/worldState'
+import { worldNow } from '../world/time'
 
 const SNOW = '#f6f9fd'
 const COAL = '#2e2a2a'
@@ -29,7 +30,7 @@ function SnowmanMesh({ snowman }: { snowman: Snowman }) {
   const face = useRef<Group>(null)
 
   useFrame(() => {
-    const now = Date.now()
+    const now = worldNow()
     // 짓기 진행도: 0~1은 아래, 1~2는 위, 2~3은 얼굴
     const stage = ((now - snowman.startedMs) / 1000 / SNOWMAN_BUILD_SECONDS) * 3
     const bottomScale = popIn(stage / 0.8)

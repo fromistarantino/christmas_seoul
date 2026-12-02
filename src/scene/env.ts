@@ -14,6 +14,7 @@ import { createSkyLook, sampleSky } from './skyPalette'
 import { snowUniforms } from './snowMaterial'
 import { updateTreeLight } from './treeLight'
 import { flushWarmMap, setWarmGroupLevel } from './warmLight'
+import { worldNow } from '../world/time'
 
 export const env = {
   /** 하루 중 지금 시각(초) */
@@ -64,7 +65,7 @@ export function lampOn(lampLevel: number, order: number): number {
 }
 
 function updateEnv() {
-  const now = Date.now()
+  const now = worldNow()
   env.t = world.getCycleSeconds(now)
   env.snow = world.getSnowAmount(now)
   env.snowCover = world.getSnowCover(now)

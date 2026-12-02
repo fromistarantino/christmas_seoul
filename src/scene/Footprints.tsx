@@ -10,6 +10,7 @@ import { FOOTPRINT_CAPACITY } from '../world/activity'
 import { groundHeight } from '../world/walkArea'
 import { world } from '../world/worldState'
 import { env } from './env'
+import { worldNow } from '../world/time'
 
 const vertexShader = /* glsl */ `
   attribute float aBorn;
@@ -46,7 +47,7 @@ export function Footprints() {
   const mesh = useRef<InstancedMesh>(null)
   const seen = useRef(-1)
   /** 시각을 작은 수로 다루기 위한 기준점 */
-  const baseMs = useMemo(() => Date.now(), [])
+  const baseMs = useMemo(() => worldNow(), [])
 
   const { geometry, born } = useMemo(() => {
     // 바닥에 눕힌 작은 네모. 길이 방향(+z)이 걷는 방향이다.
@@ -72,7 +73,7 @@ export function Footprints() {
 
   const dummy = useMemo(() => new Object3D(), [])
   useFrame(() => {
-    const now = Date.now()
+    const now = worldNow()
     material.uniforms.uNow.value = (now - baseMs) / 1000
     material.uniforms.uLife.value = world.getFootprintSeconds(now)
     // 눈이 거의 녹았으면 자국도 보이지 않는다.

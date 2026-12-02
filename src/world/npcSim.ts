@@ -8,6 +8,7 @@ import {
   activeGesture,
   onGesture,
   randomLook,
+  removeCharacter,
   startGesture,
   type CharacterState,
   type GestureType,
@@ -17,6 +18,7 @@ import { fireworksOn } from './midnight'
 import { SPOTS, type Spot } from './places'
 import { snowmanObstacles } from './snowmen'
 import { moveWithCollision, randomWalkablePoint, snapToWalkable } from './walkArea'
+import { worldNow } from './time'
 
 const NPC_RADIUS = 0.4
 /** 이 거리 안에서 내가 몸짓을 하면 NPC가 따라 한다(m) */
@@ -122,7 +124,7 @@ export function initNpcs(count: number) {
       speed: 1.3 + Math.random() * 0.5,
       targetX: spot.x,
       targetZ: spot.z,
-      pauseUntilMs: Date.now() + Math.random() * 4000,
+      pauseUntilMs: worldNow() + Math.random() * 4000,
       pending: null,
       greetAfterMs: 0,
       stuckSeconds: 0,
@@ -137,7 +139,7 @@ export function initNpcs(count: number) {
   // 내가 가까이에서 손을 흔들거나 인사하면, 조금 뒤에 나를 보고 따라 한다.
   onGesture((who, type) => {
     if (!who.isLocal || type === 'build') return
-    const now = Date.now()
+    const now = worldNow()
     for (const npc of npcs) {
       if (Math.hypot(npc.state.x - who.x, npc.state.z - who.z) > REPLY_DISTANCE) continue
       npc.pending = { type, atMs: now + 350 + Math.random() * 500, faceX: who.x, faceZ: who.z }
@@ -145,8 +147,28 @@ export function initNpcs(count: number) {
   })
 }
 
+let present = true
+
+/**
+ * NPC를 세계에 두거나 뺀다.
+ * 동시 접속에서 같은 방에 다른 사람이 있으면 NPC는 자리를 비키고, 혼자 남으면 다시 나타난다.
+ * (NPC는 내 브라우저에서만 움직이므로, 다른 사람에게는 보이지 않기 때문이다)
+ */
+export function setNpcsPresent(next: boolean) {
+  if (next === present) return
+  present = next
+  for (const npc of npcs) {
+    if (next) addCharacter(npc.state)
+    else {
+      npc.state.spotId = null
+      removeCharacter(npc.state.id)
+    }
+  }
+}
+
 /** 매 프레임 NPC를 움직인다. */
 export function tickNpcs(nowMs: number, dt: number, local: CharacterState | undefined) {
+  if (!present) return
   for (const npc of npcs) {
     const s = npc.state
 

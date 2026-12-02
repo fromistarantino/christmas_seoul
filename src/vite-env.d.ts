@@ -11,3 +11,8 @@ declare module 'virtual:playlist' {
   const playlist: Track[]
   export default playlist
 }
+
+interface ImportMetaEnv {
+  /** 동시 접속용 방 서버의 주소 (예: wss://example.onrender.com). 없으면 혼자 접속하는 버전으로 빌드된다 */
+  readonly VITE_SERVER_URL?: string
+}

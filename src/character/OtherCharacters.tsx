@@ -9,6 +9,7 @@ import { groundHeight } from '../world/walkArea'
 import { world, type CharacterState } from '../world/worldState'
 import { Character, createMotion } from './Character'
 import { createFeel, syncMotion } from './motionFromState'
+import { worldNow } from '../world/time'
 
 /** 한 걸음의 길이(m) */
 const STEP_LENGTH = 0.55
@@ -37,7 +38,7 @@ function OtherCharacter({ character }: { character: CharacterState }) {
     motion.walk = MathUtils.damp(motion.walk, moved / dt > 0.3 ? 1 : 0, 10, dt)
 
     const walking = moved / dt > 0.3
-    syncMotion(motion, feel, character, Date.now(), dt, walking)
+    syncMotion(motion, feel, character, worldNow(), dt, walking)
 
     // 걸음마다 눈 위에 발자국을 찍는다.
     const step = Math.floor(motion.stride / Math.PI)

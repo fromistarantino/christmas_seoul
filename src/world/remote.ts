@@ -1,0 +1,292 @@
+/**
+ * 동시 접속: 방 서버(server/server.js)와의 연결.
+ *
+ * 빌드할 때 서버 주소(VITE_SERVER_URL)를 주면 동시 접속으로 동작하고, 주지 않으면 지금까지처럼 혼자 접속한다.
+ * 이 파일은 월드 상태의 안쪽에서만 쓴다. 화면 코드는 여전히 worldState만 바라본다.
+ *
+ * 주고받는 것
+ *  - 보내기: 내 위치(1초에 10번, 바뀌었을 때만), 몸짓, 눈사람 짓기, 자리 쓰기, 음식 받기
+ *  - 받기: 같은 방 사람들의 위치와 몸짓, 눈사람 목록, 세계의 상태(시간, 날씨, 음악, 자정 이벤트)
+ * 닉네임, 채팅, 계정이 없고 개인정보를 보내지 않는다. 서버가 붙여 주는 이름표는 접속 순서의 번호일 뿐이다.
+ */
+import {
+  addCharacter,
+  getCharacter,
+  listCharacters,
+  removeCharacter,
+  startGesture,
+  type CharacterLook,
+  type CharacterState,
+  type GestureType,
+} from './characters'
+import type { FoodKind } from './places'
+import type { Snowman } from './snowmen'
+import { setClockOffset, worldNow } from './time'
+
+const SERVER_URL = ((import.meta.env.VITE_SERVER_URL as string | undefined) ?? '').trim()
+
+/** 서버가 알려 주는 세계의 상태 */
+export interface WorldSnapshot {
+  time: { anchorRealMs: number; anchorCycleSec: number; speed: number; frozen: boolean }
+  weather: { level: 'none' | 'light' | 'heavy'; fromAmount: number; changedAtMs: number }
+  snowCover: { amount: number; atMs: number }
+  music: { trackIndex: number; serial: number }
+  midnightStartedAt: number | null
+}
+
+interface NetCharacter {
+  id: string
+  look: CharacterLook
+  x: number
+  z: number
+  heading: number
+  gesture: GestureType | null
+  gestureStartedMs: number
+  spotId: string | null
+  holding: FoodKind | null
+  holdingUntilMs: number
+}
+
+export interface RemoteHandlers {
+  /** 세계의 상태가 왔다 (처음 접속했을 때와 관리자가 바꿨을 때) */
+  onWorld(snapshot: WorldSnapshot): void
+  onSnowmen(list: Snowman[]): void
+  /** 서버가 내 위치를 받아들이지 않았다: 이 자리로 돌아가야 한다 */
+  onCorrection(x: number, z: number): void
+  /** 앉으려던 자리가 이미 찼다 */
+  onSpotDenied(): void
+  /** 연결 상태나 관리자 권한이 바뀌었다 */
+  onStatus(): void
+}
+
+/** 다른 접속자의 이름표 앞에 붙여, 내 캐릭터('me')나 NPC와 겹치지 않게 한다 */
+const PREFIX = 'net-'
+
+let socket: WebSocket | null = null
+let handlers: RemoteHandlers | null = null
+let local: CharacterState | null = null
+let welcomed = false
+let admin = false
+/** 관리자 비밀번호 확인의 마지막 결과: 아직 안 물어봄 / 맞음 / 틀림 / 잠시 뒤에 다시 */
+let adminAnswer: 'none' | 'ok' | 'wrong' | 'wait' = 'none'
+let retryMs = 2000
+let retryTimer = 0
+let pingTimer = 0
+let bestRoundTrip = Infinity
+const sent = { x: NaN, z: NaN, h: NaN, atMs: 0 }
+
+function send(message: Record<string, unknown>) {
+  if (socket && socket.readyState === WebSocket.OPEN && welcomed) socket.send(JSON.stringify(message))
+}
+
+function toState(c: NetCharacter): CharacterState {
+  return { ...c, id: PREFIX + c.id, isLocal: false }
+}
+
+function removeRemoteCharacters() {
+  for (const c of listCharacters()) if (c.id.startsWith(PREFIX)) removeCharacter(c.id)
+}
+
+function onMessage(text: string) {
+  let message: any // eslint-disable-line @typescript-eslint/no-explicit-any
+  try {
+    message = JSON.parse(text)
+  } catch {
+    return
+  }
+  switch (message.type) {
+    case 'welcome': {
+      setClockOffset(message.now - Date.now())
+      welcomed = true
+      retryMs = 2000
+      removeRemoteCharacters()
+      for (const c of message.characters as NetCharacter[]) addCharacter(toState(c))
+      handlers?.onWorld(message.world)
+      handlers?.onSnowmen(message.snowmen)
+      handlers?.onStatus()
+      break
+    }
+    case 'join':
+      addCharacter(toState(message.character))
+      break
+    case 'leave':
+      removeCharacter(PREFIX + message.id)
+      break
+    case 'moves':
+      // 위치는 1초에 10번 온다. 화면은 이 값을 부드럽게 따라가며 사이를 메운다.
+      for (const [id, x, z, h] of message.list as [string, number, number, number][]) {
+        const c = getCharacter(PREFIX + id)
+        if (!c) continue
+        c.x = x
+        c.z = z
+        c.heading = h
+      }
+      break
+    case 'gesture':
+      startGesture(PREFIX + message.id, message.kind, message.at)
+      break
+    case 'spot': {
+      const c = getCharacter(PREFIX + message.id)
+      if (!c) break
+      c.spotId = message.spotId
+      c.x = message.x
+      c.z = message.z
+      c.heading = message.h
+      break
+    }
+    case 'hold': {
+      const c = getCharacter(PREFIX + message.id)
+      if (!c) break
+      c.holding = message.kind
+      c.holdingUntilMs = message.until
+      break
+    }
+    case 'snowmen':
+      handlers?.onSnowmen(message.list)
+      break
+    case 'world':
+      handlers?.onWorld(message.world)
+      break
+    case 'correct':
+      handlers?.onCorrection(message.x, message.z)
+      break
+    case 'spot-denied':
+      handlers?.onSpotDenied()
+      break
+    case 'admin':
+      admin = !!message.ok
+      adminAnswer = message.ok ? 'ok' : message.reason === 'wait' ? 'wait' : 'wrong'
+      handlers?.onStatus()
+      break
+    case 'pong': {
+      // 오가는 데 걸린 시간이 가장 짧았던 때의 값이 가장 정확하다.
+      const roundTrip = Date.now() - message.t
+      if (roundTrip < bestRoundTrip) {
+        bestRoundTrip = roundTrip
+        setClockOffset(message.now - (message.t + roundTrip / 2))
+      }
+      break
+    }
+  }
+}
+
+function open() {
+  if (!SERVER_URL || !local) return
+  try {
+    socket = new WebSocket(SERVER_URL)
+  } catch {
+    scheduleRetry()
+    return
+  }
+  socket.addEventListener('open', () => {
+    // 첫 신호: 차림과 지금 선 자리. 그 밖의 정보는 보내지 않는다.
+    socket?.send(JSON.stringify({ type: 'hello', look: local!.look, x: local!.x, z: local!.z, h: local!.heading }))
+    window.clearInterval(pingTimer)
+    pingTimer = window.setInterval(() => send({ type: 'ping', t: Date.now() }), 20000)
+    window.setTimeout(() => send({ type: 'ping', t: Date.now() }), 1500)
+  })
+  socket.addEventListener('message', (event) => {
+    if (typeof event.data === 'string') onMessage(event.data)
+  })
+  socket.addEventListener('close', () => {
+    // 끊겼다: 다른 사람들을 치우고 혼자 접속한 상태로 돌아간 뒤, 조금 있다가 다시 잇는다.
+    window.clearInterval(pingTimer)
+    const wasOnline = welcomed
+    welcomed = false
+    admin = false
+    adminAnswer = 'none'
+    socket = null
+    removeRemoteCharacters()
+    if (wasOnline) setClockOffset(0)
+    handlers?.onStatus()
+    scheduleRetry()
+  })
+  socket.addEventListener('error', () => socket?.close())
+}
+
+function scheduleRetry() {
+  window.clearTimeout(retryTimer)
+  retryTimer = window.setTimeout(open, retryMs)
+  retryMs = Math.min(retryMs * 1.7, 30000)
+}
+
+export const remote = {
+  /** 서버 주소가 정해져 있는지 (동시 접속으로 빌드했는지) */
+  enabled: SERVER_URL !== '',
+
+  /** 지금 서버에 이어져 있는지 */
+  isOnline(): boolean {
+    return welcomed
+  },
+
+  /** 같은 방에 다른 사람이 있는지 */
+  hasOthers(): boolean {
+    if (!welcomed) return false
+    for (const c of listCharacters()) if (c.id.startsWith(PREFIX)) return true
+    return false
+  },
+
+  isAdmin(): boolean {
+    return admin
+  },
+
+  getAdminAnswer() {
+    return adminAnswer
+  },
+
+  /** 내 캐릭터가 세계에 들어왔을 때 부른다. 서버 주소가 없으면 아무 일도 하지 않는다. */
+  connect(character: CharacterState, callbacks: RemoteHandlers) {
+    if (!SERVER_URL) return
+    local = character
+    handlers = callbacks
+    open()
+  },
+
+  disconnect() {
+    window.clearTimeout(retryTimer)
+    local = null
+    socket?.close()
+  },
+
+  /** 내 위치를 알린다. 매 프레임 불러도 되고, 실제로는 1초에 10번까지만, 바뀌었을 때만 보낸다. */
+  reportMove(x: number, z: number, h: number) {
+    if (!welcomed) return
+    const now = worldNow()
+    if (now - sent.atMs < 100) return
+    if (Math.abs(x - sent.x) < 0.01 && Math.abs(z - sent.z) < 0.01 && Math.abs(h - sent.h) < 0.02) return
+    sent.x = x
+    sent.z = z
+    sent.h = h
+    sent.atMs = now
+    send({ type: 'move', x, z, h })
+  },
+
+  sendGesture(kind: 'wave' | 'bow') {
+    send({ type: 'gesture', kind })
+  },
+
+  sendBuild(x: number, z: number, h: number) {
+    send({ type: 'build', x, z, h })
+  },
+
+  sendSpot(spotId: string | null, x: number, z: number, h: number) {
+    // 자리로 옮겨 앉는 것은 걸어간 것이 아니므로, 마지막으로 보낸 위치도 함께 고쳐 둔다.
+    sent.x = x
+    sent.z = z
+    sent.h = h
+    send({ type: 'spot', spotId, x, z, h })
+  },
+
+  sendFood(kind: FoodKind) {
+    send({ type: 'food', kind })
+  },
+
+  /** 관리자 비밀번호를 서버에 물어본다. 비밀번호는 서버만 알고 있고, 여기에는 저장하지 않는다. */
+  adminLogin(password: string) {
+    send({ type: 'admin-login', password })
+  },
+
+  sendAdmin(action: 'snow' | 'freeze' | 'resume' | 'track' | 'midnight', detail: Record<string, unknown> = {}) {
+    send({ type: 'admin', action, ...detail })
+  },
+}

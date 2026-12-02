@@ -32,4 +32,11 @@
 | Christmas | Tunetank | Pixabay Content License | Pixabay Music (곡 ID 347469) |
 
 - 곡명과 작곡가는 파일 이름에서 옮겨 적은 것이다.
-- 환경음(도시 소음, 종소리, 눈 밟는 소리)은 음원 파일 없이 코드로 만든다.
+- 환경음(도시 소음, 종소리, 눈 밟는 소리, 장작 소리, 지글거림, 차 소리, 불꽃 소리)은 음원 파일 없이 코드로 만든다.
+- 거리 합주의 곡은 저작권이 끝난 캐럴이다: Jingle Bells(James Lord Pierpont, 1857), Stille Nacht/고요한 밤(Franz Xaver Gruber, 1818),
+  Deck the Halls(웨일스 전래 곡). 음표를 직접 적어 코드로 소리 낸다(`src/world/ensemble.ts`).
+
+## 코드 라이브러리
+
+- 화면: three.js, React, @react-three/fiber, @react-three/drei, postprocessing (모두 MIT)
+- 방 서버: ws (MIT)

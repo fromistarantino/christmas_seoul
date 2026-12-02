@@ -1,7 +1,9 @@
 /**
  * 관리자 패널: 날씨, 시간, 음악을 바꾼다.
- * 테스트 단계에서는 주소 뒤에 ?admin=1 을 붙이면 열린다.
- * 배포 단계에서는 서버가 비밀번호를 확인한 사람에게만 열어 준다.
+ * 주소 뒤에 ?admin=1 을 붙이면 열린다.
+ *  - 혼자 접속하는 테스트 버전: 바로 쓸 수 있다.
+ *  - 동시 접속 버전: 비밀번호를 물어보고, 서버가 맞다고 한 사람에게만 열어 준다.
+ *    비밀번호는 서버의 환경 변수에만 있다. 이 코드나 저장소에는 없다.
  *
  * 이 패널은 월드 상태만 바꾼다. 그래서 동시 접속이 되면 모든 접속자에게 똑같이 적용된다.
  */
@@ -62,6 +64,21 @@ export function AdminPanel() {
       <button type="button" className="admin-toggle" onClick={() => setOpen(true)}>
         관리자
       </button>
+    )
+  }
+
+  // 동시 접속 버전에서는 서버가 비밀번호를 확인해 주기 전까지 기능을 열지 않는다.
+  if (!world.isAdmin()) {
+    return (
+      <aside className="admin-panel" aria-label="관리자 패널">
+        <header className="admin-header">
+          <strong>관리자</strong>
+          <button type="button" className="admin-close" onClick={() => setOpen(false)} aria-label="패널 접기">
+            접기
+          </button>
+        </header>
+        <AdminLogin />
+      </aside>
     )
   }
 
@@ -177,5 +194,46 @@ export function AdminPanel() {
         {!sound.on && <p className="admin-note">소리가 꺼져 있습니다. 왼쪽 위 음표 버튼을 켜면 들립니다.</p>}
       </section>
     </aside>
+  )
+}
+
+/** 비밀번호를 묻는 칸. 입력한 값은 서버에 한 번 보내 확인할 뿐, 어디에도 저장하지 않는다. */
+function AdminLogin() {
+  const [password, setPassword] = useState('')
+  const online = world.isOnline()
+  const answer = world.getAdminAnswer()
+
+  return (
+    <form
+      className="admin-login"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (!online || password === '') return
+        world.adminLogin(password)
+        setPassword('')
+      }}
+    >
+      <label htmlFor="admin-password">비밀번호</label>
+      <input
+        id="admin-password"
+        type="password"
+        autoComplete="off"
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+        disabled={!online}
+      />
+      <button type="submit" className="admin-button" disabled={!online}>
+        확인
+      </button>
+      <p className="admin-note">
+        {!online
+          ? '서버에 연결하는 중입니다.'
+          : answer === 'wrong'
+            ? '비밀번호가 맞지 않습니다.'
+            : answer === 'wait'
+              ? '여러 번 틀렸습니다. 1분 뒤에 다시 해 주세요.'
+              : '서버가 비밀번호를 확인합니다.'}
+      </p>
+    </form>
   )
 }
