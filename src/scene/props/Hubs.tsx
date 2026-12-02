@@ -4,9 +4,9 @@
  * 받은 에셋에 있는 것(모닥불, 벤치, 눈사람, 탁자)은 모델을 쓰고,
  * 없는 것(포장마차, 드럼통 난로, 악기)은 코드로 만든 도형이다.
  */
-import { Suspense, useMemo } from 'react'
+import { Suspense, useMemo, useRef, type ReactNode } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Color, DoubleSide, MeshBasicMaterial, MeshStandardMaterial } from 'three'
+import { Color, DoubleSide, MeshBasicMaterial, MeshStandardMaterial, type Group } from 'three'
 import { groundHeight } from '../../world/walkArea'
 import {
   BENCHES,
@@ -300,6 +300,15 @@ function DrumStove() {
 // ---------------------------------------------------------------- 거리 합주 자리
 const STAGE_COLOR = new Color('#ffc37a')
 
+/** 거치대 위의 기타: 누군가 연주하는 동안에는 보이지 않는다(연주자가 안고 있다) */
+function GuitarOnStand({ children }: { children: ReactNode }) {
+  const group = useRef<Group>(null)
+  useFrame(() => {
+    if (group.current) group.current.visible = world.countAtSpot('play-guitar') === 0
+  })
+  return <group ref={group}>{children}</group>
+}
+
 function Instrument({ place }: { place: InstrumentPlace }) {
   const y = groundHeight(place.x, place.z)
   const darkWood = useMemo(() => sceneMaterial('#3b2620', { snowAmount: 0.5 }, 0.6), [])
@@ -340,8 +349,9 @@ function Instrument({ place }: { place: InstrumentPlace }) {
         </>
       )}
       {place.kind === 'guitar' && (
-        // 거치대에 세워 둔 통기타
+        // 거치대에 세워 둔 통기타. 누가 들고 연주하는 동안에는 거치대가 비어 있다(GuitarOnStand).
         <group position={[0, 0, 0.72]}>
+          <GuitarOnStand>
           <mesh position={[0, 0.42, 0]} scale={[1, 1.15, 0.36]} material={lightWood} castShadow>
             <sphereGeometry args={[0.2, 14, 10]} />
           </mesh>
@@ -357,6 +367,7 @@ function Instrument({ place }: { place: InstrumentPlace }) {
           <mesh position={[0, 1.4, 0]} material={darkWood}>
             <boxGeometry args={[0.075, 0.13, 0.04]} />
           </mesh>
+          </GuitarOnStand>
           {/* 거치대 */}
           {[-0.16, 0.16].map((sx) => (
             <mesh key={sx} position={[sx, 0.12, 0.04]} rotation-z={sx > 0 ? 0.5 : -0.5} material={black}>

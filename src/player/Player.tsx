@@ -16,6 +16,7 @@ import {
 } from 'three'
 import { audioEngine } from '../audio/audioEngine'
 import { Character, createMotion } from '../character/Character'
+import { createFeel, syncMotion } from '../character/motionFromState'
 import { input } from '../input/input'
 import { randomLook } from '../world/characters'
 import { groundHeight, isSolid, moveWithCollision, snapToWalkable, SPAWN_POINT } from '../world/walkArea'
@@ -70,6 +71,7 @@ export function Player() {
   // 입장할 때 목도리와 모자 색이 무작위로 정해진다.
   const look = useMemo(() => randomLook(), [])
   const motion = useMemo(createMotion, [])
+  const feel = useMemo(createFeel, [])
 
   const state = useRef({
     position: new Vector3(SPAWN_POINT.x, 0, SPAWN_POINT.z),
@@ -131,17 +133,45 @@ export function Player() {
       PITCH_MAX,
     )
 
-    // 2) 몸짓 키
+    // 자리에서 일어난다: 앉아 있었다면 의자 앞으로 나온다.
+    const standUp = () => {
+      const exit = world.leaveLocalSpot()
+      if (exit && snapToWalkable(exit, BODY_RADIUS)) s.position.set(exit.x, s.position.y, exit.z)
+    }
+    let spot = world.getLocalSpot()
+
+    // 2) 몸짓 키와 자리 쓰기 키
     for (const action of input.consumeActions()) {
-      if (action === 'build') {
-        if (world.buildSnowman()) s.goal = null
+      if (action === 'use') {
+        if (spot) {
+          standUp()
+          spot = null
+        } else {
+          // 가까운 자리를 쓴다: 앉기, 손 쬐기, 음식 받기, 연주하기
+          const used = world.useNearbySpot()
+          if (used && me) {
+            s.goal = null
+            s.heading = me.heading
+            if (used.kind === 'seat' || used.kind === 'instrument') s.position.set(used.x, s.position.y, used.z)
+            spot = world.getLocalSpot()
+          }
+        }
+      } else if (action === 'build') {
+        // 앉은 채로는 눈사람을 지을 수 없다.
+        if (!spot && world.buildSnowman()) s.goal = null
       } else {
         world.gestureLocalCharacter(action)
       }
     }
+    // 앉아 있거나 연주하는 동안은 그 자리에 머문다. 걸으려 하면 일어난다.
+    const seated = !!spot && spot.kind !== 'warm'
 
     // 3) 땅을 클릭하면 그 자리가 목적지가 된다.
     if (input.consumeClick(scratch.click) && !busy) {
+      if (spot) {
+        standUp()
+        spot = null
+      }
       // 캐릭터가 선 높이의 평면과 만나는 점을 클릭한 자리로 본다.
       scratch.ground.constant = -s.position.y
       scratch.raycaster.setFromCamera(scratch.click, camera)
@@ -160,6 +190,10 @@ export function Player() {
     let dirX = 0
     let dirZ = 0
     if (!busy && (move.x !== 0 || move.y !== 0)) {
+      if (spot) {
+        standUp()
+        spot = null
+      }
       // 화면이 보는 방향을 기준으로 앞뒤좌우를 정한다.
       s.goal = null
       const forwardX = -Math.sin(s.cameraYaw)
@@ -179,7 +213,7 @@ export function Player() {
       }
     }
 
-    const moving = dirX !== 0 || dirZ !== 0
+    const moving = (dirX !== 0 || dirZ !== 0) && !(seated && spot)
     if (moving) {
       const beforeX = s.position.x
       const beforeZ = s.position.z
@@ -198,15 +232,18 @@ export function Player() {
     }
     // 걷기와 서 있기 사이를 부드럽게 오간다.
     motion.walk = MathUtils.damp(motion.walk, moving ? 1 : 0, 10, dt)
-    motion.gesture = gesture
-    motion.gestureTime = me && gesture ? (now - me.gestureStartedMs) / 1000 : 0
+    if (me) syncMotion(motion, feel, me, now, dt, moving)
 
-    // 발이 땅에 닿는 순간마다 눈 밟는 소리를 낸다.
+    // 발이 땅에 닿는 순간마다 눈 밟는 소리를 내고, 눈 위에 발자국을 찍는다.
     const step = Math.floor(motion.stride / Math.PI)
     if (step !== s.lastStep) {
       s.lastStep = step
       audioEngine.footstep()
+      // 왼발과 오른발이 번갈아 찍힌다.
+      const side = step % 2 === 0 ? 0.11 : -0.11
+      world.addFootprint(s.position.x + Math.cos(s.heading) * side, s.position.z - Math.sin(s.heading) * side, s.heading)
     }
+    audioEngine.setListener(s.position.x, s.position.z)
 
     // 바닥 높이(포장 바닥과 잔디의 턱)를 부드럽게 따라간다.
     s.position.y = MathUtils.damp(s.position.y, groundHeight(s.position.x, s.position.z), 14, dt)

@@ -21,7 +21,19 @@ import {
   type CharacterState,
   type GestureType,
 } from './characters'
+import {
+  addFootprint,
+  enterSpot,
+  footprintSeconds,
+  getFootprints,
+  getFootprintSerial,
+  leaveSpot,
+  nearestSpot,
+  spotOf,
+  tickActivities,
+} from './activity'
 import { CYCLE_SECONDS, phaseAt, wrapCycle, type PhaseInfo } from './clock'
+import type { Spot } from './places'
 import { initNpcs, tickNpcs } from './npcSim'
 import {
   listSnowmen,
@@ -256,6 +268,54 @@ export const world = {
   /** 어떤 자리(벤치, 불가, 악기)를 지금 몇 명이 쓰고 있는지 */
   countAtSpot,
 
+  // ---------- 머무는 자리 ----------
+
+  /** 내 캐릭터가 지금 쓸 수 있는 가장 가까운 자리 (없으면 null). 화면 아래 안내에 쓴다 */
+  getNearbySpot(nowMs: number = Date.now()): Spot | null {
+    const me = getCharacter(LOCAL_ID)
+    if (!me || me.spotId || activeGesture(me, nowMs)) return null
+    return nearestSpot(me, nowMs)
+  },
+
+  /** 내 캐릭터가 지금 쓰고 있는 자리 (없으면 null) */
+  getLocalSpot(): Spot | null {
+    const me = getCharacter(LOCAL_ID)
+    return me ? spotOf(me) : null
+  },
+
+  /**
+   * 가까운 자리를 쓴다(앉기, 손 쬐기, 음식 받기, 연주하기). 쓴 자리를 돌려준다.
+   * 앉거나 연주하는 자리는 캐릭터가 그 자리로 옮겨지므로, 부른 쪽에서 위치를 다시 읽어야 한다.
+   */
+  useNearbySpot(): Spot | null {
+    const now = Date.now()
+    const me = getCharacter(LOCAL_ID)
+    if (!me || me.spotId || activeGesture(me, now)) return null
+    const spot = nearestSpot(me, now)
+    return spot && enterSpot(me, spot, now) ? spot : null
+  },
+
+  /** 쓰던 자리에서 나온다. 앉아 있었다면 일어설 자리를 돌려준다. */
+  leaveLocalSpot(): { x: number; z: number } | null {
+    const me = getCharacter(LOCAL_ID)
+    return me ? leaveSpot(me) : null
+  },
+
+  // ---------- 눈 발자국 ----------
+
+  /** 눈 위에 발자국을 하나 찍는다. 눈이 쌓여 있지 않으면 찍히지 않는다. */
+  addFootprint(x: number, z: number, heading: number) {
+    const now = Date.now()
+    if (snowCoverAt(now) < 0.12) return
+    addFootprint(x, z, heading, now)
+  },
+  getFootprints,
+  getFootprintSerial,
+  /** 발자국이 남아 있는 시간(초). 눈이 많이 올수록 빨리 덮인다 */
+  getFootprintSeconds(nowMs: number = Date.now()): number {
+    return footprintSeconds(snowAmountAt(nowMs))
+  },
+
   // ---------- 눈사람 ----------
 
   /** 지금 눈사람을 만들 수 있는지: 눈이 쌓여 있고, 다른 몸짓을 하는 중이 아니어야 한다. */
@@ -289,6 +349,7 @@ export const world = {
   tick(dt: number) {
     const now = Date.now()
     tickNpcs(now, dt, getCharacter(LOCAL_ID))
+    tickActivities(now)
     pruneSnowmen(now)
   },
 
@@ -306,3 +367,4 @@ export const world = {
 
 export type { CharacterLook, CharacterState, GestureType } from './characters'
 export type { Snowman } from './snowmen'
+export type { Spot } from './places'

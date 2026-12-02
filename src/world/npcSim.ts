@@ -12,8 +12,10 @@ import {
   type CharacterState,
   type GestureType,
 } from './characters'
+import { enterSpot, leaveSpot } from './activity'
+import { SPOTS, type Spot } from './places'
 import { snowmanObstacles } from './snowmen'
-import { moveWithCollision, randomWalkablePoint } from './walkArea'
+import { moveWithCollision, randomWalkablePoint, snapToWalkable } from './walkArea'
 
 const NPC_RADIUS = 0.4
 /** 이 거리 안에서 내가 몸짓을 하면 NPC가 따라 한다(m) */
@@ -34,6 +36,30 @@ interface Npc {
   greetAfterMs: number
   /** 제자리걸음을 알아채기 위한 값 */
   stuckSeconds: number
+  /** 가서 쓰려고 마음먹은 자리 (벤치, 불가, 포장마차, 악기) */
+  wantSpot: Spot | null
+  /** 자리를 쓰고 있을 때: 이 시각에 일어난다 */
+  leaveAtMs: number
+}
+
+/** 자리에 머무는 시간(초): [가장 짧게, 가장 길게] */
+const STAY_SECONDS: Record<Spot['kind'], [number, number]> = {
+  seat: [12, 35],
+  warm: [10, 25],
+  instrument: [20, 50],
+  stall: [1.5, 3],
+}
+
+/** 자리로 걸어갈 때 목표로 삼는 지점: 의자는 앞, 악기는 뒤, 불가는 지금 오는 방향의 둘레 */
+function approachPoint(spot: Spot, from: { x: number; z: number }): { x: number; z: number } {
+  if (spot.kind === 'warm') {
+    const dx = from.x - spot.x
+    const dz = from.z - spot.z
+    const d = Math.hypot(dx, dz) || 1
+    return { x: spot.x + (dx / d) * (spot.reach - 0.9), z: spot.z + (dz / d) * (spot.reach - 0.9) }
+  }
+  const step = spot.kind === 'seat' ? 0.9 : spot.kind === 'instrument' ? -0.75 : 0
+  return { x: spot.x + Math.sin(spot.heading) * step, z: spot.z + Math.cos(spot.heading) * step }
 }
 
 const npcs: Npc[] = []
@@ -43,6 +69,22 @@ function randomSpot() {
 }
 
 function pickTarget(npc: Npc) {
+  npc.wantSpot = null
+  // 절반쯤은 머무는 자리로 간다: 벤치에 앉거나, 불을 쬐거나, 붕어빵을 사거나, 악기를 친다.
+  if (Math.random() < 0.55) {
+    const near = SPOTS.filter((spot) => Math.hypot(spot.x - npc.state.x, spot.z - npc.state.z) < 70)
+    const spot = near[Math.floor(Math.random() * near.length)]
+    // 방금 음식을 받았으면 포장마차에는 다시 가지 않는다.
+    if (spot && !(spot.kind === 'stall' && npc.state.holding)) {
+      const point = approachPoint(spot, npc.state)
+      if (snapToWalkable(point, NPC_RADIUS)) {
+        npc.wantSpot = spot
+        npc.targetX = point.x
+        npc.targetZ = point.z
+        return
+      }
+    }
+  }
   // 너무 멀리 가지 않게, 몇 군데를 뽑아 보고 35m 안쪽의 자리를 고른다.
   let spot = randomSpot()
   for (let tries = 0; tries < 8; tries++) {
@@ -83,6 +125,8 @@ export function initNpcs(count: number) {
       pending: null,
       greetAfterMs: 0,
       stuckSeconds: 0,
+      wantSpot: null,
+      leaveAtMs: 0,
     }
     pickTarget(npc)
     npcs.push(npc)
@@ -107,7 +151,8 @@ export function tickNpcs(nowMs: number, dt: number, local: CharacterState | unde
 
     // 예약해 둔 몸짓을 할 때가 됐다.
     if (npc.pending && nowMs >= npc.pending.atMs) {
-      faceToward(s, npc.pending.faceX, npc.pending.faceZ)
+      // 앉아 있거나 연주하는 중에는 몸을 돌리지 않고 손만 흔든다.
+      if (!s.spotId) faceToward(s, npc.pending.faceX, npc.pending.faceZ)
       startGesture(s.id, npc.pending.type, nowMs)
       npc.pauseUntilMs = Math.max(npc.pauseUntilMs, nowMs + 2500)
       npc.greetAfterMs = nowMs + 20000
@@ -122,6 +167,19 @@ export function tickNpcs(nowMs: number, dt: number, local: CharacterState | unde
       }
     }
 
+    // 자리를 쓰는 중: 때가 되면 일어나 다음 목적지를 정한다.
+    if (s.spotId) {
+      if (nowMs < npc.leaveAtMs) continue
+      const exit = leaveSpot(s)
+      if (exit && snapToWalkable(exit, NPC_RADIUS)) {
+        s.x = exit.x
+        s.z = exit.z
+      }
+      npc.pauseUntilMs = nowMs + 800
+      pickTarget(npc)
+      continue
+    }
+
     // 몸짓을 하는 동안과 쉬는 동안은 서 있는다.
     if (activeGesture(s, nowMs) || nowMs < npc.pauseUntilMs) continue
 
@@ -129,6 +187,18 @@ export function tickNpcs(nowMs: number, dt: number, local: CharacterState | unde
     const dz = npc.targetZ - s.z
     const dist = Math.hypot(dx, dz)
     if (dist < 0.3 || npc.stuckSeconds > 1.2) {
+      // 가려던 자리에 닿았으면 그 자리를 쓴다(누가 먼저 앉았으면 그냥 지나간다).
+      const spot = npc.wantSpot
+      npc.wantSpot = null
+      if (spot && Math.hypot(spot.x - s.x, spot.z - s.z) < spot.reach + 0.3 && enterSpot(s, spot, nowMs)) {
+        const [shortest, longest] = STAY_SECONDS[spot.kind]
+        const stay = (shortest + Math.random() * (longest - shortest)) * 1000
+        npc.stuckSeconds = 0
+        if (spot.kind === 'stall') npc.pauseUntilMs = nowMs + stay
+        else npc.leaveAtMs = nowMs + stay
+        if (spot.kind === 'stall') pickTarget(npc)
+        continue
+      }
       // 도착했거나 막혔다: 잠깐 쉬고, 가끔 혼자 손을 흔든 뒤 다음 목적지를 정한다.
       npc.stuckSeconds = 0
       npc.pauseUntilMs = nowMs + 1500 + Math.random() * 6000

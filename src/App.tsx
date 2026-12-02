@@ -7,6 +7,7 @@ import { Player } from './player/Player'
 import { Atmosphere } from './scene/Atmosphere'
 import { CityModel } from './scene/CityModel'
 import { Effects } from './scene/Effects'
+import { Footprints } from './scene/Footprints'
 import { EnvDriver } from './scene/env'
 import { loadSceneData, sceneData } from './scene/sceneData'
 import { Snowfall } from './scene/Snowfall'
@@ -107,6 +108,7 @@ export default function App() {
           <Player />
           <OtherCharacters />
           <Snowmen />
+          <Footprints />
           <SparkleBursts />
 
           {EFFECTS_ON && <Effects />}

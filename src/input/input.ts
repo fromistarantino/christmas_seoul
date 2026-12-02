@@ -10,12 +10,13 @@
  *   땅 클릭       그 자리로 걸어가기
  *   방향키        시점 돌리기 (마우스 드래그로도 된다)
  *   Q / E / F    손 흔들기 / 인사 / 눈사람 만들기
+ *   스페이스      가까운 자리 쓰기 (앉기, 손 쬐기, 음식 받기, 연주하기) / 일어나기
  */
 
 /** 키 하나로 하는 행동 */
-export type Action = 'wave' | 'bow' | 'build'
+export type Action = 'wave' | 'bow' | 'build' | 'use'
 
-const ACTION_KEYS: Record<string, Action> = { KeyQ: 'wave', KeyE: 'bow', KeyF: 'build' }
+const ACTION_KEYS: Record<string, Action> = { KeyQ: 'wave', KeyE: 'bow', KeyF: 'build', Space: 'use' }
 
 /** 지금 눌려 있는 키. 한글 입력 상태에서도 동작하도록 글자가 아닌 '키의 자리'로 구분한다. */
 const pressed = new Set<string>()
@@ -43,12 +44,13 @@ const CLICK_MAX_MS = 500
 const HANDLED_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-  'KeyQ', 'KeyE', 'KeyF',
+  'KeyQ', 'KeyE', 'KeyF', 'Space',
 ])
 
 /** 음량 막대처럼 키보드를 직접 쓰는 칸에 초점이 있는지 */
 function isFormField(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
+  // 버튼에 초점이 있을 때의 스페이스 키는 그 버튼을 누르는 데 쓰이므로 여기서 가로채지 않는다.
+  return target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(target.tagName)
 }
 
 function onKeyDown(e: KeyboardEvent) {

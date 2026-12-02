@@ -8,6 +8,7 @@ import { MathUtils, type Group } from 'three'
 import { groundHeight } from '../world/walkArea'
 import { world, type CharacterState } from '../world/worldState'
 import { Character, createMotion } from './Character'
+import { createFeel, syncMotion } from './motionFromState'
 
 /** 한 걸음의 길이(m) */
 const STEP_LENGTH = 0.55
@@ -15,6 +16,8 @@ const STEP_LENGTH = 0.55
 function OtherCharacter({ character }: { character: CharacterState }) {
   const group = useRef<Group>(null)
   const motion = useMemo(createMotion, [])
+  const feel = useMemo(createFeel, [])
+  const lastStep = useRef(0)
   const shown = useRef({ x: character.x, z: character.z, heading: character.heading })
 
   useFrame((_, delta) => {
@@ -33,9 +36,18 @@ function OtherCharacter({ character }: { character: CharacterState }) {
     motion.stride += (moved * Math.PI) / STEP_LENGTH
     motion.walk = MathUtils.damp(motion.walk, moved / dt > 0.3 ? 1 : 0, 10, dt)
 
-    const now = Date.now()
-    motion.gesture = world.getActiveGesture(character, now)
-    motion.gestureTime = motion.gesture ? (now - character.gestureStartedMs) / 1000 : 0
+    const walking = moved / dt > 0.3
+    syncMotion(motion, feel, character, Date.now(), dt, walking)
+
+    // 걸음마다 눈 위에 발자국을 찍는다.
+    const step = Math.floor(motion.stride / Math.PI)
+    if (step !== lastStep.current) {
+      lastStep.current = step
+      if (walking) {
+        const side = step % 2 === 0 ? 0.11 : -0.11
+        world.addFootprint(s.x + Math.cos(s.heading) * side, s.z - Math.sin(s.heading) * side, s.heading)
+      }
+    }
 
     if (group.current) {
       group.current.position.set(s.x, groundHeight(s.x, s.z), s.z)

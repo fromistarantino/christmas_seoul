@@ -8,6 +8,7 @@ import playlist, { type Track } from 'virtual:playlist'
 import { createMood, sampleMood } from '../scene/mood'
 import { world } from '../world/worldState'
 import { playChime, playDeepBell, playSnowStep, startBells, startCityHum } from './ambient'
+import { createEnsemblePlayer, type EnsemblePlayer } from './ensemblePlayer'
 
 export interface SoundState {
   /** 한 번이라도 소리를 시작했는지 */
@@ -56,6 +57,10 @@ let master: GainNode | null = null
 let muffle: BiquadFilterNode | null = null
 let humVolume: GainNode | null = null
 let musicElement: HTMLAudioElement | null = null
+let musicGain: GainNode | null = null
+let ensemble: EnsemblePlayer | null = null
+/** 듣는 자리: 내 캐릭터의 위치. 위치가 있는 소리의 크기를 정하는 데 쓴다 */
+const listener = { x: 0, z: 0 }
 let failedInARow = 0
 
 function trackUrl(track: Track): string {
@@ -105,7 +110,7 @@ function createGraph() {
   // 음악
   musicElement = new Audio()
   musicElement.preload = 'auto'
-  const musicGain = ctx.createGain()
+  musicGain = ctx.createGain()
   musicGain.gain.value = 0.8
   ctx.createMediaElementSource(musicElement).connect(musicGain).connect(muffle)
   // 한 곡이 끝나면 다음 곡으로, 마지막 곡 다음에는 처음으로 돌아간다.
@@ -122,6 +127,15 @@ function createGraph() {
   // 환경음
   humVolume = startCityHum(ctx, muffle)
   startBells(ctx, muffle)
+
+  // 거리 합주: 누군가 악기를 연주하면 그 파트가 들린다.
+  ensemble = createEnsemblePlayer(ctx, muffle)
+  window.setInterval(() => {
+    if (!ctx || !ensemble || !musicGain) return
+    ensemble.update(listener.x, listener.z)
+    // 합주가 가까이 들릴 때는 배경 음악을 줄여 합주가 주인공이 되게 한다.
+    musicGain.gain.setTargetAtTime(0.8 * (1 - 0.8 * Math.min(ensemble.presence() * 1.6, 1)), ctx.currentTime, 0.6)
+  }, 100)
 
   syncWithWorld()
   window.setInterval(syncWithWorld, 400)
@@ -195,6 +209,12 @@ export const audioEngine = {
   footstep() {
     if (!ctx || !muffle || !state.on) return
     playSnowStep(ctx, muffle)
+  },
+
+  /** 듣는 자리(내 캐릭터의 위치)를 알린다. 매 프레임 불러도 된다. */
+  setListener(x: number, z: number) {
+    listener.x = x
+    listener.z = z
   },
 
   /** 작고 맑은 종소리 (트리에 불이 켜질 때) */

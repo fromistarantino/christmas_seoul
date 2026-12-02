@@ -114,6 +114,34 @@ body,
   margin-right: 3px;
 }
 
+/* 가까운 자리를 쓸 수 있을 때 조작 안내 위에 뜨는 작은 안내 */
+.spot-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 62px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px 8px 9px;
+  border-radius: 18px;
+  background: rgba(60, 38, 20, 0.62);
+  border: 1px solid rgba(255, 208, 138, 0.5);
+  backdrop-filter: blur(6px);
+  color: #ffe9c8;
+  font: 600 13px/1 system-ui, 'Malgun Gothic', sans-serif;
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+}
+
+.spot-hint kbd {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(255, 208, 138, 0.25);
+  font: inherit;
+}
+
 /* 지금은 쓸 수 없는 키 */
 .key-hint-off {
   opacity: 0.35;
