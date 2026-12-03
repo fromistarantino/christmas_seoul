@@ -556,3 +556,8 @@ body,
   text-align: center;
   user-select: text;
 }
+
+.connection-place {
+  opacity: 0.85;
+  font-size: 13px;
+}

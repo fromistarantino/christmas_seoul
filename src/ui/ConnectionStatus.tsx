@@ -1,8 +1,10 @@
 /**
  * 연결 상태 안내 (확인용). 주소 뒤에 ?debug=1 을 붙였을 때만 화면 위쪽에 나온다.
  * 다른 사람과 만나지지 않을 때, 어디에서 막혔는지 알려 준다.
+ * 그 아래 줄에는 지금 선 자리와, 걷다가 마지막으로 막힌 이유가 나온다.
  */
 import { useEffect, useState } from 'react'
+import { getLastBlock, groundHeight, type BlockReason } from '../world/walkArea'
 import { world } from '../world/worldState'
 
 /** 주소에 ?debug 가 붙어 있는지 */
@@ -31,15 +33,40 @@ function describe(): string {
   return `서버가 연결을 끊었어요 (${tries}, 번호 ${t.lastClose.code}). ${reason}`
 }
 
+/** 걷다가 막힌 이유를 풀어 쓴다 */
+const BLOCKS: Record<BlockReason, string> = {
+  edge: '걷는 구역의 끝(벽, 차도, 물가)',
+  prop: '나무나 소품',
+  step: '높이 차이(축대, 턱)',
+  snowman: '눈사람',
+  server: '서버가 자리를 되돌림',
+}
+
+/** 지금 선 자리와, 마지막으로 막힌 이유 */
+function describePlace(): string {
+  const me = world.getLocalCharacter()
+  if (!me) return ''
+  const place = `자리 ${me.x.toFixed(1)}, ${me.z.toFixed(1)} (높이 ${groundHeight(me.x, me.z).toFixed(1)})`
+  const block = getLastBlock()
+  if (!block.reason) return `${place} · 아직 막힌 적 없음`
+  const ago = Math.round((performance.now() - block.atMs) / 1000)
+  return `${place} · ${ago}초 전에 막힘: ${BLOCKS[block.reason]}`
+}
+
 export function ConnectionStatus() {
   const [text, setText] = useState(describe)
+  const [place, setPlace] = useState('')
   useEffect(() => {
-    const timer = window.setInterval(() => setText(describe()), 500)
+    const timer = window.setInterval(() => {
+      setText(describe())
+      setPlace(describePlace())
+    }, 500)
     return () => window.clearInterval(timer)
   }, [])
   return (
     <div className="connection-status" role="status">
       {text}
+      {place && <div className="connection-place">{place}</div>}
     </div>
   )
 }

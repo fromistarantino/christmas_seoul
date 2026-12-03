@@ -20,7 +20,19 @@ import { createFeel, syncMotion } from '../character/motionFromState'
 import { input } from '../input/input'
 import { introCameraPull } from '../scene/intro'
 import { randomLook } from '../world/characters'
-import { groundHeight, isSolid, moveWithCollision, snapToWalkable, SPAWN_POINT, terrainAbove } from '../world/walkArea'
+import {
+  clearLine,
+  findPath,
+  groundHeight,
+  isSolid,
+  lastMoveBlock,
+  moveWithCollision,
+  noteBlock,
+  PATH_MARGIN,
+  snapToWalkable,
+  SPAWN_POINT,
+  terrainAbove,
+} from '../world/walkArea'
 import { world } from '../world/worldState'
 import { worldNow } from '../world/time'
 
@@ -87,6 +99,10 @@ export function Player() {
     lastStep: 0,
     /** 클릭해서 가고 있는 목적지 (없으면 null) */
     goal: null as { x: number; z: number } | null,
+    /** 목적지까지 장애물을 돌아가며 거쳐 갈 점들. 마지막 점이 목적지다 */
+    path: [] as { x: number; z: number }[],
+    /** 가다가 막혀서 길을 다시 찾아본 적이 있는지 (한 번만 다시 찾는다) */
+    replanned: false,
     /** 목적지로 가다가 막혀 있던 시간(초) */
     blockedSeconds: 0,
     /** 목적지 표시가 보이는 정도 (0~1) */
@@ -133,6 +149,7 @@ export function Player() {
     if (corrected) {
       s.position.set(corrected.x, s.position.y, corrected.z)
       s.goal = null
+      noteBlock('server')
     }
 
     // 1) 시점: 방향키나 드래그로 카메라가 캐릭터 둘레를 돈다.
@@ -200,6 +217,11 @@ export function Player() {
         if (snapToWalkable(goal, BODY_RADIUS)) {
           s.goal = goal
           s.blockedSeconds = 0
+          s.replanned = false
+          // 나무나 소품, 건물의 모퉁이를 돌아가는 길을 찾는다. 찾지 못하면 그쪽으로 곧장 걸어 본다.
+          s.path = findPath(s.position, goal, BODY_RADIUS, world.getSnowmanObstacles()) ?? [goal]
+          // 끝까지 갈 수 없는 곳이면, 갈 수 있는 데까지만 간다.
+          s.goal = s.path[s.path.length - 1]
         }
       }
     }
@@ -220,13 +242,29 @@ export function Player() {
       dirX = forwardX * move.y + Math.cos(s.cameraYaw) * move.x
       dirZ = forwardZ * move.y - Math.sin(s.cameraYaw) * move.x
     } else if (!busy && s.goal) {
-      const dx = s.goal.x - s.position.x
-      const dz = s.goal.z - s.position.z
+      // 거쳐 갈 점에 닿으면 다음 점으로 넘어간다.
+      while (s.path.length > 1) {
+        const near = Math.hypot(s.path[0].x - s.position.x, s.path[0].z - s.position.z)
+        // 다음 점까지 곧게 갈 수 있게 되면 모퉁이를 끝까지 찍지 않고 넘어간다.
+        if (near < 0.3 || (near < 1.5 && clearLine(s.position.x, s.position.z, s.path[1].x, s.path[1].z, BODY_RADIUS + PATH_MARGIN))) s.path.shift()
+        else break
+      }
+      if (s.blockedSeconds > 0.6 && !s.replanned) {
+        // 가는 길에 무언가(새로 생긴 눈사람 등)가 막고 있다: 길을 한 번 다시 찾아본다.
+        s.replanned = true
+        s.blockedSeconds = 0
+        s.path = findPath(s.position, s.goal, BODY_RADIUS, world.getSnowmanObstacles()) ?? []
+        if (s.path.length > 0) s.goal = s.path[s.path.length - 1]
+      }
+      const next = s.path[0]
+      const dx = next ? next.x - s.position.x : 0
+      const dz = next ? next.z - s.position.z : 0
       const dist = Math.hypot(dx, dz)
-      if (dist < 0.12 || s.blockedSeconds > 0.6) {
+      if (!next || (s.path.length === 1 && dist < 0.12) || s.blockedSeconds > 0.6) {
         // 도착했거나, 장애물에 막혀 더 갈 수 없다.
         s.goal = null
-      } else {
+        s.path = []
+      } else if (dist > 0) {
         dirX = dx / dist
         dirZ = dz / dist
       }
@@ -237,7 +275,9 @@ export function Player() {
       const beforeX = s.position.x
       const beforeZ = s.position.z
       const stepLength = WALK_SPEED * dt
-      moveWithCollision(s.position, dirX * stepLength, dirZ * stepLength, BODY_RADIUS, world.getSnowmanObstacles())
+      if (!moveWithCollision(s.position, dirX * stepLength, dirZ * stepLength, BODY_RADIUS, world.getSnowmanObstacles())) {
+        noteBlock(lastMoveBlock())
+      }
 
       if (s.goal) {
         const moved = Math.hypot(s.position.x - beforeX, s.position.z - beforeZ)

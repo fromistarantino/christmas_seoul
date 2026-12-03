@@ -63,6 +63,12 @@ interface WalkGrid {
   solid: Uint8Array
   /** 걸을 수 있는 칸의 번호 목록 (아무 자리나 고를 때 쓴다) */
   openCells: Uint32Array
+  /**
+   * 칸마다: 가장 가까운 '막힌 칸'까지의 거리. 3이 한 칸(대각선은 4)이고, 255에서 멈춘다.
+   * 막힌 칸은 걸을 수 없는 칸과 나무·소품 같은 고정 장애물이 차지한 칸이다.
+   * 몸이 그 자리에 들어가는지를 둘레의 점 몇 개가 아니라 이 거리로 판단한다.
+   */
+  clearance: Uint8Array
 }
 
 let grid: WalkGrid | null = null
@@ -112,7 +118,9 @@ export async function loadWalkArea(baseUrl: string): Promise<void> {
     hasGround,
     solid,
     openCells: Uint32Array.from(open),
+    clearance: new Uint8Array(cells),
   }
+  rebuildClearance()
   SPAWN_POINT.x = meta.spawn[0]
   SPAWN_POINT.z = meta.spawn[1]
   walkMeta.stairs = meta.stairs ?? []
@@ -130,6 +138,89 @@ export function walkBounds(): [number, number, number, number] {
 /** 나무처럼 늘 그 자리에 있는 장애물을 등록한다. */
 export function setFixedObstacles(obstacles: RoundObstacle[]) {
   fixedObstacles = obstacles
+  rebuildClearance()
+}
+
+/**
+ * '막힌 칸까지의 거리' 지도를 다시 만든다. 지도를 읽었을 때와 고정 장애물이 바뀌었을 때 부른다.
+ * 왼쪽 위에서 한 번, 오른쪽 아래에서 한 번 훑으며 이웃 칸의 거리에 한 칸씩 더해 가는 방법이다.
+ */
+function rebuildClearance() {
+  if (!grid) return
+  const { width, height, cell, mask, clearance, minX, minZ } = grid
+  for (let i = 0; i < clearance.length; i++) clearance[i] = mask[i] === 1 ? 255 : 0
+  // 고정 장애물이 차지한 칸도 막힌 칸이다.
+  for (const o of fixedObstacles) {
+    const reach = Math.max(o.radius - cell * 0.5, cell * 0.5)
+    const x0 = Math.max(Math.floor((o.x - reach - minX) / cell), 0)
+    const x1 = Math.min(Math.floor((o.x + reach - minX) / cell), width - 1)
+    const z0 = Math.max(Math.floor((o.z - reach - minZ) / cell), 0)
+    const z1 = Math.min(Math.floor((o.z + reach - minZ) / cell), height - 1)
+    for (let iz = z0; iz <= z1; iz++) {
+      for (let ix = x0; ix <= x1; ix++) {
+        const cx = minX + (ix + 0.5) * cell
+        const cz = minZ + (iz + 0.5) * cell
+        if (Math.hypot(cx - o.x, cz - o.z) <= reach) clearance[iz * width + ix] = 0
+      }
+    }
+  }
+  // 지도의 가장자리 밖은 막힌 곳으로 본다.
+  for (let ix = 0; ix < width; ix++) {
+    clearance[ix] = Math.min(clearance[ix], 3)
+    clearance[(height - 1) * width + ix] = Math.min(clearance[(height - 1) * width + ix], 3)
+  }
+  for (let iz = 0; iz < height; iz++) {
+    clearance[iz * width] = Math.min(clearance[iz * width], 3)
+    clearance[iz * width + width - 1] = Math.min(clearance[iz * width + width - 1], 3)
+  }
+  for (let iz = 0; iz < height; iz++) {
+    for (let ix = 0; ix < width; ix++) {
+      const i = iz * width + ix
+      let d = clearance[i]
+      if (d === 0) continue
+      if (ix > 0) d = Math.min(d, clearance[i - 1] + 3)
+      if (iz > 0) {
+        d = Math.min(d, clearance[i - width] + 3)
+        if (ix > 0) d = Math.min(d, clearance[i - width - 1] + 4)
+        if (ix < width - 1) d = Math.min(d, clearance[i - width + 1] + 4)
+      }
+      clearance[i] = d
+    }
+  }
+  for (let iz = height - 1; iz >= 0; iz--) {
+    for (let ix = width - 1; ix >= 0; ix--) {
+      const i = iz * width + ix
+      let d = clearance[i]
+      if (d === 0) continue
+      if (ix < width - 1) d = Math.min(d, clearance[i + 1] + 3)
+      if (iz < height - 1) {
+        d = Math.min(d, clearance[i + width] + 3)
+        if (ix < width - 1) d = Math.min(d, clearance[i + width + 1] + 4)
+        if (ix > 0) d = Math.min(d, clearance[i + width - 1] + 4)
+      }
+      clearance[i] = d
+    }
+  }
+}
+
+/**
+ * 그 자리에서 가장 가까운 막힌 칸의 가장자리까지의 거리(m). 막힌 칸 안이면 0보다 작다.
+ * 칸 가운데의 값들을 부드럽게 이어서 읽으므로, 칸의 경계에서 값이 뚝 끊기지 않는다.
+ */
+function clearanceAt(x: number, z: number): number {
+  if (!grid) return -1
+  const fx = (x - grid.minX) / grid.cell - 0.5
+  const fz = (z - grid.minZ) / grid.cell - 0.5
+  const ix = Math.floor(fx)
+  const iz = Math.floor(fz)
+  if (ix < 0 || iz < 0 || ix >= grid.width - 1 || iz >= grid.height - 1) return -1
+  const tx = fx - ix
+  const tz = fz - iz
+  const i = iz * grid.width + ix
+  const c = grid.clearance
+  const top = c[i] + (c[i + 1] - c[i]) * tx
+  const bottom = c[i + grid.width] + (c[i + grid.width + 1] - c[i + grid.width]) * tx
+  return ((top + (bottom - top) * tz) / 3 - 0.5) * grid.cell
 }
 
 function cellIndex(x: number, z: number): number {
@@ -204,10 +295,8 @@ function fitsGrid(x: number, z: number, radius: number): boolean {
   return true
 }
 
-function hitsObstacle(x: number, z: number, radius: number, extra?: readonly RoundObstacle[]): boolean {
-  for (const o of fixedObstacles) {
-    if (Math.hypot(x - o.x, z - o.z) < o.radius + radius) return true
-  }
+/** 움직이는 장애물(눈사람)과 겹치는지 */
+function hitsExtra(x: number, z: number, radius: number, extra?: readonly RoundObstacle[]): boolean {
   if (extra) {
     for (const o of extra) {
       if (Math.hypot(x - o.x, z - o.z) < o.radius + radius) return true
@@ -216,14 +305,47 @@ function hitsObstacle(x: number, z: number, radius: number, extra?: readonly Rou
   return false
 }
 
-/** 그 자리에 설 수 있는지: 격자와 둥근 장애물을 모두 본다 */
+/** 그 자리에 설 수 있는지: 걷는 구역, 고정 장애물, 움직이는 장애물을 모두 본다 */
 export function canStand(x: number, z: number, radius: number, extra?: readonly RoundObstacle[]): boolean {
-  return fitsGrid(x, z, radius) && !hitsObstacle(x, z, radius, extra)
+  return isWalkable(x, z) && clearanceAt(x, z) >= radius - 0.01 && !hitsExtra(x, z, radius, extra)
 }
+
+/** 마지막으로 완전히 막혔을 때의 이유 (원인을 찾을 때 화면에 보여 준다. ?debug=1) */
+export type BlockReason = 'edge' | 'prop' | 'step' | 'snowman' | 'server'
+const lastBlock = { reason: null as BlockReason | null, atMs: 0 }
+
+/** 방금 moveWithCollision이 실패한 이유 (NPC와 고양이도 같은 함수를 쓰므로, 내 캐릭터의 것만 따로 적는다) */
+let moveBlock: BlockReason = 'edge'
+
+export function lastMoveBlock(): BlockReason {
+  return moveBlock
+}
+
+export function noteBlock(reason: BlockReason) {
+  lastBlock.reason = reason
+  lastBlock.atMs = performance.now()
+}
+
+export function getLastBlock(): { reason: BlockReason | null; atMs: number } {
+  return lastBlock
+}
+
+/** 그 자리로 갈 수 없는 이유를 짚는다. */
+function whyBlocked(x: number, z: number, here: number, limit: number, radius: number, extra?: readonly RoundObstacle[]): BlockReason {
+  if (Math.abs(groundHeight(x, z) - here) > limit) return 'step'
+  if (hitsExtra(x, z, radius, extra)) return 'snowman'
+  if (fitsGrid(x, z, radius)) return 'prop'
+  return 'edge'
+}
+
+/** 막혔을 때 비켜 가 볼 각도(라디안)들: 가려던 방향에서 조금씩 틀어 본다 */
+const SLIDE_ANGLES = [15, 30, 45, 60, 75].map((degrees) => (degrees * Math.PI) / 180)
 
 /**
  * pos에서 (dx, dz)만큼 움직이려 할 때 실제로 갈 수 있는 만큼만 움직인다.
- * 막히면 벽을 따라 미끄러지듯 한 방향으로만 움직인다. 움직였으면 true를 돌려준다.
+ * 막히면 가려던 방향에서 조금씩 틀어 보며, 벽이나 소품을 따라 미끄러지듯 나아간다.
+ * (벽이 어느 쪽으로 기울어 있든, 소품이 둥글든 같은 방식으로 비켜 간다.)
+ * 정면으로 부딪혔을 때만 선다. 움직였으면 true를 돌려준다.
  */
 export function moveWithCollision(
   pos: { x: number; z: number },
@@ -232,6 +354,18 @@ export function moveWithCollision(
   radius: number,
   extra?: readonly RoundObstacle[],
 ): boolean {
+  const length = Math.hypot(dx, dz)
+  if (length === 0) return false
+  // 한 번에 멀리 가면(달리기, 자전거) 얇은 벽을 건너뛸 수 있으므로 짧게 나누어 간다.
+  if (length > 0.12) {
+    const parts = Math.ceil(length / 0.12)
+    let moved = false
+    for (let i = 0; i < parts; i++) {
+      if (!moveWithCollision(pos, dx / parts, dz / parts, radius, extra)) break
+      moved = true
+    }
+    return moved
+  }
   // 계단은 오르내릴 수 있지만, 축대처럼 높이 차가 큰 곳은 넘어갈 수 없다.
   const here = groundHeight(pos.x, pos.z)
   const limit = grid ? grid.maxStep : 0.5
@@ -242,20 +376,32 @@ export function moveWithCollision(
     pos.z += dz
     return true
   }
-  if (dx !== 0 && reachable(pos.x + dx, pos.z)) {
-    pos.x += dx
-    return true
+  // 이미 막힌 곳과 겹쳐 있으면(눈사람이 바로 옆에 생긴 경우 등) 빠져나오는 방향으로는 움직이게 한다.
+  if (!canStand(pos.x, pos.z, radius, extra)) {
+    const nx = pos.x + dx
+    const nz = pos.z + dz
+    const escaping = clearanceAt(nx, nz) > clearanceAt(pos.x, pos.z) || hitsExtra(pos.x, pos.z, radius, extra)
+    if (escaping && isWalkable(nx, nz) && Math.abs(groundHeight(nx, nz) - here) <= limit) {
+      pos.x = nx
+      pos.z = nz
+      return true
+    }
   }
-  if (dz !== 0 && reachable(pos.x, pos.z + dz)) {
-    pos.z += dz
-    return true
+  // 가려던 방향에서 조금씩 틀어 본다. 많이 틀수록 느려져서, 벽에 비스듬히 닿으면 벽을 따라 흐른다.
+  for (const angle of SLIDE_ANGLES) {
+    const cos = Math.cos(angle)
+    const sin = Math.sin(angle)
+    for (const side of [1, -1]) {
+      const sx = (dx * cos - dz * sin * side) * cos
+      const sz = (dz * cos + dx * sin * side) * cos
+      if (reachable(pos.x + sx, pos.z + sz)) {
+        pos.x += sx
+        pos.z += sz
+        return true
+      }
+    }
   }
-  // 이미 장애물과 겹쳐 있으면(눈사람이 바로 옆에 생긴 경우 등) 빠져나오는 방향으로는 움직이게 한다.
-  if (!canStand(pos.x, pos.z, radius, extra) && fitsGrid(pos.x + dx, pos.z + dz, radius)) {
-    pos.x += dx
-    pos.z += dz
-    return true
-  }
+  moveBlock = whyBlocked(pos.x + dx, pos.z + dz, here, limit, radius, extra)
   return false
 }
 
@@ -313,4 +459,204 @@ export function randomWalkablePoint(radius: number): { x: number; z: number } {
     if (canStand(x, z, radius)) return { x, z }
   }
   return { x: SPAWN_POINT.x, z: SPAWN_POINT.z }
+}
+
+// ---------- 길 찾기 (클릭해서 갈 때) ----------
+
+/** 두 점 사이를 걸어서 곧장 갈 수 있는지: 조금씩 나아가며 설 수 있는지와 높이 차를 본다 */
+export function clearLine(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  radius: number,
+  extra?: readonly RoundObstacle[],
+): boolean {
+  const limit = grid ? grid.maxStep : 0.5
+  const length = Math.hypot(bx - ax, bz - az)
+  const parts = Math.max(Math.ceil(length / 0.15), 1)
+  let before = groundHeight(ax, az)
+  for (let i = 1; i <= parts; i++) {
+    const x = ax + ((bx - ax) * i) / parts
+    const z = az + ((bz - az) * i) / parts
+    const h = groundHeight(x, z)
+    if (Math.abs(h - before) > limit || !canStand(x, z, radius, extra)) return false
+    before = h
+  }
+  return true
+}
+
+/**
+ * 길을 찾을 때는 몸을 이만큼(m) 더 크게 본다. 몸이 겨우 끼는 틈으로는 길을 내지 않아서,
+ * 찾은 길을 따라 걸을 때 벽에 스치며 서는 일이 없다.
+ */
+export const PATH_MARGIN = 0.07
+/** 길을 찾을 때 한 번에 살펴보는 자리의 수. 이보다 먼 길은 찾지 않는다(약 100m 둘레) */
+const PATH_SEARCH_LIMIT = 40000
+const NEIGHBORS = [
+  [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
+  [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2],
+] as const
+
+/**
+ * from에서 to까지 장애물을 돌아가는 길을 찾는다. 거쳐 갈 점들을 차례대로 돌려준다(마지막이 to).
+ * 0.5m 간격의 자리들을 이어 가장 짧은 길을 찾은 다음(A* 방법), 곧게 갈 수 있는 구간은 곧게 편다.
+ * 끝까지 가는 길이 없거나 너무 멀면, 목적지에 가장 가까이 갈 수 있는 자리까지의 길을 돌려준다.
+ * 조금도 다가갈 수 없으면 null.
+ */
+export function findPath(
+  from: { x: number; z: number },
+  to: { x: number; z: number },
+  radius: number,
+  extra?: readonly RoundObstacle[],
+): { x: number; z: number }[] | null {
+  if (!grid) return null
+  const wide = radius + PATH_MARGIN
+  if (clearLine(from.x, from.z, to.x, to.z, wide, extra)) return [{ x: to.x, z: to.z }]
+  const g = grid
+  const step = g.cell * 2
+  const columns = Math.ceil(g.width / 2) + 1
+  const nodeX = (id: number) => g.minX + (id % columns) * step
+  const nodeZ = (id: number) => g.minZ + Math.floor(id / columns) * step
+  const limit = g.maxStep
+  /** 이웃한 두 자리 사이를 걸어서 건널 수 있는지 */
+  const linked = (ax: number, az: number, bx: number, bz: number) => {
+    const mx = (ax + bx) / 2
+    const mz = (az + bz) / 2
+    const ha = groundHeight(ax, az)
+    const hm = groundHeight(mx, mz)
+    return (
+      Math.abs(hm - ha) <= limit &&
+      Math.abs(groundHeight(bx, bz) - hm) <= limit &&
+      canStand(mx, mz, wide, extra) &&
+      canStand(bx, bz, wide, extra)
+    )
+  }
+  /** 한 점의 둘레에 있는 자리들 가운데, 그 점과 곧게 이어지는 것들 */
+  const around = (p: { x: number; z: number }) => {
+    const cx = Math.round((p.x - g.minX) / step)
+    const cz = Math.round((p.z - g.minZ) / step)
+    const found: number[] = []
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const lx = cx + dx
+        const lz = cz + dz
+        if (lx < 0 || lz < 0 || lx >= columns) continue
+        const id = lz * columns + lx
+        // 서 있는 자리와 목적지는 벽에 붙어 있을 수 있으므로, 여기서는 몸의 실제 크기로 본다.
+        if (canStand(nodeX(id), nodeZ(id), wide, extra) && clearLine(p.x, p.z, nodeX(id), nodeZ(id), radius, extra)) found.push(id)
+      }
+    }
+    return found
+  }
+  const starts = around(from)
+  const ends = new Set(around(to))
+  if (starts.length === 0 || ends.size === 0) return null
+
+  // 가장 유망한 자리부터 꺼내는 더미(작은 값이 위로 오는 나무 모양의 목록)
+  const heapId: number[] = []
+  const heapScore: number[] = []
+  const push = (id: number, score: number) => {
+    let i = heapId.length
+    heapId.push(id)
+    heapScore.push(score)
+    while (i > 0) {
+      const parent = (i - 1) >> 1
+      if (heapScore[parent] <= score) break
+      heapId[i] = heapId[parent]
+      heapScore[i] = heapScore[parent]
+      i = parent
+    }
+    heapId[i] = id
+    heapScore[i] = score
+  }
+  const pop = () => {
+    const top = heapId[0]
+    const lastId = heapId.pop()!
+    const lastScore = heapScore.pop()!
+    const size = heapId.length
+    if (size > 0) {
+      let i = 0
+      for (;;) {
+        let child = i * 2 + 1
+        if (child >= size) break
+        if (child + 1 < size && heapScore[child + 1] < heapScore[child]) child++
+        if (heapScore[child] >= lastScore) break
+        heapId[i] = heapId[child]
+        heapScore[i] = heapScore[child]
+        i = child
+      }
+      heapId[i] = lastId
+      heapScore[i] = lastScore
+    }
+    return top
+  }
+  const cost = new Map<number, number>()
+  const cameFrom = new Map<number, number>()
+  const done = new Set<number>()
+  const guess = (id: number) => Math.hypot(nodeX(id) - to.x, nodeZ(id) - to.z)
+  for (const id of starts) {
+    cost.set(id, Math.hypot(nodeX(id) - from.x, nodeZ(id) - from.z))
+    push(id, cost.get(id)! + guess(id))
+  }
+  let reached = -1
+  /** 지금까지 본 자리 가운데 목적지에 가장 가까운 곳 */
+  let nearest = -1
+  let nearestGuess = Infinity
+  for (let looked = 0; heapId.length > 0 && looked < PATH_SEARCH_LIMIT; looked++) {
+    const id = pop()
+    if (done.has(id)) continue
+    done.add(id)
+    if (ends.has(id)) {
+      reached = id
+      break
+    }
+    const left = guess(id)
+    if (left < nearestGuess) {
+      nearestGuess = left
+      nearest = id
+    }
+    const x = nodeX(id)
+    const z = nodeZ(id)
+    const lx = id % columns
+    const base = cost.get(id)!
+    for (const [dx, dz, length] of NEIGHBORS) {
+      if (lx + dx < 0 || lx + dx >= columns) continue
+      const next = id + dz * columns + dx
+      if (next < 0 || done.has(next)) continue
+      const nx = x + dx * step
+      const nz = z + dz * step
+      if (!linked(x, z, nx, nz)) continue
+      // 모퉁이를 대각선으로 가로지르지 않는다.
+      if (dx !== 0 && dz !== 0 && (!linked(x, z, nx, z) || !linked(x, z, x, nz))) continue
+      const total = base + length * step
+      if (total < (cost.get(next) ?? Infinity)) {
+        cost.set(next, total)
+        cameFrom.set(next, id)
+        push(next, total + guess(next))
+      }
+    }
+  }
+  const points: { x: number; z: number }[] = []
+  if (reached >= 0) points.push({ x: to.x, z: to.z })
+  else if (nearest >= 0 && nearestGuess < Math.hypot(to.x - from.x, to.z - from.z) - 1) reached = nearest
+  else return null
+  for (let id: number | undefined = reached; id !== undefined; id = cameFrom.get(id)) points.push({ x: nodeX(id), z: nodeZ(id) })
+  points.push({ x: from.x, z: from.z })
+  points.reverse()
+  // 곧게 갈 수 있는 구간은 사이의 점을 건너뛴다.
+  const path: { x: number; z: number }[] = []
+  let at = 0
+  while (at < points.length - 1) {
+    let far = at + 1
+    for (let j = points.length - 1; j > at + 1; j--) {
+      if (clearLine(points[at].x, points[at].z, points[j].x, points[j].z, wide, extra)) {
+        far = j
+        break
+      }
+    }
+    path.push(points[far])
+    at = far
+  }
+  return path
 }

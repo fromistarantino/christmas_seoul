@@ -19,6 +19,7 @@
 import { PHASES, PHASE_START, type PhaseId } from '../world/clock'
 import { getVehicles } from '../scene/props/traffic'
 import { sceneData } from '../scene/sceneData'
+import * as walkArea from '../world/walkArea'
 import { world, type SnowLevel } from '../world/worldState'
 
 const SNOW_LEVELS: SnowLevel[] = ['none', 'light', 'heavy']
@@ -32,6 +33,7 @@ export function applyDevParams() {
     debug.__world = world
     debug.__scene = sceneData
     ;(debug as unknown as { __cars: () => unknown }).__cars = () => getVehicles('car')
+    ;(debug as unknown as { __walk: typeof walkArea }).__walk = walkArea
   }
   // 동시 접속 버전에서는 시간과 날씨를 서버가 정한다. 주소 옵션으로는 바꿀 수 없다.
   if (world.isOnlineBuild()) return
