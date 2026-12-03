@@ -17,6 +17,7 @@
  * 동시 접속 버전에서는 시간과 날씨를 서버가 정하므로 speed, time, snow, midnight 옵션은 듣지 않는다.
  */
 import { PHASES, PHASE_START, type PhaseId } from '../world/clock'
+import { getVehicles } from '../scene/props/traffic'
 import { sceneData } from '../scene/sceneData'
 import { world, type SnowLevel } from '../world/worldState'
 
@@ -30,6 +31,7 @@ export function applyDevParams() {
     const debug = window as unknown as { __world: typeof world; __scene: typeof sceneData }
     debug.__world = world
     debug.__scene = sceneData
+    ;(debug as unknown as { __cars: () => unknown }).__cars = () => getVehicles('car')
   }
   // 동시 접속 버전에서는 시간과 날씨를 서버가 정한다. 주소 옵션으로는 바꿀 수 없다.
   if (world.isOnlineBuild()) return

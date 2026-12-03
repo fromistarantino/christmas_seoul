@@ -59,9 +59,10 @@ const SPOT_CAPACITY = { seat: 1, play: 1, warm: 12 }
 const here = dirname(fileURLToPath(import.meta.url))
 let walk = null
 try {
+  // 지도의 크기는 사이트와 같은 파일(public/models/walk.json)에서, 걸을 수 있는지는 server/walk-mask.bin에서 읽는다.
+  // walk-mask.bin은 칸 하나에 1비트다(모델을 만들 때 scripts/build_model.py가 함께 만든다).
   const meta = JSON.parse(readFileSync(join(here, '../public/models/walk.json'), 'utf8'))
-  const bytes = readFileSync(join(here, '../public/models/walk.bin'))
-  walk = { ...meta, mask: bytes.subarray(0, meta.width * meta.height) }
+  walk = { ...meta, bits: readFileSync(join(here, 'walk-mask.bin')) }
 } catch {
   console.warn('걷는 구역 지도를 읽지 못했습니다. 위치는 속도만 검사합니다.')
 }
@@ -76,7 +77,8 @@ function nearWalkable(x, z) {
       const cx = ix + dx
       const cz = iz + dz
       if (cx < 0 || cz < 0 || cx >= walk.width || cz >= walk.height) continue
-      if (walk.mask[cz * walk.width + cx] === 1) return true
+      const cell = cz * walk.width + cx
+      if ((walk.bits[cell >> 3] >> (7 - (cell & 7))) & 1) return true
     }
   }
   return false

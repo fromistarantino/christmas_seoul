@@ -13,10 +13,10 @@
 import { CanvasTexture, ClampToEdgeWrapping, Color, LinearFilter, NoColorSpace, Vector3, Vector4 } from 'three'
 
 /** 지도가 덮는 네모의 한 변(m)과 가운데. 걷는 구역과 그 둘레를 덮는다. 맵을 넓히면 이 값을 키운다. */
-export const WARM_MAP_SIZE = 420
-export const WARM_MAP_CENTER: [number, number] = [-25, 30]
+export const WARM_MAP_SIZE = 440
+export const WARM_MAP_CENTER: [number, number] = [45, 70]
 /** 지도의 한 변 화소 수 */
-const RESOLUTION = 512
+const RESOLUTION = 640
 
 /** 실시간으로 밝기가 바뀌는 빛의 최대 개수 (셰이더 안의 숫자와 같아야 한다) */
 export const SPOT_COUNT = 6

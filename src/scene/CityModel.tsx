@@ -1,69 +1,214 @@
 /**
- * 흥인지문 일대의 실제 모델.
- * public/models/heunginjimun.glb 를 읽어 장면에 놓고, 눈이 쌓이는 효과와 밤 조명을 입힌다.
+ * 도시의 실제 모델(흥인지문, 상가 골목, 청계천 일대).
  *
- * 모델 안의 덩어리마다 '구간'과 '종류'가 덧붙임 정보(userData)로 적혀 있다.
- *   구간(group): gate(흥인지문) / near(40m 안) / mid(120m 안) / far(그 밖)
+ * 걷는 구역이 넓어서 모델을 여러 파일로 나눠 두었다(scripts/build_model.py).
+ *   city-base.glb          늘 받는 바탕: 흥인지문, 먼 곳, 그리고 각 구역의 '가벼운 판'
+ *   city-district-A.glb    흥인지문 광장과 가게 길의 정밀한 판 (처음부터 받는다)
+ *   city-district-B/S1/S2  상가 골목, 청계천 서쪽과 동쪽의 정밀한 판 (가까이 가면 받는다)
+ * 구역에 다가가면 정밀한 판을 받아 가벼운 판과 바꿔 끼우고, 멀어지면 내려놓아 그래픽 메모리를 비운다.
+ * 그래서 처음 받는 용량과 한 번에 그리는 양이 구역 하나였을 때와 비슷하게 유지된다.
+ *
+ * 모델 안의 덩어리마다 덧붙임 정보(userData)가 적혀 있다.
+ *   구간(group): gate(흥인지문) / near(정밀한 판) / lo(가벼운 판) / mid(120m 안) / far(그 밖)
  *   종류(kind): tex(텍스처) / flat(단색) / glass(유리)
+ *   구역(district): A, B, S1, S2, G(흥인지문)
  */
-import { useMemo } from 'react'
-import { useFrame } from '@react-three/fiber'
+import { useEffect, useMemo, useRef } from 'react'
+import { useFrame, useThree } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
-import { Color, type Mesh, type MeshStandardMaterial } from 'three'
+import { Color, Group, type Material, type Mesh, type MeshStandardMaterial, type Object3D, type Texture } from 'three'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
+import { walkMeta } from '../world/walkArea'
+import { world } from '../world/worldState'
 import { env } from './env'
+import { GATE_POSITION } from './layout'
 import { addSnow } from './snowMaterial'
 
-const MODEL_URL = `${import.meta.env.BASE_URL}models/heunginjimun.glb`
+const MODEL_BASE = `${import.meta.env.BASE_URL}models/`
+const BASE_URL = `${MODEL_BASE}city-base.glb`
+/** 처음부터 받는 구역 (입장하는 자리가 있는 곳) */
+const HOME_DISTRICT = 'A'
+const districtUrl = (name: string) => `${MODEL_BASE}city-district-${name}.glb`
+
+/** 구역의 정밀한 판을 받기 시작하는 거리, 가벼운 판과 바꿔 끼우는 거리, 내려놓는 거리 (m) */
+const LOAD_WITHIN = 110
+const SHOW_WITHIN = 80
+const UNLOAD_BEYOND = 210
+/** 흥인지문을 정밀한 판으로 그리는 거리 (m). 더 멀면 가벼운 판으로 바꾼다 */
+const GATE_DETAIL_WITHIN = 200
 
 /** 궁궐을 비추는 따뜻한 조명의 색 */
 const FLOODLIGHT = new Color('#ffb070')
 
-export function CityModel() {
-  const { scene } = useGLTF(MODEL_URL)
+/** 모델을 장면에 맞게 손본다: 그림자 설정, 눈과 따뜻한 빛, 창문 불빛. 문의 재질은 따로 모아 돌려준다. */
+function prepare(scene: Object3D): MeshStandardMaterial[] {
+  const gate: MeshStandardMaterial[] = []
+  const seen = new Set<MeshStandardMaterial>()
+  scene.traverse((object) => {
+    const mesh = object as Mesh
+    if (!mesh.isMesh) return
+    const group = (mesh.userData.group as string | undefined) ?? 'near'
+    // 그림자를 만드는 것은 걷는 구역 가까이의 것만(멀리 있는 것까지 계산하면 너무 무겁다).
+    mesh.castShadow = group === 'gate' || group === 'near'
+    mesh.receiveShadow = group !== 'far'
+    // 모델은 움직이지 않으므로 매 프레임 위치를 다시 계산하지 않게 한다.
+    mesh.matrixAutoUpdate = false
+    mesh.updateMatrix()
 
-  // 처음 한 번: 그림자 설정, 눈 재질, 문의 밤 조명 준비
-  const gateMaterials = useMemo(() => {
-    const gate: MeshStandardMaterial[] = []
-    const seen = new Set<MeshStandardMaterial>()
-    scene.traverse((object) => {
-      const mesh = object as Mesh
-      if (!mesh.isMesh) return
-      const group = (mesh.userData.group as string | undefined) ?? 'near'
-      // 그림자를 만드는 것은 걷는 구역 가까이의 것만(멀리 있는 것까지 계산하면 너무 무겁다).
-      mesh.castShadow = group === 'gate' || group === 'near'
-      mesh.receiveShadow = group !== 'far'
-      // 모델은 움직이지 않으므로 매 프레임 위치를 다시 계산하지 않게 한다.
-      mesh.matrixAutoUpdate = false
-      mesh.updateMatrix()
-
-      const material = mesh.material as MeshStandardMaterial
-      if (seen.has(material)) return
-      seen.add(material)
-      // 밤의 분위기: 가까운 건물은 텍스처의 유리창에, 먼 건물은 칸칸이 창문 불빛을 켠다.
-      // 가로등 빛이 표면에 묻는 효과는 모든 재질에 함께 들어간다(snowMaterial.ts).
-      const isGlass = material.transparent
-      addSnow(material, {
-        windows: group === 'gate' || isGlass ? undefined : material.map ? 'glass' : group === 'near' ? undefined : 'grid',
-      })
-
-      if (group === 'gate' && !material.transparent) {
-        // 밤에 조명을 받은 것처럼: 제 그림(텍스처)을 따뜻한 색으로 스스로 빛나게 한다.
-        material.emissive = FLOODLIGHT.clone()
-        if (material.map) material.emissiveMap = material.map
-        else material.emissive.multiplyScalar(0.6)
-        material.emissiveIntensity = 0
-        gate.push(material)
-      }
+    const material = mesh.material as MeshStandardMaterial
+    if (seen.has(material)) return
+    seen.add(material)
+    // 밤의 분위기: 가까운 건물은 텍스처의 유리창에, 먼 건물은 칸칸이 창문 불빛을 켠다.
+    // 가로등 빛이 표면에 묻는 효과는 모든 재질에 함께 들어간다(snowMaterial.ts).
+    const isGlass = material.transparent
+    addSnow(material, {
+      windows: group === 'gate' || isGlass ? undefined : material.map ? 'glass' : group === 'near' ? undefined : 'grid',
+      // 새로 놓은 계단이 강가의 난간을 지나는 자리는 난간을 그리지 않는다.
+      cut: true,
     })
-    return gate
-  }, [scene])
 
-  useFrame(() => {
-    const glow = env.lampLevel * 1.1
-    for (const material of gateMaterials) material.emissiveIntensity = glow
+    if (group === 'gate' && !material.transparent) {
+      // 밤에 조명을 받은 것처럼: 제 그림(텍스처)을 따뜻한 색으로 스스로 빛나게 한다.
+      material.emissive = FLOODLIGHT.clone()
+      if (material.map) material.emissiveMap = material.map
+      else material.emissive.multiplyScalar(0.6)
+      material.emissiveIntensity = 0
+      gate.push(material)
+    }
   })
-
-  return <primitive object={scene} />
+  return gate
 }
 
-useGLTF.preload(MODEL_URL)
+/** 모델이 쓰던 그래픽 메모리를 비운다. */
+function dispose(scene: Object3D) {
+  scene.traverse((object) => {
+    const mesh = object as Mesh
+    if (!mesh.isMesh) return
+    mesh.geometry.dispose()
+    const material = mesh.material as Material & { map?: Texture | null }
+    material.map?.dispose()
+    material.dispose()
+  })
+}
+
+/** 점에서 구역(네모 여럿)까지의 거리 */
+function distanceToDistrict(x: number, z: number, rects: [number, number, number, number][]): number {
+  let best = Infinity
+  for (const [minX, maxX, minZ, maxZ] of rects) {
+    best = Math.min(best, Math.hypot(Math.max(minX - x, x - maxX, 0), Math.max(minZ - z, z - maxZ, 0)))
+  }
+  return best
+}
+
+interface District {
+  name: string
+  state: 'idle' | 'loading' | 'ready'
+  scene: Object3D | null
+  /** 바탕 파일에 들어 있는, 이 구역의 가벼운 판 */
+  light: Object3D[]
+}
+
+export function CityModel() {
+  const { gl } = useThree()
+  const base = useGLTF(BASE_URL).scene
+  const home = useGLTF(districtUrl(HOME_DISTRICT)).scene
+  const holder = useRef<Group>(null)
+
+  // 처음 한 번: 바탕과 첫 구역을 손보고, 구역별 가벼운 판을 찾아 둔다.
+  const { gateMaterials, gateDetail, gateLight, districts } = useMemo(() => {
+    const gateMaterials = prepare(base)
+    prepare(home)
+    const gateDetail: Object3D[] = []
+    const gateLight: Object3D[] = []
+    const districts = new Map<string, District>()
+    for (const name of Object.keys(walkMeta.districts)) {
+      districts.set(name, { name, state: name === HOME_DISTRICT ? 'ready' : 'idle', scene: name === HOME_DISTRICT ? home : null, light: [] })
+    }
+    base.traverse((object) => {
+      const mesh = object as Mesh
+      if (!mesh.isMesh) return
+      const group = mesh.userData.group as string
+      const district = mesh.userData.district as string
+      if (group === 'gate') gateDetail.push(mesh)
+      else if (group === 'lo' && district === 'G') gateLight.push(mesh)
+      else if (group === 'lo') districts.get(district)?.light.push(mesh)
+    })
+    return { gateMaterials, gateDetail, gateLight, districts }
+  }, [base, home])
+
+  const loader = useMemo(() => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), [])
+  const timer = useRef(1)
+
+  // 화면에서 사라질 때, 나중에 받은 구역들의 메모리를 비운다.
+  useEffect(
+    () => () => {
+      for (const district of districts.values()) {
+        if (district.scene && district.name !== HOME_DISTRICT) dispose(district.scene)
+      }
+    },
+    [districts],
+  )
+
+  useFrame((_, delta) => {
+    const glow = env.lampLevel * 1.1
+    for (const material of gateMaterials) material.emissiveIntensity = glow
+
+    // 1초에 세 번쯤: 내 캐릭터가 어느 구역에 가까운지 보고 모델을 바꿔 끼운다.
+    timer.current += delta
+    if (timer.current < 0.3) return
+    timer.current = 0
+    const me = world.getCharacters().find((c) => c.isLocal)
+    if (!me) return
+
+    for (const district of districts.values()) {
+      const distance = distanceToDistrict(me.x, me.z, walkMeta.districts[district.name])
+      if (district.state === 'idle' && distance < LOAD_WITHIN) {
+        // 가까이 왔다: 정밀한 판을 뒤에서 받아 온다(받는 동안에는 가벼운 판이 보인다).
+        district.state = 'loading'
+        loader.load(
+          districtUrl(district.name),
+          (gltf) => {
+            prepare(gltf.scene)
+            gltf.scene.visible = false
+            district.scene = gltf.scene
+            district.state = 'ready'
+            holder.current?.add(gltf.scene)
+          },
+          undefined,
+          () => {
+            // 받지 못했으면 가벼운 판으로 계속 보여 주고, 조금 뒤 다시 다가올 때 다시 해 본다.
+            district.state = 'idle'
+          },
+        )
+      } else if (district.state === 'ready' && district.name !== HOME_DISTRICT && distance > UNLOAD_BEYOND && district.scene) {
+        // 멀어졌다: 정밀한 판을 내려놓아 그래픽 메모리를 비운다.
+        holder.current?.remove(district.scene)
+        dispose(district.scene)
+        district.scene = null
+        district.state = 'idle'
+      }
+      const detailed = district.state === 'ready' && distance < SHOW_WITHIN
+      if (district.scene && district.scene.visible !== detailed) {
+        district.scene.visible = detailed
+        gl.shadowMap.needsUpdate = true
+      }
+      for (const mesh of district.light) mesh.visible = !detailed
+    }
+
+    // 흥인지문: 멀리(청계천 동쪽 끝)에서는 가벼운 판으로 바꿔 그린다.
+    const gateNear = Math.hypot(me.x - GATE_POSITION[0], me.z - GATE_POSITION[1]) < GATE_DETAIL_WITHIN
+    for (const mesh of gateDetail) mesh.visible = gateNear
+    for (const mesh of gateLight) mesh.visible = !gateNear
+  })
+
+  return (
+    <group ref={holder}>
+      <primitive object={base} />
+      <primitive object={home} />
+    </group>
+  )
+}
+
+useGLTF.preload(BASE_URL)
+useGLTF.preload(districtUrl(HOME_DISTRICT))

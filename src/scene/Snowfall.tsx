@@ -16,6 +16,7 @@ import {
 } from 'three'
 import { env } from './env'
 import { seededRandom } from './layout'
+import { quality } from './quality'
 import { SPOT_COUNT, warmUniforms } from './warmLight'
 
 /** 눈송이 개수 (펑펑 올 때 전부 보인다) */
@@ -165,6 +166,8 @@ export function Snowfall() {
     u.uColor.value.copy(env.look.ambient).lerp(white, 0.6).multiplyScalar(brightness)
 
     material.visible = env.snow > 0.001
+    // 화질 단계가 낮으면 눈송이를 절반만 그린다.
+    geometry.setDrawRange(0, Math.floor(FLAKE_COUNT * quality.snowShare()))
   })
 
   return <points geometry={geometry} material={material} frustumCulled={false} renderOrder={5} />

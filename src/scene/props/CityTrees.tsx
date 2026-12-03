@@ -5,13 +5,14 @@
  */
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { MeshStandardMaterial, Object3D, type InstancedMesh } from 'three'
+import { walkBounds } from '../../world/walkArea'
 import { seededRandom } from '../layout'
 import { sceneData } from '../sceneData'
 import { addSnow } from '../snowMaterial'
 import { GlowPoints, type GlowPoint } from './GlowPoints'
 
-/** 이 거리(m) 안의 나무에만 전구를 두른다 */
-const LIGHTS_WITHIN = 130
+/** 걷는 구역에서 이 거리(m) 안의 나무에만 전구를 두른다 */
+const LIGHTS_WITHIN = 30
 /** 나무 한 그루에 다는 전구 수 */
 const BULBS_PER_TREE = 36
 
@@ -68,8 +69,10 @@ export function CityTrees() {
   const bulbs = useMemo<GlowPoint[]>(() => {
     const rand = seededRandom(909)
     const points: GlowPoint[] = []
+    const bounds = walkBounds()
     for (const tree of trees) {
-      if (Math.hypot(tree.x + 25, tree.z - 30) > LIGHTS_WITHIN) continue
+      // 걷는 구역 지도가 덮는 범위와 그 둘레의 나무에만 전구를 두른다.
+      if (tree.x < bounds[0] - LIGHTS_WITHIN || tree.x > bounds[1] + LIGHTS_WITHIN || tree.z < bounds[2] - LIGHTS_WITHIN || tree.z > bounds[3] + LIGHTS_WITHIN) continue
       const height = Math.min(tree.height, 11)
       const crown = Math.min(Math.max(tree.radius, 1.3), 3.6)
       const order = rand()

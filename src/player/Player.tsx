@@ -20,7 +20,7 @@ import { createFeel, syncMotion } from '../character/motionFromState'
 import { input } from '../input/input'
 import { introCameraPull } from '../scene/intro'
 import { randomLook } from '../world/characters'
-import { groundHeight, isSolid, moveWithCollision, snapToWalkable, SPAWN_POINT } from '../world/walkArea'
+import { groundHeight, isSolid, moveWithCollision, snapToWalkable, SPAWN_POINT, terrainAbove } from '../world/walkArea'
 import { world } from '../world/worldState'
 import { worldNow } from '../world/time'
 
@@ -297,7 +297,10 @@ export function Player() {
     let allowed = wanted
     for (let dist = 0.5; dist <= wanted; dist += 0.25) {
       const reach = dist * flatPerMeter
-      if (isSolid(s.cameraTarget.x + sinYaw * reach, s.cameraTarget.z + cosYaw * reach)) {
+      const probeX = s.cameraTarget.x + sinYaw * reach
+      const probeZ = s.cameraTarget.z + cosYaw * reach
+      // 건물 속과, 땅속(물가에 내려가 있을 때 머리 위의 길과 축대)에는 카메라가 들어가지 않는다.
+      if (isSolid(probeX, probeZ) || terrainAbove(probeX, probeZ, s.cameraTarget.y + Math.sin(pitch) * dist - 0.25)) {
         allowed = Math.max(dist - 0.5, 1.2)
         break
       }

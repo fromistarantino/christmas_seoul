@@ -7,16 +7,19 @@ import {
   forEachOpenCell,
   groundHeight,
   isOpenAround,
+  isPassage,
   isSolid,
   isWalkable,
   loadWalkArea,
   setFixedObstacles,
   snapToWalkable,
   SPAWN_POINT,
+  walkMeta,
   type RoundObstacle,
 } from '../world/walkArea'
 import { hubClearZones, hubObstacles, STAGE, STALLS } from '../world/places'
 import { seededRandom, TREE_POSITION } from './layout'
+import { snowUniforms } from './snowMaterial'
 import { LAMP_COLOR, refreshWarmMap, warmSources } from './warmLight'
 
 export interface TreeSpot {
@@ -157,6 +160,11 @@ function shuffle<T>(list: T[], rand: () => number): T[] {
   return list
 }
 
+/** 걷는 다리 위인지: 폭이 좁아서 가로등이나 장식을 세우면 길이 막힌다 */
+function onFootbridge(x: number, z: number): boolean {
+  return x > 180 && x < 197 && z > 139.5 && z < 168.5
+}
+
 export async function loadSceneData(): Promise<void> {
   const base = import.meta.env.BASE_URL
   const [trees, lights] = await Promise.all([
@@ -170,6 +178,10 @@ export async function loadSceneData(): Promise<void> {
     keepClear.some((k) => Math.hypot(k.x - p.x, k.z - p.z) < k.radius + gap)
   sceneData.trees = trees.map(([x, y, z, height, radius]) => ({ x, y, z, height, radius })).filter((t) => !inHub(t))
   sceneData.lights = lights.map(([x, y, z]) => ({ x, y, z }))
+
+  // 새로 놓은 계단이 강가의 난간을 지나는 틈: 도시 모델의 재질이 이 상자 안을 그리지 않는다.
+  const gap = walkMeta.stairs[0]?.railGap
+  if (gap) snowUniforms.uCutBox.value.set(gap[0], gap[1], gap[2], gap[3])
 
   // 테스트용: 주소에 ?spawn=x,z 를 붙이면 그 근처에서 시작한다.
   const spawnParam = new URLSearchParams(window.location.search).get('spawn')
@@ -188,14 +200,17 @@ export async function loadSceneData(): Promise<void> {
   // 가로등: 길 가장자리(벽이나 경계에서 1~2m 떨어진 곳)를 따라 13m쯤마다 하나씩 세운다.
   const lampCandidates: LampPost[] = []
   forEachOpenCell(4, (x, z, y) => {
-    if (isOpenAround(x, z, 0.9) && !isOpenAround(x, z, 2.2) && !inHub({ x, z })) lampCandidates.push({ x, y, z })
+    // 횡단보도, 계단, 다리 위처럼 지나다니는 좁은 길목에는 세우지 않는다.
+    if (isOpenAround(x, z, 0.9) && !isOpenAround(x, z, 2.2) && !inHub({ x, z }) && !isPassage(x, z) && !onFootbridge(x, z)) {
+      lampCandidates.push({ x, y, z })
+    }
   })
   const lampTaken = [
     ...sceneData.lights.filter((l) => l.y < 8),
     { x: tree.x, z: tree.z },
     { x: SPAWN_POINT.x, z: SPAWN_POINT.z },
   ]
-  sceneData.lampPosts = pickSpaced(shuffle(lampCandidates, rand), 13, 60, lampTaken)
+  sceneData.lampPosts = pickSpaced(shuffle(lampCandidates, rand), 13, 150, lampTaken)
   for (const post of sceneData.lampPosts) {
     sceneData.lights.push({ x: post.x, y: post.y + LAMP_POST_HEIGHT, z: post.z })
   }
@@ -215,7 +230,7 @@ export async function loadSceneData(): Promise<void> {
     { x: tree.x, z: tree.z }, { x: tree.x + 5, z: tree.z }, { x: tree.x - 5, z: tree.z },
     { x: tree.x, z: tree.z + 5 }, { x: tree.x, z: tree.z - 5 },
   ]
-  sceneData.trees.push(...pickSpaced(shuffle(treeCandidates, rand), 9, 34, treeTaken))
+  sceneData.trees.push(...pickSpaced(shuffle(treeCandidates, rand), 9, 60, treeTaken))
 
   // 나무 줄기, 가로등 기둥, 큰 크리스마스 트리는 통과할 수 없다.
   const obstacles = sceneData.obstacles
@@ -255,7 +270,7 @@ const SHOP_LIGHT = '#ffc07c'
 function planDoors(rand: () => number, keepClear: RoundObstacle[]) {
   const candidates: DoorSpot[] = []
   forEachOpenCell(4, (x, z, y) => {
-    if (!isOpenAround(x, z, 0.45)) return
+    if (!isOpenAround(x, z, 0.45) || isPassage(x, z)) return
     // 둘레 1.25m 안에 건물이 있는 방향을 모은다.
     let sx = 0
     let sz = 0
@@ -277,7 +292,7 @@ function planDoors(rand: () => number, keepClear: RoundObstacle[]) {
     candidates.push({ x, y, z, nx, nz })
   })
   const outside = candidates.filter((c) => !keepClear.some((k) => Math.hypot(k.x - c.x, k.z - c.z) < k.radius))
-  sceneData.doors = pickSpaced(shuffle(outside, rand), 6.5, 70, [])
+  sceneData.doors = pickSpaced(shuffle(outside, rand), 6.5, 170, [])
   for (const door of sceneData.doors) {
     warmSources.push({
       x: door.x + door.nx * 1.2,
@@ -323,7 +338,7 @@ function planStrings(tree: { x: number; z: number }) {
   const used = new Array(posts.length).fill(0)
   sceneData.strings = []
   for (const pair of pairs) {
-    if (sceneData.strings.length >= 34) break
+    if (sceneData.strings.length >= 80) break
     if (used[pair.a] >= 2 || used[pair.b] >= 2) continue
     used[pair.a]++
     used[pair.b]++
@@ -339,12 +354,13 @@ function planStrings(tree: { x: number; z: number }) {
 function planSteam(rand: () => number, keepClear: RoundObstacle[]) {
   const manholes: { x: number; y: number; z: number }[] = []
   forEachOpenCell(8, (x, z, y) => {
-    if (y >= 0.15 || !isOpenAround(x, z, 1.8) || isOpenAround(x, z, 4)) return
+    // 맨홀은 길 높이의 포장 바닥에만 둔다(물가와 잔디는 뺀다).
+    if (y >= 0.15 || y < -0.5 || !isOpenAround(x, z, 1.8) || isOpenAround(x, z, 4) || isPassage(x, z)) return
     if (keepClear.some((k) => Math.hypot(k.x - x, k.z - z) < k.radius + 2)) return
     manholes.push({ x, y, z })
   })
   const taken = [{ x: SPAWN_POINT.x, z: SPAWN_POINT.z }]
-  sceneData.steam = pickSpaced(shuffle(manholes, rand), 30, 7, taken).map((m) => ({
+  sceneData.steam = pickSpaced(shuffle(manholes, rand), 30, 16, taken).map((m) => ({
     x: m.x, y: m.y + 0.05, z: m.z, size: 1.5, rise: 3.2,
   }))
   // 환풍구: 가게 문 다섯 곳에 하나꼴로, 벽에 바짝 붙은 낮은 자리

@@ -7,7 +7,7 @@
  *  - 눈 반짝임: 눈 표면에 작은 반짝임이 인다. 낮에는 햇빛에, 밤에는 가까운 조명에.
  *  - 창문 불빛: 밤에 건물 창문에 불이 켜진다. 켜진 비율은 시간대에 따라 달라진다.
  */
-import { Color, type MeshStandardMaterial } from 'three'
+import { Color, Vector4, type MeshStandardMaterial } from 'three'
 import { SPOT_COUNT, warmUniforms } from './warmLight'
 
 /** 모든 재질이 함께 쓰는 값. 매 프레임 한 번만 갱신하면 전부에 적용된다. */
@@ -21,6 +21,8 @@ export const snowUniforms = {
   uSparkleColor: { value: new Color('#fff6e0') },
   /** 흐르는 시간(초). 창문 속의 작은 움직임에 쓴다 */
   uSceneTime: { value: 0 },
+  /** 도시 모델에서 그리지 않을 상자 (minX, maxX, minZ, maxZ): 새로 놓은 계단이 강가의 난간을 지나는 틈 */
+  uCutBox: { value: new Vector4(0, 0, 0, 0) },
   ...warmUniforms,
 }
 
@@ -41,6 +43,8 @@ interface SceneShadingOptions {
   saturation?: number
   /** 가장자리에 도는 약한 빛 (기본 0). 캐릭터가 어두운 배경에서 떨어져 보이게 한다 */
   rim?: number
+  /** uCutBox 상자 안은 그리지 않는다 (도시 모델용) */
+  cut?: boolean
 }
 
 /**
@@ -58,6 +62,7 @@ export function addSnow(material: MeshStandardMaterial, options: SceneShadingOpt
   if (options.snowAmount !== undefined) defines.SCENE_SNOW_AMOUNT = options.snowAmount.toFixed(3)
   if (options.saturation !== undefined) defines.SCENE_SATURATION = options.saturation.toFixed(3)
   if (options.rim) defines.SCENE_RIM = options.rim.toFixed(3)
+  if (options.cut) defines.SCENE_CUT = ''
   defines.SPOT_COUNT = SPOT_COUNT
   material.defines = defines
 
@@ -92,11 +97,17 @@ export function addSnow(material: MeshStandardMaterial, options: SceneShadingOpt
         uniform vec4 uSpotPos[SPOT_COUNT];
         uniform vec3 uSpotColor[SPOT_COUNT];
         uniform vec3 uFlash;
-        uniform float uSceneTime;`,
+        uniform float uSceneTime;
+        uniform vec4 uCutBox;`,
       )
       .replace(
         '#include <emissivemap_fragment>',
         /* glsl */ `#include <emissivemap_fragment>
+        #ifdef SCENE_CUT
+          // 계단이 난간을 지나는 틈: 길 높이에서 2.5m 위까지의 난간을 지운다.
+          if (vSnowWorld.x > uCutBox.x && vSnowWorld.x < uCutBox.y && vSnowWorld.z > uCutBox.z && vSnowWorld.z < uCutBox.w
+              && vSnowWorld.y > 0.12 && vSnowWorld.y < 2.6) discard;
+        #endif
         #ifdef SCENE_SATURATION
           diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114))), diffuseColor.rgb, float(SCENE_SATURATION));
         #endif

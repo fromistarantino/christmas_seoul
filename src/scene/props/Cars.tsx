@@ -2,30 +2,26 @@
  * 도로를 지나가는 택시와 승용차.
  * 받은 에셋의 택시 모델(Quaternius) 하나를 색만 바꿔서 쓴다: 서울의 주황 택시와 은색 택시,
  * 그리고 지붕 표시등을 뗀 승용차 몇 대. 로고나 글자는 넣지 않는다.
- * 버스와 같은 길을 달리되 안쪽 차로를 쓰고, 조금 더 빠르다. 차가 다니는 간격은 시간대별 분위기 표를 따른다.
+ * 큰길에서는 버스 안쪽 차로를, 청계천 강가 도로와 섬 동쪽 도로에서는 한 방향으로 달린다.
+ * 사람이 횡단보도를 건너는 동안에는 그 앞에서 멈춰 기다린다(움직임은 traffic.ts가 계산한다).
  */
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import {
   CanvasTexture,
-  CatmullRomCurve3,
   MeshBasicMaterial,
   NearestFilter,
   SRGBColorSpace,
-  Vector3,
   type Group,
   type MeshStandardMaterial,
   type Texture,
 } from 'three'
 import { env } from '../env'
-import { reportMovingSound } from '../../audio/soundField'
-import { BUS_ROUTES, ROAD_HEIGHT } from '../layout'
+import { ROAD_HEIGHT } from '../layout'
 import { addSnow } from '../snowMaterial'
 import { usePropParts, type Part } from './PropModel'
+import { getVehicles, type Vehicle } from './traffic'
 
-/** 길 가운데에서 안쪽 차로까지의 거리(m). 버스는 바깥 차로(3.3m)로 다닌다 */
-const LANE_OFFSET = 1.25
-const FADE_DISTANCE = 30
 /** 차의 길이(m) */
 const CAR_LENGTH = 4.4
 
@@ -72,51 +68,18 @@ function recolor(source: Texture, body: string): Texture {
   return texture
 }
 
-interface CarPlan {
-  route: CatmullRomCurve3
-  length: number
-  direction: 1 | -1
-  startAt: number
-  speed: number
-  kind: number
-}
-
-function Car({ plan, parts, lights }: { plan: CarPlan; parts: Part[]; lights: { head: MeshBasicMaterial; tail: MeshBasicMaterial; sign: MeshBasicMaterial } }) {
+function Car({ vehicle, parts, lights }: { vehicle: Vehicle; parts: Part[]; lights: { head: MeshBasicMaterial; tail: MeshBasicMaterial; sign: MeshBasicMaterial } }) {
   const group = useRef<Group>(null)
-  const scratch = useMemo(() => ({ point: new Vector3(), tangent: new Vector3() }), [])
-  const lapState = useRef({ lap: -1, running: true })
-  const kind = KINDS[plan.kind]
-  const soundId = useMemo(() => `car-${plan.startAt}-${plan.direction}`, [plan])
+  const kind = KINDS[vehicle.variant % KINDS.length]
 
-  useFrame((state) => {
+  useFrame(() => {
     if (!group.current) return
-    const loop = plan.length + 90
-    const distance = state.clock.elapsedTime * plan.speed + plan.startAt
-    const travelled = distance % loop
-    // 이번 바퀴를 달릴지는 출발할 때 한 번 정한다: 차가 드문 시간대에는 건너뛰는 바퀴가 많다.
-    const lap = Math.floor(distance / loop)
-    if (lap !== lapState.current.lap) {
-      const chance = Math.abs(Math.sin(lap * 57.3 + plan.startAt * 0.61))
-      lapState.current = { lap, running: chance < env.mood.traffic }
-    }
-    if (travelled > plan.length || !lapState.current.running) {
-      group.current.visible = false
-      reportMovingSound(soundId, 0, 0, 0)
-      return
-    }
-    group.current.visible = true
-    const u = plan.direction === 1 ? travelled / plan.length : 1 - travelled / plan.length
-    plan.route.getPointAt(u, scratch.point)
-    plan.route.getTangentAt(u, scratch.tangent).multiplyScalar(plan.direction)
-    group.current.position.set(
-      scratch.point.x - scratch.tangent.z * LANE_OFFSET,
-      ROAD_HEIGHT,
-      scratch.point.z + scratch.tangent.x * LANE_OFFSET,
-    )
-    group.current.rotation.y = Math.atan2(scratch.tangent.x, scratch.tangent.z)
-    reportMovingSound(soundId, group.current.position.x, group.current.position.z, 0.55)
-    const edge = Math.min(travelled, plan.length - travelled)
-    group.current.scale.setScalar(Math.min(edge / FADE_DISTANCE, 1) * 0.999 + 0.001)
+    // 어디에 있는지는 traffic.ts가 계산해 둔다(횡단보도 앞에서 멈추는 것도 거기서 한다).
+    group.current.visible = vehicle.visible
+    if (!vehicle.visible) return
+    group.current.position.set(vehicle.x, ROAD_HEIGHT, vehicle.z)
+    group.current.rotation.y = vehicle.heading
+    group.current.scale.setScalar(vehicle.scale)
   })
 
   return (
@@ -173,25 +136,7 @@ export function Cars() {
     [],
   )
 
-  const plans = useMemo<CarPlan[]>(() => {
-    const list: CarPlan[] = []
-    BUS_ROUTES.forEach((points, r) => {
-      const route = new CatmullRomCurve3(points.map(([x, z]) => new Vector3(x, 0, z)), false, 'centripetal')
-      const length = route.getLength()
-      // 길마다 양방향으로 다섯 대씩, 서로 다른 때에 출발한다.
-      for (let i = 0; i < 5; i++) {
-        list.push({
-          route,
-          length,
-          direction: i % 2 === 0 ? 1 : -1,
-          startAt: (i * (length + 90)) / 5 + r * 170 + 60,
-          speed: 10.5 + ((i * 7 + r * 3) % 5) * 0.5,
-          kind: (i * 2 + r) % KINDS.length,
-        })
-      }
-    })
-    return list
-  }, [])
+  const cars = useMemo(() => getVehicles('car'), [])
 
   useFrame(() => {
     // 낮에는 불 꺼진 등, 밤에는 따뜻한 전조등과 붉은 후미등 (1보다 큰 값은 블룸으로 번진다)
@@ -203,8 +148,8 @@ export function Cars() {
 
   return (
     <group>
-      {plans.map((plan, i) => (
-        <Car key={i} plan={plan} parts={partsByKind[plan.kind]} lights={lights} />
+      {cars.map((vehicle) => (
+        <Car key={vehicle.id} vehicle={vehicle} parts={partsByKind[vehicle.variant % KINDS.length]} lights={lights} />
       ))}
     </group>
   )

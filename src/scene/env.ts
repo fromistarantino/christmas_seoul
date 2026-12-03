@@ -10,6 +10,7 @@ import { world } from '../world/worldState'
 import { moonDirection, sunDirection } from './celestial'
 import { introLampFactor, introSparkle } from './intro'
 import { createMood, sampleMood } from './mood'
+import { stepTraffic } from './props/traffic'
 import { createSkyLook, sampleSky } from './skyPalette'
 import { snowUniforms } from './snowMaterial'
 import { updateTreeLight } from './treeLight'
@@ -109,6 +110,8 @@ export function EnvDriver() {
     updateTreeLight(env.t, Math.min(delta, 0.1), env.lampLevel)
     // 길고양이: 심야에 더 활발하고, 모닥불이 환한 밤에는 불가로 모인다.
     world.tickCats(Math.min(delta, 0.1), env.mood.cats, env.lampLevel)
+    // 도로의 차들: 횡단보도에 사람이 있으면 멈춰 기다린다.
+    stepTraffic(Math.min(delta, 0.1))
   }, -10)
   return null
 }

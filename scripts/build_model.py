@@ -1,18 +1,26 @@
 # -*- coding: utf-8 -*-
 """
-웹용 모델 만들기 (3차).
+웹용 모델 만들기 (4차: 구역별로 나눠 만들기).
 
 skp_export.py가 뽑은 묶음(export.json, geometry.npz, textures/)을 읽어서
 걷는 구역 주변만 남기고, 멀수록 가볍게 줄여 glTF 파일로 만든다.
 
   python scripts/build_model.py <묶음 폴더> <훑어보기 폴더> <작업 폴더>
 
+걷는 구역이 넓어지면서 모델을 여러 파일로 나눈다. 사이트는 지금 있는 구역의 정밀한 파일만 받아 쓴다.
+  base        늘 받는 바탕: 흥인지문, 먼 곳, 그리고 각 구역의 '가벼운 판'
+  district-A  흥인지문 광장과 가게 길의 정밀한 판
+  district-B  상가 골목
+  district-S1 청계천 서쪽 (오간수교 쪽)
+  district-S2 청계천 동쪽 (걷는 다리 쪽)
+
 만드는 것(작업 폴더 안):
-  scene.gltf, scene.bin, tex/   아직 압축하지 않은 모델 (뒤에 gltf-transform으로 압축한다)
-  walk.json, walk.bin           걸을 수 있는 구역의 격자 지도와 바닥 높이
-  trees.json                    나무 자리 (코드로 만든 나무를 세울 곳)
-  lights.json                   가로등 불빛 자리
-  build_report.json             무엇을 얼마나 남겼는지
+  <이름>/scene.gltf, scene.bin, tex/   아직 압축하지 않은 모델 (뒤에 gltf-transform으로 압축한다)
+  walk.json, walk.png                  걸을 수 있는 구역의 격자 지도와 바닥 높이, 계단·횡단보도·구역의 자리
+  walk-mask.bin                        방 서버가 위치를 검사할 때 쓰는 작은 지도
+  trees.json                           나무 자리 (코드로 만든 나무를 세울 곳)
+  lights.json                          가로등 불빛 자리
+  build_report.json                    무엇을 얼마나 남겼는지
 
 필요한 것: numpy, pillow, scipy, meshoptimizer
 """
@@ -34,9 +42,78 @@ DATA_DIR, SCAN_DIR, WORK_DIR = sys.argv[1], sys.argv[2], sys.argv[3]
 # 세계의 원점: 문 동쪽 광장. skp 좌표(m)의 이 점이 웹에서 (0, 0, 0)이 된다.
 ORIGIN = (430.0, 474.0, 0.10)
 
-# 구역에서의 거리(m)로 나눈 네 구간
+# 걷는 곳에서의 거리(m)로 나눈 구간. 다섯째 'lo'는 가까운 것들의 가벼운 판이다(그 구역에서 멀리 있을 때 보인다).
 NEAR_M, MID_M = 40.0, 120.0
-GROUPS = ("gate", "near", "mid", "far")
+GROUPS = ("gate", "near", "mid", "far", "lo")
+
+# 걷는 구역을 감싸는 네모 (skp 좌표, m): [서쪽, 동쪽, 남쪽, 북쪽]. 격자 지도가 이 범위를 덮는다.
+WALK_ZONE = [318.0, 632.0, 284.0, 525.0]
+
+# ---- 걷는 곳을 정하는 도형들 (모두 skp 좌표, m) ----
+# 1) 흥인지문이 선 섬: 훑어보기 지도에서 PLAZA_SEED와 이어진 '차도가 아닌 바닥'을 자동으로 찾는다.
+# 2) 청계천 띠: 이 네모 안의 '차도가 아닌 바닥'(양쪽 보도, 다리의 보도)을 걷는 곳으로 받아들인다.
+STREAM_BELT = [(386.0, 289.0), (632.0, 289.0), (632.0, 358.0), (386.0, 358.0)]
+# 3) 아스팔트지만 걸어도 되는 곳: 상가 골목 블록과, 시장 건물 사이의 골목 어귀
+ALLEY_BLOCK = [(408.0, 355.5), (439.0, 410.0), (545.0, 410.0), (545.0, 358.0), (411.0, 358.0)]
+ALLEY_MOUTH = [(513.0, 344.0), (521.0, 344.0), (521.0, 359.0), (513.0, 359.0)]
+# 4) 횡단보도: 차도를 건너는 자리. 차는 사람이 건너는 동안 이 앞에서 멈춘다.
+#    [이름, 네 귀퉁이]. 대부분 에셋에 횡단보도가 그려진 자리다.
+CROSSWALKS = [
+    ("island-alley", [(421.5, 402.0), (424.0, 406.5), (435.0, 400.5), (432.5, 396.0)]),   # 섬 ↔ 상가 골목
+    ("island-tip", [(393.5, 349.5), (393.5, 355.5), (403.5, 355.5), (403.5, 349.5)]),      # 섬 남쪽 끝 ↔ 시장 모퉁이
+    ("bridge1-north", [(393.0, 332.0), (393.0, 342.5), (402.5, 342.5), (402.5, 332.0)]),   # 오간수교 북쪽
+    ("bridge1-south", [(396.0, 296.0), (396.0, 308.0), (405.0, 308.0), (405.0, 296.0)]),   # 오간수교 남쪽
+    ("balcony", [(445.5, 332.5), (445.5, 342.5), (449.5, 342.5), (449.5, 332.5)]),         # 물길을 내려다보는 발코니 앞
+    ("stairs-west", [(408.0, 332.5), (408.0, 342.5), (413.0, 342.5), (413.0, 332.5)]),     # 서쪽 계단(에셋에 있는 것) 위
+    ("stairs-east", [(589.6, 334.6), (589.6, 342.9), (593.0, 342.9), (593.0, 334.6)]),     # 동쪽 계단(새로 놓는 것) 위
+    ("bridge2-north", [(612.0, 332.5), (612.0, 342.5), (624.5, 342.5), (624.5, 332.5)]),   # 걷는 다리 북쪽
+    ("bridge2-south", [(612.0, 297.5), (612.0, 307.5), (624.5, 307.5), (624.5, 297.5)]),   # 걷는 다리 남쪽
+]
+# 걷는 다리(다리 2)가 놓인 네모 [서, 동, 남, 북]
+FOOTBRIDGE = (610.0, 627.0, 305.5, 334.5)
+# 5) 청계천 물길: 이 네모 안에서는 '가장 위에 있는 평평한 면'을 바닥으로 본다.
+#    에셋에 물가로 내려가는 계단과 비탈길, 길보다 4.5m 낮은 화단 길과 6.5m 낮은 산책로가 만들어져 있어서,
+#    그 모양을 그대로 따라 걷게 된다. 두 다리 사이만 걷고, 물(바닥이 -6.7m보다 낮은 곳)에는 들어가지 못한다.
+CHANNEL = {"x0": 399.0, "x1": 610.0, "y0": 307.4, "y1": 333.9}
+WATER_BELOW = -6.7
+# 옆 칸과의 높이 차가 이보다 크면(m) 넘어갈 수 없다: 계단은 오르내리고, 축대는 못 넘는다
+MAX_STEP = 0.5
+# 6) 계단. 에셋에는 물가로 내려가는 계단이 서쪽(오간수교 옆)에 하나만 있다. 산책로 끝에서 되돌아오지 않도록
+#    동쪽 끝에 계단을 하나 더 놓는다(모양은 사이트의 코드가 만든다). 북쪽 벽에 붙어 서쪽으로 내려가 화단 길에 닿는다.
+#    top_x에서 길 높이, bottom_x에서 화단 길 높이. landing은 꼭대기에서 난간의 틈을 지나 보도로 나오는 디딤 자리의 길이.
+EXTRA_STAIRS = [
+    {"name": "east", "top_x": 590.0, "bottom_x": 582.0, "y0": 331.9, "y1": 333.3, "landing": 2.4,
+     "gap_y": (333.2, 335.2), "top_h": 0.0, "bottom_h": -4.5},
+]
+# 7) 좁은 문턱이나 말뚝 때문에 막힌 것으로 잘못 읽힌 자리를 열어 준다 [서, 동, 남, 북]: 걷는 다리의 네 어귀
+FORCE_OPEN = [
+    (613.7, 615.9, 333.0, 335.8), (621.6, 623.5, 333.0, 335.8),
+    (613.7, 615.9, 305.0, 307.8), (621.6, 623.5, 305.0, 307.8),
+]
+
+# 구역(모델을 나눠 담는 단위). 네모 목록은 사이트가 '지금 어느 구역에 가까운지' 잴 때 쓴다 [서, 동, 남, 북].
+DISTRICTS = {
+    "A": [[338.0, 476.0, 350.0, 524.0]],
+    "B": [[404.0, 545.0, 356.0, 412.0]],
+    "S1": [[386.0, 500.0, 286.0, 358.0]],
+    "S2": [[500.0, 632.0, 286.0, 358.0]],
+}
+# 'G'는 흥인지문 자체다. 문은 늘 바탕 파일에 들어 있지만, 멀리(청계천 동쪽 끝) 가면 가벼운 판으로 바뀐다.
+DISTRICT_NAMES = list(DISTRICTS) + ["G"]
+# 섬의 동쪽 가장자리를 따라가는 선(아래 두 점): 이 선의 동쪽은 상가 골목 구역이다.
+ISLAND_EAST_EDGE = ((398.0, 356.0), (449.0, 450.0))
+
+
+def district_of(x, y):
+    """물체의 가운데(skp 좌표)가 어느 구역에 속하는지: 0 A, 1 B, 2 S1, 3 S2"""
+    (ax, ay), (bx, by) = ISLAND_EAST_EDGE
+    edge_x = ax + (y - ay) * (bx - ax) / (by - ay)
+    out = np.zeros(len(x), dtype=np.int8)
+    out[(x > edge_x + 4.0) & (y < 430.0)] = 1
+    out[(y < 360.0) & (x < 500.0)] = 2
+    out[(y < 360.0) & (x >= 500.0)] = 3
+    return out
+
 
 # 입장 위치 (skp 좌표, m)
 SPAWN = (428.0, 470.0)
@@ -46,13 +123,15 @@ ROAD_MATERIAL = "DP2_mat_004"   # 차도의 아스팔트
 WALK_CELL = 0.25                # 걷는 구역 격자 한 칸의 크기(m)
 
 # 줄일 때 허용하는 모양의 어긋남(m): 가까울수록 엄격하다
-SIMPLIFY_ERROR = {"gate": 0.012, "near": 0.05, "mid": 0.25, "far": 1.5}
+SIMPLIFY_ERROR = {"gate": 0.012, "near": 0.05, "mid": 0.25, "far": 1.5, "lo": 0.4}
 
-# 텍스처의 긴 변 최대 화소: 문은 크게, 멀수록 작게
+# 텍스처의 긴 변 최대 화소: 문은 크게, 걷는 곳에서 멀수록 작게
 TEXTURE_SIZE = {"gate": 1024, "zone": 512, "near": 256, "mid": 128}
+# 걷는 곳에서 이 거리(m) 안에 쓰인 재질은 'zone' 크기로, 그다음 거리 안은 'near' 크기로, 나머지는 'mid' 크기로 담는다
+TEXTURE_ZONE_M, TEXTURE_NEAR_M = 3.0, 22.0
 
 # 이 넓이(m²)보다 적게 쓰인 재질은 텍스처 없이 단색으로 칠한다(재질 수를 줄이려는 것)
-FLAT_BELOW_AREA = {"gate": 0.5, "near": 8.0, "mid": 120.0}
+FLAT_BELOW_AREA = {"gate": 0.5, "near": 8.0, "mid": 120.0, "lo": 150.0}
 
 LAYER_GATE = "02. 건물_흥인지문"
 LAYERS_BUILDING = ("02. 건물", "02. 건물_더미", "04. 외곽 평면 건물")
@@ -99,10 +178,7 @@ geo = np.load(os.path.join(DATA_DIR, "geometry.npz"))
 materials = report["materials"]
 layer_names = report["layers"]
 LAYER = {name: i for i, name in enumerate(layer_names)}
-ZONE = report["zone"]
-# 구역을 넓힐 때: 환경 변수 ZONE="서쪽,동쪽,남쪽,북쪽"(skp 좌표, m)을 주면 묶음에 적힌 구역 대신 그 네모를 쓴다.
-if os.environ.get("ZONE"):
-    ZONE = [float(v) for v in os.environ["ZONE"].split(",")]
+ZONE = WALK_ZONE
 
 tri_pos = geo["tri_pos"]
 tri_uv = geo["tri_uv"]
@@ -117,11 +193,77 @@ place_mat = geo["place_mat"]
 place_layer = geo["place_own_layer"]
 place_dist = geo["place_dist"]
 place_box = geo["place_box"]
-if os.environ.get("ZONE"):
-    # 새 구역에서의 거리를 다시 잰다: 물체를 감싼 상자와 구역 네모 사이의 수평 거리
-    gap_x = np.maximum(np.maximum(ZONE[0] - place_box[:, 3], place_box[:, 0] - ZONE[1]), 0.0)
-    gap_y = np.maximum(np.maximum(ZONE[2] - place_box[:, 4], place_box[:, 1] - ZONE[3]), 0.0)
-    place_dist = np.hypot(gap_x, gap_y).astype(place_dist.dtype)
+
+
+# ---------------------------------------------------------------- 걷는 곳에서의 거리
+
+def polygon_mask(points, x0, y0, cell, width, height):
+    """다각형(skp 좌표) 안쪽인 칸을 True로 칠한 격자를 만든다. 격자의 [행, 열] = [y, x]."""
+    from PIL import ImageDraw
+    canvas = Image.new("1", (width, height), 0)
+    ImageDraw.Draw(canvas).polygon([((x - x0) / cell, (y - y0) / cell) for x, y in points], fill=1)
+    return np.array(canvas, dtype=bool)
+
+
+def load_scan():
+    scan = json.load(open(os.path.join(SCAN_DIR, "scan.json"), encoding="utf-8"))
+    grid = scan["grid"]
+    data = np.load(os.path.join(SCAN_DIR, "scan.npz"))
+    names = [m["name"] for m in scan["materials"]]
+    walk_z, walk_mat = data["walk_z"], data["walk_mat"]
+    has_floor = walk_z != grid["nodata"]
+    road = has_floor & (walk_mat == names.index(ROAD_MATERIAL))
+    floor = ndimage.binary_closing(has_floor & ~road, iterations=1)
+    labels, _ = ndimage.label(floor)
+    sx = int((PLAZA_SEED[0] - grid["x0"]) / grid["cell"])
+    sy = int((PLAZA_SEED[1] - grid["y0"]) / grid["cell"])
+    island = labels == labels[sy, sx]
+    return grid, island, floor
+
+
+def scan_polygon(points):
+    return polygon_mask(points, SCAN_GRID["x0"], SCAN_GRID["y0"], SCAN_GRID["cell"], SCAN_GRID["width"], SCAN_GRID["height"])
+
+
+SCAN_GRID, SCAN_ISLAND, SCAN_FLOOR = load_scan()
+_ys, _xs = np.mgrid[0:SCAN_GRID["height"], 0:SCAN_GRID["width"]]
+_scan_x = SCAN_GRID["x0"] + (_xs + 0.5) * SCAN_GRID["cell"]
+_scan_y = SCAN_GRID["y0"] + (_ys + 0.5) * SCAN_GRID["cell"]
+_in_zone_rect = (_scan_x >= ZONE[0]) & (_scan_x <= ZONE[1]) & (_scan_y >= ZONE[2]) & (_scan_y <= ZONE[3])
+# 걷는 곳의 대강의 모양(0.5m 칸): 섬 + 청계천 띠의 보도 + 상가 골목 + 횡단보도 + 물가 산책로
+SCAN_WALK = (SCAN_ISLAND & _in_zone_rect & (_scan_y >= 350.0)) | (SCAN_FLOOR & scan_polygon(STREAM_BELT))
+SCAN_WALK |= scan_polygon(ALLEY_BLOCK) | scan_polygon(ALLEY_MOUTH)
+for _name, _corners in CROSSWALKS:
+    SCAN_WALK |= scan_polygon(_corners)
+SCAN_WALK |= scan_polygon([(CHANNEL["x0"], 323.5), (CHANNEL["x1"], 323.5), (CHANNEL["x1"], CHANNEL["y1"]), (CHANNEL["x0"], CHANNEL["y1"])])
+_walk_distance = ndimage.distance_transform_edt(~SCAN_WALK) * SCAN_GRID["cell"]
+
+
+def walk_distance(x, y):
+    gx = np.clip(((x - SCAN_GRID["x0"]) / SCAN_GRID["cell"]).astype(int), 0, SCAN_GRID["width"] - 1)
+    gy = np.clip(((y - SCAN_GRID["y0"]) / SCAN_GRID["cell"]).astype(int), 0, SCAN_GRID["height"] - 1)
+    return _walk_distance[gy, gx]
+
+
+# 물체마다 '걷는 곳까지의 거리': 상자의 가운데와 네 귀퉁이 중 가장 가까운 값.
+# (구역을 감싼 네모에서의 거리 대신 이것을 쓰면, 네모 안이라도 걸을 수 없는 먼 곳은 가볍게 줄어든다)
+_cx = 0.5 * (place_box[:, 0] + place_box[:, 3])
+_cy = 0.5 * (place_box[:, 1] + place_box[:, 4])
+place_dist = walk_distance(_cx, _cy)
+for _x in (place_box[:, 0], place_box[:, 3]):
+    for _y in (place_box[:, 1], place_box[:, 4]):
+        place_dist = np.minimum(place_dist, walk_distance(_x, _y))
+# 큰 물체(땅, 긴 건물)는 가운데와 귀퉁이가 모두 멀어도 걷는 곳을 지나갈 수 있다. 상자 위에 점을 촘촘히 찍어 다시 잰다.
+_big = np.flatnonzero(np.maximum(place_box[:, 3] - place_box[:, 0], place_box[:, 4] - place_box[:, 1]) > 6.0)
+for _fx in np.linspace(0.0, 1.0, 13):
+    for _fy in np.linspace(0.0, 1.0, 13):
+        _x = place_box[_big, 0] + (place_box[_big, 3] - place_box[_big, 0]) * _fx
+        _y = place_box[_big, 1] + (place_box[_big, 4] - place_box[_big, 1]) * _fy
+        place_dist[_big] = np.minimum(place_dist[_big], walk_distance(_x, _y))
+place_dist = place_dist.astype(np.float32)
+place_district = district_of(_cx, _cy)
+place_district[place_layer == LAYER[LAYER_GATE]] = DISTRICT_NAMES.index("G")
+log("walk shape: %.0f m2 (rough)" % (SCAN_WALK.sum() * SCAN_GRID["cell"] ** 2))
 log("loaded: %d meshes, %d triangles, %d placements" % (len(mesh_tri_offset) - 1, len(tri_pos), len(place_mesh)))
 
 
@@ -147,11 +289,16 @@ keep |= building & ((d <= MID_M) | ((d <= 220) & (size >= 6.5)) | ((d <= 600) & 
 keep |= in_layers(LAYER_GROUND) & (d <= 300)
 
 # 청계천 쪽 구조물과 돌: 잘게 나뉜 조각이 많아서 멀수록 큰 것만
-keep |= in_layers(*LAYERS_STREAM) & ((in_zone & (size >= 0.3)) | ((d <= NEAR_M) & (size >= 1.0))
+keep |= in_layers(*LAYERS_STREAM) & (((d <= 4.0) & (size >= 0.6)) | ((d <= NEAR_M) & (size >= 1.0))
                                      | ((d <= MID_M) & (size >= 2.5)) | ((d <= 220) & (size >= 10.0)))
 
 # 가게 소품(간판, 차양 등)과 거리 소품: 멀수록 큰 것만
-keep |= in_layers(*LAYERS_SHOP) & ((in_zone & (size >= 0.3)) | ((d <= NEAR_M) & (size >= 1.2))
+# 시장 건물 앞에는 손바닥만 한 물건이 수만 개 놓여 있다. 전부 담으면 삼각형이 백만 개를 넘으므로,
+# 걷는 길 바로 옆의 것 중에서도 어느 정도 큰 것만 남긴다.
+# 길 바로 옆(6m 안)의 0.7m 넘는 것은 모두, 그보다 작은 것은 셋 중 하나만 남겨 성기게 한다.
+_thin = (np.arange(len(place_mesh)) * 2654435761 % 100) < 35
+keep |= in_layers(*LAYERS_SHOP) & (((d <= 6.0) & ((size >= 0.6) | ((size >= 0.4) & _thin)))
+                                   | ((d <= NEAR_M) & (size >= 1.2))
                                    | ((d <= MID_M) & (size >= 2.5)) | ((d <= 200) & (size >= 6.0)))
 keep |= in_layers(*LAYERS_PROP) & ((in_zone & (size >= 0.25)) | ((d <= NEAR_M) & (size >= 0.8))
                                    | ((d <= MID_M) & (size >= 2.0)) | ((d <= 200) & (size >= 6.0)))
@@ -160,6 +307,16 @@ keep |= in_layers(*LAYERS_PROP) & ((in_zone & (size >= 0.25)) | ((d <= NEAR_M) &
 place_group = np.where(is_gate, 0, np.where(d <= NEAR_M, 1, np.where(d <= MID_M, 2, 3))).astype(np.int8)
 kept = np.flatnonzero(keep)
 log("kept %d of %d placements" % (len(kept), len(keep)))
+
+# 굽는 목록: 남긴 것 전부 + '가까이'에 속한 것들의 가벼운 판(구간 4).
+# 가벼운 판에는 큰 것만 넣는다(멀리서 보일 때 쓰는 것이라 작은 소품은 필요 없다).
+near_kept = kept[place_group[kept] == 1]
+lo_pick = near_kept[building[near_kept] | in_layers(LAYER_GROUND)[near_kept] | (size[near_kept] >= 2.5)]
+gate_kept = kept[place_group[kept] == 0]
+lo_pick = np.concatenate([lo_pick, gate_kept[size[gate_kept] >= 1.5]])
+item_place = np.concatenate([kept, lo_pick])
+item_group = np.concatenate([place_group[kept], np.full(len(lo_pick), 4, dtype=np.int8)])
+log("items: %d (near %d, light copies %d)" % (len(item_place), len(near_kept), len(lo_pick)))
 
 # ---------------------------------------------------------------- 부품 준비: 법선, 용접, 줄이기
 
@@ -205,6 +362,39 @@ def simplify(positions, indices, error):
     return out[:count].copy()
 
 
+def simplify_by_position(vertices, indices, error):
+    """
+    난간의 살, 장대, 상자 같은 작은 조각을 과감히 줄인다.
+    보통의 줄이기는 모서리(방향값이 갈리는 곳)를 건드리지 못해서 각진 조각은 거의 줄지 않는다.
+    여기서는 같은 자리의 꼭짓점을 하나로 보고 줄인 뒤, 방향값을 새로 계산한다(모서리가 조금 둥글게 보인다).
+    """
+    pos = vertices[:, :3]
+    keys = np.round(pos.astype(np.float64) * 4096.0).astype(np.int64)
+    _, first, inverse = np.unique(keys, axis=0, return_index=True, return_inverse=True)
+    joined = inverse.ravel().astype(np.uint32)[indices]
+    points = np.ascontiguousarray(pos[first], dtype=np.float32)
+    if len(joined) >= 3 * 6:
+        out = np.zeros_like(joined)
+        count = meshoptimizer.simplify(out, joined, points, target_index_count=12, target_error=float(error),
+                                       options=meshoptimizer.SIMPLIFY_ERROR_ABSOLUTE)
+        joined = out[:count].copy()
+    tri = joined.reshape(-1, 3)
+    # 넓이가 없는 삼각형은 버린다
+    face = np.cross(points[tri[:, 1]] - points[tri[:, 0]], points[tri[:, 2]] - points[tri[:, 0]]).astype(np.float64)
+    tri, face = tri[np.linalg.norm(face, axis=1) > 1e-10], face[np.linalg.norm(face, axis=1) > 1e-10]
+    if len(tri) == 0:
+        return vertices[:0], np.zeros(0, dtype=np.uint32)
+    used, remap = np.unique(tri, return_inverse=True)
+    remap = remap.reshape(-1, 3)
+    normals = np.zeros((len(used), 3))
+    for corner in range(3):
+        np.add.at(normals, remap[:, corner], face)
+    normals /= np.maximum(np.linalg.norm(normals, axis=1), 1e-20)[:, None]
+    out_vertices = vertices[first[used]].copy()
+    out_vertices[:, 3:6] = normals
+    return out_vertices, remap.ravel().astype(np.uint32)
+
+
 class Part:
     """부품의 재질 칸 하나: 줄이기까지 끝난 꼭짓점과 삼각형."""
     __slots__ = ("material", "pos", "nrm", "uv", "idx", "area")
@@ -236,14 +426,33 @@ def base_parts(mesh):
     return parts
 
 
+# 잘게 나뉜 조각이 아주 많은 층(가게 소품, 청계천의 난간과 돌)은 같은 거리에서도 두 배 더 줄인다.
+mesh_coarse = np.zeros(len(mesh_tri_offset) - 1, dtype=bool)
+mesh_coarse[np.unique(place_mesh[in_layers(*LAYERS_SHOP, *LAYERS_STREAM)])] = True
+
+
 def prepare(mesh, group):
     key = (mesh, group)
     cached = prepared.get(key)
     if cached is not None:
         return cached
     result = []
+    # 가벼운 판(멀리서만 보인다)은 어떤 조각이든 과감히 줄인다.
+    coarse = (bool(mesh_coarse[mesh]) and group != 0) or group == 4
+    error = SIMPLIFY_ERROR[GROUPS[group]]
     for vertices, indices, material, area in base_parts(mesh):
-        idx = simplify(vertices[:, :3], indices, SIMPLIFY_ERROR[GROUPS[group]])
+        if coarse:
+            vertices, idx = simplify_by_position(vertices, indices, max(error * 0.7, 0.035))
+            if len(idx) == 0:
+                continue
+            part = Part()
+            part.material = material
+            part.pos, part.nrm, part.uv = vertices[:, 0:3], vertices[:, 3:6], vertices[:, 6:8]
+            part.idx = idx
+            part.area = area
+            result.append(part)
+            continue
+        idx = simplify(vertices[:, :3], indices, error)
         if len(idx) == 0:
             continue
         # 줄인 뒤 안 쓰이게 된 꼭짓점을 버린다
@@ -263,17 +472,17 @@ def prepare(mesh, group):
 # ---------------------------------------------------------------- 재질마다 얼마나 쓰이는지
 
 n_mat = len(materials)
-mat_area = np.zeros((4, n_mat))
+mat_area = np.zeros((len(GROUPS), n_mat))
 mat_near_use = np.full(n_mat, np.inf)
 scale2 = np.abs(np.linalg.det(place_matrix[:, :, :3])) ** (2.0 / 3.0)
 
-order = kept[np.lexsort((place_group[kept], place_mesh[kept]))]
-key_sorted = place_mesh[order].astype(np.int64) * 4 + place_group[order]
+item_order = np.lexsort((item_group, place_mesh[item_place]))
+key_sorted = place_mesh[item_place[item_order]].astype(np.int64) * 8 + item_group[item_order]
 bounds = np.flatnonzero(np.r_[True, key_sorted[1:] != key_sorted[:-1], True])
 log("measuring material use over %d (mesh, group) sets" % (len(bounds) - 1))
 for b in range(len(bounds) - 1):
-    ids = order[bounds[b]:bounds[b + 1]]
-    mesh, group = int(place_mesh[ids[0]]), int(place_group[ids[0]])
+    ids = item_place[item_order[bounds[b]:bounds[b + 1]]]
+    mesh, group = int(place_mesh[ids[0]]), int(item_group[item_order[bounds[b]]])
     for _vertices, _indices, material, area in base_parts(mesh):
         if material >= 0:
             mat_area[group, material] += area * scale2[ids].sum()
@@ -334,19 +543,20 @@ tex_scale = np.array([[m["texture"]["s_scale"], m["texture"]["t_scale"]] if m.ge
 
 def sector_of(center_web, group):
     """멀리 있는 것들은 방향별로 나눠 담는다(화면 밖의 덩어리를 통째로 건너뛸 수 있게)."""
-    if group < 2:
-        return 0
+    if group < 2 or group == 4:
+        return np.zeros(len(center_web), dtype=np.int32)
     angle = np.arctan2(center_web[:, 2], center_web[:, 0])
     return ((angle + np.pi) / (2 * np.pi) * 6).astype(np.int32) % 6
 
 
 log("baking %d placements" % len(kept))
-tri_by_layer = np.zeros((4, len(layer_names) + 1), dtype=np.int64)   # [구간][레이어+1] → 줄인 뒤 삼각형 수
+tri_by_layer = np.zeros((len(GROUPS), len(layer_names) + 1), dtype=np.int64)   # [구간][레이어+1] → 줄인 뒤 삼각형 수
+near_by_district = np.zeros((len(DISTRICT_NAMES), len(layer_names) + 1), dtype=np.int64)
 last = time.time()
 triangles_in = 0
 for b in range(len(bounds) - 1):
-    ids = order[bounds[b]:bounds[b + 1]]
-    mesh, group = int(place_mesh[ids[0]]), int(place_group[ids[0]])
+    ids = item_place[item_order[bounds[b]:bounds[b + 1]]]
+    mesh, group = int(place_mesh[ids[0]]), int(item_group[item_order[bounds[b]]])
     parts = prepare(mesh, group)
     if not parts:
         continue
@@ -361,6 +571,10 @@ for b in range(len(bounds) - 1):
         inv = np.linalg.pinv(rot)
     centers = to_web(0.5 * (place_box[ids, :3] + place_box[ids, 3:]).astype(np.float64))
     sectors = sector_of(centers, group)
+    # 가까운 것과 그 가벼운 판은 구역별로 나눠 담는다(구역마다 파일이 따로다).
+    districts = place_district[ids].astype(np.int32) if group in (1, 4) else np.full(len(ids), -1, dtype=np.int32)
+    if group == 0:
+        districts[:] = DISTRICT_NAMES.index("G")
 
     for part in parts:
         # 세계 좌표 = 꼭짓점 x 회전 + 이동, 법선은 뒤집은 행렬로 옮긴다
@@ -375,14 +589,16 @@ for b in range(len(bounds) - 1):
         inherited = place_mat[ids] if part.material < 0 else np.full(len(ids), part.material)
         for material in np.unique(inherited):
             group_name, kind, tex_material = bucket_for(group, int(material))
-            use_sectors = sectors if kind != "tex" else np.zeros_like(sectors)
+            # 텍스처가 있는 묶음은 방향별로 나누지 않는다(그리는 횟수가 너무 늘어난다).
+            use_sectors = (sectors if kind != "tex" else np.zeros_like(sectors)) * 8 + (districts + 1)
             for sector in np.unique(use_sectors):
                 pick = np.flatnonzero((inherited == material) & (use_sectors == sector))
                 if len(pick) == 0:
                     continue
-                # 텍스처가 있는 묶음은 방향별로 나누지 않는다(그리는 횟수가 너무 늘어난다).
+                district = int(sector) % 8 - 1
                 bucket = buckets.setdefault(
-                    (group_name, kind, tex_material, 0 if kind == "tex" else int(sector)), Bucket())
+                    (group_name, kind, tex_material, int(sector) // 8,
+                     DISTRICT_NAMES[district] if district >= 0 else ""), Bucket())
                 n = len(part.pos)
                 idx = np.concatenate([(flipped if det[k] < 0 else part.idx) + i * n for i, k in enumerate(pick)])
                 uv = col = None
@@ -396,114 +612,20 @@ for b in range(len(bounds) - 1):
                 bucket.add(world[pick].reshape(-1, 3), normal[pick].reshape(-1, 3), uv, col, idx.astype(np.uint32))
     after = sum(len(part.idx) for part in parts) // 3
     np.add.at(tri_by_layer[group], place_layer[ids] + 1, after)
+    if group == 1:
+        np.add.at(near_by_district, (place_district[ids], place_layer[ids] + 1), after)
     if time.time() - last > 5:
         last = time.time()
         log("  baking %.0f%%" % (100.0 * b / (len(bounds) - 1)))
 
+for _i, _name in enumerate(DISTRICT_NAMES):
+    log("  near, district %-2s: %s" % (_name, ", ".join(
+        "%s %d" % ((["(기본)"] + layer_names)[j], near_by_district[_i, j])
+        for j in np.argsort(-near_by_district[_i]) if near_by_district[_i, j] >= 10000)))
 total_tris = sum(sum(len(i) for i in bk.idx) for bk in buckets.values()) // 3
 log("baked: %d buckets, %d triangles (from %d before simplifying)" % (len(buckets), total_tris, triangles_in))
 
-# ---------------------------------------------------------------- 텍스처 줄여 담기
-
-os.makedirs(os.path.join(WORK_DIR, "tex"), exist_ok=True)
-texture_group = {}
-for (group_name, kind, material, _sector), _bucket in buckets.items():
-    if kind != "tex":
-        continue
-    rank = {"gate": 0, "near": 1, "mid": 2}[group_name]
-    texture_group[material] = min(texture_group.get(material, 9), rank)
-
-image_files = {}
-for material, rank in sorted(texture_group.items()):
-    tex = materials[material]["texture"]
-    if rank == 0:
-        limit = TEXTURE_SIZE["gate"]
-    elif rank == 1:
-        limit = TEXTURE_SIZE["zone"] if mat_near_use[material] <= 1.0 else TEXTURE_SIZE["near"]
-    else:
-        limit = TEXTURE_SIZE["mid"]
-    image = Image.open(os.path.join(DATA_DIR, "textures", tex["file"]))
-    w, h = image.size
-    ratio = min(1.0, limit / float(max(w, h)))
-    if ratio < 1.0:
-        image = image.resize((max(1, round(w * ratio)), max(1, round(h * ratio))), Image.LANCZOS)
-    alpha = bool(tex.get("alpha"))
-    name = "m%04d%s" % (material, ".png" if alpha else ".jpg")
-    if alpha:
-        image.convert("RGBA").save(os.path.join(WORK_DIR, "tex", name))
-    else:
-        image.convert("RGB").save(os.path.join(WORK_DIR, "tex", name), quality=90)
-    image_files[material] = (name, alpha)
-log("textures: %d" % len(image_files))
-
-# ---------------------------------------------------------------- glTF 쓰기
-
-gltf = {
-    "asset": {"version": "2.0", "generator": "christmas_seoul build_model.py"},
-    "scene": 0, "scenes": [{"nodes": []}], "nodes": [], "meshes": [], "materials": [],
-    "textures": [], "images": [], "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}],
-    "accessors": [], "bufferViews": [], "buffers": [],
-}
-blob = bytearray()
-
-
-def add_view(data, target):
-    while len(blob) % 4:
-        blob.append(0)
-    view = {"buffer": 0, "byteOffset": len(blob), "byteLength": data.nbytes, "target": target}
-    blob.extend(data.tobytes())
-    gltf["bufferViews"].append(view)
-    return len(gltf["bufferViews"]) - 1
-
-
-def add_accessor(data, kind, component, target=34962, normalized=False, bounds_needed=False):
-    accessor = {"bufferView": add_view(data, target), "componentType": component,
-                "count": len(data), "type": kind}
-    if normalized:
-        accessor["normalized"] = True
-    if bounds_needed:
-        accessor["min"] = [float(v) for v in data.min(axis=0)]
-        accessor["max"] = [float(v) for v in data.max(axis=0)]
-    gltf["accessors"].append(accessor)
-    return len(gltf["accessors"]) - 1
-
-
-image_index = {}
-material_index = {}
-
-
-def gltf_material(group_name, kind, material):
-    key = (group_name if group_name == "gate" else "", kind, material)
-    if key in material_index:
-        return material_index[key]
-    prefix = "gate:" if group_name == "gate" else ""
-    if kind == "tex":
-        name, alpha = image_files[material]
-        if material not in image_index:
-            gltf["images"].append({"uri": "tex/" + name})
-            gltf["textures"].append({"source": len(gltf["images"]) - 1, "sampler": 0})
-            image_index[material] = len(gltf["textures"]) - 1
-        entry = {
-            "name": prefix + materials[material]["name"],
-            "pbrMetallicRoughness": {"baseColorTexture": {"index": image_index[material]},
-                                     "metallicFactor": 0.0, "roughnessFactor": 0.92},
-            "doubleSided": True,
-        }
-        if alpha:
-            entry["alphaMode"] = "MASK"
-            entry["alphaCutoff"] = 0.5
-    else:
-        entry = {
-            "name": prefix + kind,
-            "pbrMetallicRoughness": {"metallicFactor": 0.0, "roughnessFactor": 0.35 if kind == "glass" else 0.95},
-            "doubleSided": True,
-        }
-        if kind == "glass":
-            entry["alphaMode"] = "BLEND"
-    gltf["materials"].append(entry)
-    material_index[key] = len(gltf["materials"]) - 1
-    return material_index[key]
-
+# ---------------------------------------------------------------- 파일로 쓰기
 
 def simplify_whole(pos, nrm, idx, error, keep_ratio):
     """합쳐 놓은 덩어리 전체를 한 번 더 줄인다. 같은 자리의 꼭짓점을 이어 붙여야 잘 줄어든다."""
@@ -524,81 +646,188 @@ def simplify_whole(pos, nrm, idx, error, keep_ratio):
     return first[out[:count]].astype(np.uint32)
 
 
-stats = {name: {"triangles": 0, "meshes": 0} for name in GROUPS}
-for (group_name, kind, material, sector), bucket in sorted(buckets.items(), key=lambda kv: str(kv[0])):
-    pos = np.concatenate(bucket.pos)
-    nrm = np.concatenate(bucket.nrm)
-    idx = np.concatenate(bucket.idx)
-    if group_name == "far":
-        idx = simplify_whole(pos, nrm, idx, 1.2, 0.3)
-    elif group_name == "mid" and kind != "tex":
-        idx = simplify_whole(pos, nrm, idx, 0.3, 0.5)
-    if group_name in ("far", "mid"):
-        # 안 쓰이게 된 꼭짓점을 버린다
-        used, idx = np.unique(idx, return_inverse=True)
-        idx = idx.ravel().astype(np.uint32)
-        pos, nrm = pos[used], nrm[used]
-        if kind == "tex":
-            bucket.uv = [np.concatenate(bucket.uv)[used]]
-        else:
-            bucket.col = [np.concatenate(bucket.col)[used]]
-    # 넓이가 0인 삼각형에서 온 꼭짓점은 방향값이 비어 있다. 그대로 두면 화면에서 계산이 깨지므로 위쪽으로 채운다.
-    empty = ~(np.linalg.norm(nrm, axis=1) > 0.5)
-    if empty.any():
-        nrm = nrm.copy()
-        nrm[empty] = (0.0, 1.0, 0.0)
-    attributes = {
-        "POSITION": add_accessor(pos, "VEC3", 5126, bounds_needed=True),
-        "NORMAL": add_accessor(nrm, "VEC3", 5126),
-    }
-    if kind == "tex":
-        attributes["TEXCOORD_0"] = add_accessor(np.concatenate(bucket.uv), "VEC2", 5126)
-    else:
-        colors = np.clip(np.concatenate(bucket.col), 0.0, 1.0)
-        attributes["COLOR_0"] = add_accessor(np.round(colors * 65535.0).astype(np.uint16), "VEC4", 5123, normalized=True)
-    primitive = {"attributes": attributes, "indices": add_accessor(idx, "SCALAR", 5125, target=34963),
-                 "material": gltf_material(group_name, kind, material)}
-    label = "%s/%s/%s/%d" % (group_name, kind, materials[material]["name"] if material >= 0 else "-", sector)
-    gltf["meshes"].append({"name": label, "primitives": [primitive]})
-    # 구간과 종류는 '덧붙임 정보'로도 적어 둔다(이름의 빗금은 웹에서 읽을 때 지워지기 때문).
-    gltf["nodes"].append({"name": label, "mesh": len(gltf["meshes"]) - 1,
-                          "extras": {"group": group_name, "kind": kind}})
-    gltf["scenes"][0]["nodes"].append(len(gltf["nodes"]) - 1)
-    stats[group_name]["triangles"] += len(idx) // 3
-    stats[group_name]["meshes"] += 1
 
-gltf["buffers"].append({"uri": "scene.bin", "byteLength": len(blob)})
-with open(os.path.join(WORK_DIR, "scene.bin"), "wb") as f:
-    f.write(blob)
-with open(os.path.join(WORK_DIR, "scene.gltf"), "w", encoding="utf-8") as f:
-    json.dump(gltf, f)
-log("gltf written: %.1f MB geometry, %d meshes, %d materials, %d textures"
-    % (len(blob) / 1e6, len(gltf["meshes"]), len(gltf["materials"]), len(gltf["images"])))
-for g_index, name in enumerate(GROUPS):
-    log("  %-5s %8d triangles in %d meshes" % (name, stats[name]["triangles"], stats[name]["meshes"]))
-    for layer_index in np.argsort(-tri_by_layer[g_index]):
-        if tri_by_layer[g_index, layer_index] >= 20000:
-            log("          %-18s %7d" % ((["(기본)"] + layer_names)[layer_index], tri_by_layer[g_index, layer_index]))
+def texture_limit_for(group_name, material, district):
+    """텍스처를 얼마나 크게 담을지: 문은 크게, 걷는 곳에 가까울수록 크게."""
+    if group_name == "gate":
+        return TEXTURE_SIZE["gate"]
+    if group_name == "near":
+        use = mat_near_use[material]
+        limit = TEXTURE_SIZE["zone"] if use <= TEXTURE_ZONE_M else TEXTURE_SIZE["near"] if use <= TEXTURE_NEAR_M else TEXTURE_SIZE["mid"]
+        if district != "A":
+            # 새로 넓힌 구역은 재질이 수백 가지다. 그래픽 메모리를 아끼려고, 조금만 쓰인 재질(작은 간판, 물건)은 작게 담는다.
+            area = mat_area[1, material]
+            limit = min(limit, TEXTURE_SIZE["zone"] if area >= 25.0 else TEXTURE_SIZE["near"] if area >= 4.0 else TEXTURE_SIZE["mid"])
+        return limit
+    return TEXTURE_SIZE["mid"]
+
+
+def write_scene(name, keys):
+    """묶음들을 glTF 파일 하나로 쓴다. <작업 폴더>/<name>/scene.gltf, scene.bin, tex/"""
+    out_dir = os.path.join(WORK_DIR, name)
+    os.makedirs(os.path.join(out_dir, "tex"), exist_ok=True)
+    for stale in os.listdir(os.path.join(out_dir, "tex")):
+        os.remove(os.path.join(out_dir, "tex", stale))
+
+    # 텍스처: 이 파일에 쓰이는 것만, 쓰임새 중 가장 큰 크기로 한 번씩 담는다
+    limits = {}
+    for group_name, kind, material, _sector, district in keys:
+        if kind == "tex":
+            limits[material] = max(limits.get(material, 0), texture_limit_for(group_name, material, district))
+    image_files = {}
+    for material, limit in sorted(limits.items()):
+        tex = materials[material]["texture"]
+        image = Image.open(os.path.join(DATA_DIR, "textures", tex["file"]))
+        w, h = image.size
+        ratio = min(1.0, limit / float(max(w, h)))
+        if ratio < 1.0:
+            image = image.resize((max(1, round(w * ratio)), max(1, round(h * ratio))), Image.LANCZOS)
+        alpha = bool(tex.get("alpha"))
+        file_name = "m%04d%s" % (material, ".png" if alpha else ".jpg")
+        if alpha:
+            image.convert("RGBA").save(os.path.join(out_dir, "tex", file_name))
+        else:
+            image.convert("RGB").save(os.path.join(out_dir, "tex", file_name), quality=90)
+        image_files[material] = (file_name, alpha)
+
+    gltf = {
+        "asset": {"version": "2.0", "generator": "christmas_seoul build_model.py"},
+        "scene": 0, "scenes": [{"nodes": []}], "nodes": [], "meshes": [], "materials": [],
+        "textures": [], "images": [], "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}],
+        "accessors": [], "bufferViews": [], "buffers": [],
+    }
+    blob = bytearray()
+
+    def add_view(data, target):
+        while len(blob) % 4:
+            blob.append(0)
+        view = {"buffer": 0, "byteOffset": len(blob), "byteLength": data.nbytes, "target": target}
+        blob.extend(data.tobytes())
+        gltf["bufferViews"].append(view)
+        return len(gltf["bufferViews"]) - 1
+
+    def add_accessor(data, kind, component, target=34962, normalized=False, bounds_needed=False):
+        accessor = {"bufferView": add_view(data, target), "componentType": component,
+                    "count": len(data), "type": kind}
+        if normalized:
+            accessor["normalized"] = True
+        if bounds_needed:
+            accessor["min"] = [float(v) for v in data.min(axis=0)]
+            accessor["max"] = [float(v) for v in data.max(axis=0)]
+        gltf["accessors"].append(accessor)
+        return len(gltf["accessors"]) - 1
+
+    image_index = {}
+    material_index = {}
+
+    def gltf_material(group_name, kind, material):
+        key = (group_name if group_name == "gate" else "", kind, material)
+        if key in material_index:
+            return material_index[key]
+        prefix = "gate:" if group_name == "gate" else ""
+        if kind == "tex":
+            file_name, alpha = image_files[material]
+            if material not in image_index:
+                gltf["images"].append({"uri": "tex/" + file_name})
+                gltf["textures"].append({"source": len(gltf["images"]) - 1, "sampler": 0})
+                image_index[material] = len(gltf["textures"]) - 1
+            entry = {
+                "name": prefix + materials[material]["name"],
+                "pbrMetallicRoughness": {"baseColorTexture": {"index": image_index[material]},
+                                         "metallicFactor": 0.0, "roughnessFactor": 0.92},
+                "doubleSided": True,
+            }
+            if alpha:
+                entry["alphaMode"] = "MASK"
+                entry["alphaCutoff"] = 0.5
+        else:
+            entry = {
+                "name": prefix + kind,
+                "pbrMetallicRoughness": {"metallicFactor": 0.0, "roughnessFactor": 0.35 if kind == "glass" else 0.95},
+                "doubleSided": True,
+            }
+            if kind == "glass":
+                entry["alphaMode"] = "BLEND"
+        gltf["materials"].append(entry)
+        material_index[key] = len(gltf["materials"]) - 1
+        return material_index[key]
+
+    stats = {group_name: {"triangles": 0, "meshes": 0} for group_name in GROUPS}
+    for key in sorted(keys, key=str):
+        group_name, kind, material, sector, district = key
+        bucket = buckets[key]
+        pos = np.concatenate(bucket.pos)
+        nrm = np.concatenate(bucket.nrm)
+        idx = np.concatenate(bucket.idx)
+        uv = np.concatenate(bucket.uv) if kind == "tex" else None
+        col = np.concatenate(bucket.col) if kind != "tex" else None
+        if group_name == "far":
+            idx = simplify_whole(pos, nrm, idx, 1.2, 0.3)
+        elif group_name in ("mid", "lo") and kind != "tex":
+            idx = simplify_whole(pos, nrm, idx, 0.3, 0.5)
+        if group_name in ("far", "mid", "lo"):
+            # 안 쓰이게 된 꼭짓점을 버린다
+            used, idx = np.unique(idx, return_inverse=True)
+            idx = idx.ravel().astype(np.uint32)
+            pos, nrm = pos[used], nrm[used]
+            if uv is not None:
+                uv = uv[used]
+            else:
+                col = col[used]
+        # 넓이가 0인 삼각형에서 온 꼭짓점은 방향값이 비어 있다. 그대로 두면 화면에서 계산이 깨지므로 위쪽으로 채운다.
+        empty = ~(np.linalg.norm(nrm, axis=1) > 0.5)
+        if empty.any():
+            nrm = nrm.copy()
+            nrm[empty] = (0.0, 1.0, 0.0)
+        attributes = {
+            "POSITION": add_accessor(pos, "VEC3", 5126, bounds_needed=True),
+            "NORMAL": add_accessor(nrm, "VEC3", 5126),
+        }
+        if uv is not None:
+            attributes["TEXCOORD_0"] = add_accessor(uv, "VEC2", 5126)
+        else:
+            colors = np.clip(col, 0.0, 1.0)
+            attributes["COLOR_0"] = add_accessor(np.round(colors * 65535.0).astype(np.uint16), "VEC4", 5123, normalized=True)
+        primitive = {"attributes": attributes, "indices": add_accessor(idx, "SCALAR", 5125, target=34963),
+                     "material": gltf_material(group_name, kind, material)}
+        label = "%s/%s/%s/%d/%s" % (group_name, kind, materials[material]["name"] if material >= 0 else "-", sector, district)
+        gltf["meshes"].append({"name": label, "primitives": [primitive]})
+        # 구간, 종류, 구역은 '덧붙임 정보'로도 적어 둔다(이름의 빗금은 웹에서 읽을 때 지워지기 때문).
+        gltf["nodes"].append({"name": label, "mesh": len(gltf["meshes"]) - 1,
+                              "extras": {"group": group_name, "kind": kind, "district": district}})
+        gltf["scenes"][0]["nodes"].append(len(gltf["nodes"]) - 1)
+        stats[group_name]["triangles"] += len(idx) // 3
+        stats[group_name]["meshes"] += 1
+
+    gltf["buffers"].append({"uri": "scene.bin", "byteLength": len(blob)})
+    with open(os.path.join(out_dir, "scene.bin"), "wb") as f:
+        f.write(blob)
+    with open(os.path.join(out_dir, "scene.gltf"), "w", encoding="utf-8") as f:
+        json.dump(gltf, f)
+    triangles = sum(v["triangles"] for v in stats.values())
+    log("%-12s %8d triangles, %4d meshes, %3d materials, %3d textures, %.1f MB geometry"
+        % (name, triangles, len(gltf["meshes"]), len(gltf["materials"]), len(gltf["images"]), len(blob) / 1e6))
+    for group_name in GROUPS:
+        if stats[group_name]["meshes"]:
+            log("      %-5s %8d triangles in %d meshes" % (group_name, stats[group_name]["triangles"], stats[group_name]["meshes"]))
+    return {"triangles": triangles, "meshes": len(gltf["meshes"]), "materials": len(gltf["materials"]),
+            "textures": len(gltf["images"]), "groups": {k: v for k, v in stats.items() if v["meshes"]}}
+
+
+scene_stats = {"base": write_scene("base", [k for k in buckets if k[0] != "near"])}
+for district_name in DISTRICTS:
+    scene_stats["district-" + district_name] = write_scene(
+        "district-" + district_name, [k for k in buckets if k[0] == "near" and k[4] == district_name])
 
 # ---------------------------------------------------------------- 걸을 수 있는 구역의 격자 지도
 
-def island_mask_from_scan():
-    """훑어보기 지도에서 문이 선 섬(차도가 아닌 바닥으로 이어진 영역)을 찾는다."""
-    scan = json.load(open(os.path.join(SCAN_DIR, "scan.json"), encoding="utf-8"))
-    grid = scan["grid"]
-    data = np.load(os.path.join(SCAN_DIR, "scan.npz"))
-    names = [m["name"] for m in scan["materials"]]
-    colors = np.array([m["color"][:3] for m in scan["materials"]], dtype=np.float32)
-    walk_z, walk_mat = data["walk_z"], data["walk_mat"]
-    has_floor = walk_z != grid["nodata"]
-    c = colors[walk_mat]
-    green = (c[:, :, 1] > c[:, :, 0] + 8) & (c[:, :, 1] > c[:, :, 2] + 8)
-    road = has_floor & (walk_mat == names.index(ROAD_MATERIAL))
-    floor = ndimage.binary_closing(has_floor & ~road, iterations=1)
-    labels, _ = ndimage.label(floor)
-    sx = int((PLAZA_SEED[0] - grid["x0"]) / grid["cell"])
-    sy = int((PLAZA_SEED[1] - grid["y0"]) / grid["cell"])
-    return labels == labels[sy, sx], green & has_floor, grid
+# 바닥 높이를 0~255의 수로 적는 방법: 높이(m) = HEIGHT_BASE + 수 x HEIGHT_STEP  (-7.5m ~ +2.7m, 4cm 단위)
+HEIGHT_BASE, HEIGHT_STEP = -7.5, 0.04
+
+
+def web_xz(points):
+    """skp의 (x, y) 점들을 웹의 (x, z)로 바꾼다."""
+    return [(x - ORIGIN[0], ORIGIN[1] - y) for x, y in points]
 
 
 def build_walk_grid():
@@ -609,16 +838,23 @@ def build_walk_grid():
     height = int(np.ceil((zone_hi[2] + 2.0 - min_z) / WALK_CELL))
     cells = width * height
 
+    def web_mask(points_skp):
+        """다각형(skp 좌표) 안쪽인 칸 (이 격자의 [z, x] 순서)"""
+        return polygon_mask(web_xz(points_skp), min_x, min_z, WALK_CELL, width, height)
+
+    def rect(x0, x1, y0, y1):
+        return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
     low = np.full(cells, np.inf, dtype=np.float32)
     ground = np.full(cells, -np.inf, dtype=np.float32)
     blocked = np.zeros(cells, dtype=bool)
     roof_hits = np.zeros(cells, dtype=np.int32)
     density = 6.0 / (WALK_CELL * WALK_CELL)
-    rng = np.random.default_rng(7)
 
     def samples():
         """구역 안의 모든 면 위에 점을 찍어 (칸 번호, 높이, 수평면인지)를 차례로 내놓는다."""
-        for (group_name, _kind, _material, _sector), bucket in buckets.items():
+        rng = np.random.default_rng(7)
+        for (group_name, _kind, _material, _sector, _district), bucket in buckets.items():
             if group_name not in ("gate", "near"):
                 continue
             pos = np.concatenate(bucket.pos)
@@ -626,15 +862,22 @@ def build_walk_grid():
             center = tri.mean(axis=1)
             inside = ((center[:, 0] > min_x - 3) & (center[:, 0] < min_x + width * WALK_CELL + 3)
                       & (center[:, 2] > min_z - 3) & (center[:, 2] < min_z + height * WALK_CELL + 3)
-                      & (center[:, 1] > -1.5) & (center[:, 1] < 30.0))
+                      & (center[:, 1] > -8.5) & (center[:, 1] < 30.0))
             tri = tri[inside]
-            for start in range(0, len(tri), 200000):
-                t = tri[start:start + 200000]
-                e1, e2 = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
-                cross = np.cross(e1, e2)
-                area2 = np.linalg.norm(cross, axis=1)
-                count = np.minimum(np.ceil(area2 * 0.5 * density).astype(np.int64), 60000)
-                count[area2 <= 1e-12] = 0
+            e1_all, e2_all = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+            cross_all = np.cross(e1_all, e2_all)
+            area2_all = np.linalg.norm(cross_all, axis=1)
+            # 넓은 삼각형(아스팔트 바닥 한 장이 수천 m2)도 빈틈없이 덮이도록 넓이에 비례해 점을 찍는다
+            count_all = np.minimum(np.ceil(area2_all * 0.5 * density).astype(np.int64), 3000000)
+            count_all[area2_all <= 1e-12] = 0
+            # 한 번에 400만 점까지만 다루도록 삼각형을 끊어서 처리한다
+            edges = np.searchsorted(np.cumsum(count_all), np.arange(0, count_all.sum() + 4000000, 4000000))
+            edges = np.unique(np.r_[0, edges, len(tri)])
+            for start, stop in zip(edges[:-1], edges[1:]):
+                t, e1, e2 = tri[start:stop], e1_all[start:stop], e2_all[start:stop]
+                cross, area2, count = cross_all[start:stop], area2_all[start:stop], count_all[start:stop]
+                if count.sum() == 0:
+                    continue
                 idx = np.repeat(np.arange(len(t)), count)
                 u = rng.random(len(idx), dtype=np.float32)
                 v = rng.random(len(idx), dtype=np.float32)
@@ -647,17 +890,58 @@ def build_walk_grid():
                 horizontal = np.abs(cross[idx, 1]) / np.maximum(area2[idx], 1e-12) > 0.7
                 yield (iz * width + ix)[ok], p[ok, 1], horizontal[ok], group_name == "gate"
 
-    # 1) 칸마다 가장 낮은 수평면
+    # 1) 칸마다 가장 낮은 수평면 (길 높이 근처만 본다. 청계천 바닥 같은 깊은 곳은 아래에서 따로 정한다)
     for cell, y, horizontal, _is_gate in samples():
         pick = horizontal & (y > -1.0)
         np.minimum.at(low, cell[pick], y[pick])
     # 2) 그보다 조금 위(턱, 잔디)까지를 바닥으로 본다
-    rng = np.random.default_rng(7)
     for cell, y, horizontal, _is_gate in samples():
         pick = horizontal & (y > -1.0) & (y <= low[cell] + 0.35)
         np.maximum.at(ground, cell[pick], y[pick])
+
+    # 2-1) 청계천 물길 안: 가장 위에 있는 평평한 면이 바닥이다(계단의 디딤판, 화단 길, 산책로).
+    #      난간 윗면 같은 높은 것은 빼려고 길 높이 +0.5m까지만 본다.
+    zs, xs = np.mgrid[0:height, 0:width]
+    skp_x = min_x + (xs + 0.5) * WALK_CELL + ORIGIN[0]
+    skp_y = ORIGIN[1] - (min_z + (zs + 0.5) * WALK_CELL)
+    channel = ((skp_x >= CHANNEL["x0"]) & (skp_x <= CHANNEL["x1"]) & (skp_y >= CHANNEL["y0"]) & (skp_y <= CHANNEL["y1"]))
+    channel_flat = channel.ravel()
+    top = np.full(cells, -np.inf, dtype=np.float32)
+    for cell, y, horizontal, _is_gate in samples():
+        pick = horizontal & channel_flat[cell] & (y <= 0.5) & (y > -7.3)
+        np.maximum.at(top, cell[pick], y[pick])
+    ground[channel_flat] = top[channel_flat]
+
+    # 2-2) 직접 정하는 자리: 새로 놓는 계단과, 열어 주는 어귀
+    force = np.zeros((height, width), dtype=bool)
+    ground2d = ground.reshape(height, width)
+    stairs_out = []
+    for open_rect in FORCE_OPEN:
+        opening = web_mask(rect(*open_rect))
+        force |= opening
+        ground2d[opening] = 0.0          # 길 높이로 맞춘다(문턱의 윗면이 바닥으로 읽혀 턱이 생기지 않게)
+    for stair in EXTRA_STAIRS:
+        lo_x, hi_x = sorted((stair["bottom_x"], stair["top_x"]))
+        steps = web_mask(rect(lo_x, hi_x, stair["y0"], stair["y1"]))
+        t = np.clip((skp_x - stair["bottom_x"]) / (stair["top_x"] - stair["bottom_x"]), 0.0, 1.0)
+        ground2d[steps] = (stair["bottom_h"] + (stair["top_h"] - stair["bottom_h"]) * t)[steps]
+        side = 1.0 if stair["top_x"] > stair["bottom_x"] else -1.0
+        land_a, land_b = sorted((stair["top_x"], stair["top_x"] + side * stair["landing"]))
+        landing = web_mask(rect(land_a, land_b, stair["y0"], stair["gap_y"][1]))
+        ground2d[landing] = stair["top_h"]
+        force |= steps | landing
+        stairs_out.append({
+            "name": stair["name"],
+            "topX": stair["top_x"] - ORIGIN[0], "bottomX": stair["bottom_x"] - ORIGIN[0],
+            "minZ": ORIGIN[1] - stair["y1"], "maxZ": ORIGIN[1] - stair["y0"],
+            "yTop": stair["top_h"], "yBottom": stair["bottom_h"],
+            "landing": stair["landing"] * side, "landingMinZ": ORIGIN[1] - stair["gap_y"][1],
+            # 난간에서 그리지 않을 상자: [minX, maxX, minZ, maxZ]
+            "railGap": [land_a - ORIGIN[0], land_b - ORIGIN[0], ORIGIN[1] - stair["gap_y"][1], ORIGIN[1] - stair["gap_y"][0]],
+        })
+    ground = ground2d.ravel()
+
     # 3) 바닥에서 0.4~2.0m 높이에 무언가 있으면 막힌 칸
-    rng = np.random.default_rng(7)
     #    그리고 머리 위에 지붕이 있으면 건물 안이다(문의 통로는 지나갈 수 있게 문은 빼고 센다)
     for cell, y, horizontal, is_gate in samples():
         g = ground[cell]
@@ -670,33 +954,85 @@ def build_walk_grid():
     ground = np.where(np.isfinite(ground), ground, 0.0).reshape(height, width)
     blocked = blocked.reshape(height, width)
     indoors = ndimage.binary_closing((roof_hits >= 3).reshape(height, width), iterations=2)
+    # 물길 안은 길 아래로 파인 곳이라 머리 위의 것을 지붕으로 잘못 볼 수 있다. 건물 안으로 치지 않는다.
+    indoors &= ~channel
+    # 걷는 다리는 위로 아치가 지나가서 지붕 밑처럼 보이지만 바깥이다.
+    indoors &= ~web_mask(rect(*FOOTBRIDGE))
+    # 물에는 들어가지 못한다.
+    water = channel & (ground < WATER_BELOW - ORIGIN[2])
+    has_ground |= force
+    blocked &= ~force
+    indoors &= ~force
 
-    # 섬 안쪽만 걷는다: 훑어보기 지도(0.5m 칸, skp 좌표)의 섬을 이 격자로 옮긴다
-    island, _green, grid = island_mask_from_scan()
-    zs, xs = np.mgrid[0:height, 0:width]
-    skp_x = min_x + (xs + 0.5) * WALK_CELL + ORIGIN[0]
-    skp_y = ORIGIN[1] - (min_z + (zs + 0.5) * WALK_CELL)
-    gx = np.clip(((skp_x - grid["x0"]) / grid["cell"]).astype(int), 0, grid["width"] - 1)
-    gy = np.clip(((skp_y - grid["y0"]) / grid["cell"]).astype(int), 0, grid["height"] - 1)
-    on_island = island[gy, gx]
+    # 걸어도 되는 곳: 훑어보기 지도(0.5m 칸, skp 좌표)의 섬과 보도를 이 격자로 옮기고, 직접 정한 도형을 더한다
+    gx = np.clip(((skp_x - SCAN_GRID["x0"]) / SCAN_GRID["cell"]).astype(int), 0, SCAN_GRID["width"] - 1)
+    gy = np.clip(((skp_y - SCAN_GRID["y0"]) / SCAN_GRID["cell"]).astype(int), 0, SCAN_GRID["height"] - 1)
+    # 섬은 동쪽 차도까지만이다(훑어보기 지도에서는 북동쪽 주택가와 가늘게 이어져 보이는 곳이 있다).
+    (ax, ay), (bx, by) = ISLAND_EAST_EDGE
+    edge_x = ax + (skp_y - ay) * (bx - ax) / (by - ay)
+    on_island = SCAN_ISLAND[gy, gx] & (skp_y >= 350.0) & (skp_x <= edge_x + 1.5)
+    allowed = on_island | (SCAN_FLOOR[gy, gx] & web_mask(STREAM_BELT) & ~channel)
+    allowed |= web_mask(ALLEY_BLOCK) | web_mask(ALLEY_MOUTH) | (channel & ~water) | force
+    crossing = np.zeros((height, width), dtype=bool)
+    for _name, corners in CROSSWALKS:
+        crossing |= web_mask(corners)
+    allowed |= crossing
 
     # 이웃에 막힌 칸이 하나도 없는 외딴 점은 잡티로 보고 지운다(벽은 줄지어 있어서 남는다)
     neighbors = ndimage.convolve(blocked.astype(np.int32), np.ones((3, 3), dtype=np.int32), mode="constant")
     blocked &= neighbors >= 2
 
-    walkable = has_ground & ~blocked & ~indoors & on_island & (ground < 1.5)
-    # 사람 몸이 못 지나갈 좁은 틈은 없앤다
-    walkable = ndimage.binary_opening(walkable, iterations=1)
-    # 서로 이어진 덩어리 중 가장 넓은 것이 걷는 구역이다(건물 안의 방 같은 외딴 조각은 버린다)
-    labels, count = ndimage.label(walkable)
-    sizes = ndimage.sum(walkable, labels, index=np.arange(1, count + 1))
-    walkable = labels == (int(np.argmax(sizes)) + 1)
+    walkable = has_ground & ~blocked & ~indoors & allowed & (ground < 1.5)
+    if os.environ.get("WALK_PROBE"):
+        # 확인용: "서,동,남,북" 네모 안에서, 1m 너비의 세로 띠마다 '막힌 것이 없는지'를 적는다(횡단보도 자리를 고를 때 쓴다)
+        px0, px1, py0, py1 = [float(v) for v in os.environ["WALK_PROBE"].split(",")]
+        free = has_ground & ~blocked & ~indoors & (ground < 1.5)
+        line = ""
+        for column in np.arange(px0, px1, 1.0):
+            strip = web_mask(rect(column, column + 1.0, py0, py1))
+            line += "o" if free[strip].all() else "x"
+        log("probe from x=%.0f: %s" % (px0, line))
+    # 사람 몸이 못 지나갈 좁은 틈은 없앤다(직접 열어 준 자리는 그대로 둔다)
+    walkable = ndimage.binary_opening(walkable, iterations=1) | force
+    # 서로 이어진 덩어리 중 가장 넓은 것이 걷는 구역이다(건물 안의 방 같은 외딴 조각은 버린다).
+    # 옆 칸과의 높이 차가 MAX_STEP보다 크면 이어지지 않은 것으로 본다(축대 위와 아래는 계단으로만 이어진다).
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    index = np.arange(cells).reshape(height, width)
+    rows, cols = [], []
+    for a_slice, b_slice in (((slice(None), slice(0, -1)), (slice(None), slice(1, None))),
+                             ((slice(0, -1), slice(None)), (slice(1, None), slice(None)))):
+        link = walkable[a_slice] & walkable[b_slice] & (np.abs(ground[a_slice] - ground[b_slice]) <= MAX_STEP)
+        rows.append(index[a_slice][link])
+        cols.append(index[b_slice][link])
+    rows, cols = np.concatenate(rows), np.concatenate(cols)
+    _count, labels = connected_components(coo_matrix((np.ones(len(rows), dtype=np.int8), (rows, cols)), shape=(cells, cells)), directed=False)
+    labels = labels.reshape(height, width)
+    sizes = np.bincount(labels[walkable])
+    biggest = int(np.argmax(sizes))
+    lost = sorted(sizes[np.arange(len(sizes)) != biggest], reverse=True)[:5]
+    log("walk pieces: biggest %.0f m2, next ones %s m2 (these are dropped)"
+        % (sizes[biggest] * WALK_CELL ** 2, [round(float(v) * WALK_CELL ** 2) for v in lost]))
+    if os.environ.get("WALK_DEBUG"):
+        # 확인용: "x,y;x,y"(skp 좌표)의 칸이 왜 걸을 수 있거나 없는지 적는다
+        for item in os.environ["WALK_DEBUG"].split(";"):
+            dx, dy = [float(v) for v in item.split(",")]
+            cx = int((dx - ORIGIN[0] - min_x) / WALK_CELL)
+            cz = int((ORIGIN[1] - dy - min_z) / WALK_CELL)
+            log("debug (%.1f, %.1f): ground %.2f has_ground %s blocked %s indoors %s allowed %s walkable %s label %d (biggest %d)"
+                % (dx, dy, ground[cz, cx], has_ground[cz, cx], blocked[cz, cx], indoors[cz, cx], allowed[cz, cx],
+                   walkable[cz, cx], labels[cz, cx], biggest))
+    walkable &= labels == biggest
+    low_walk = walkable & (ground < -1.0)
+    log("waterside: %.0f m2 walkable below street level" % (low_walk.sum() * WALK_CELL ** 2))
     # 입장 위치는 바라는 자리에서 가장 가까운, 둘레가 넉넉히 트인 칸으로 정한다
     spawn = to_web(np.array([SPAWN[0], SPAWN[1], ORIGIN[2]]))
     sx = int((spawn[0] - min_x) / WALK_CELL)
     sz = int((spawn[2] - min_z) / WALK_CELL)
     # 카메라가 뚫고 들어가면 안 되는 덩어리: 건물 안과 두꺼운 벽 (가는 기둥이나 울타리는 뺀다)
     solid = indoors | ndimage.binary_opening(blocked, iterations=2)
+    # 걷는 다리의 난간과 아치는 덩어리가 아니다(카메라가 다리 위에서 캐릭터 코앞까지 당겨지지 않게 한다).
+    solid &= ~web_mask(rect(*FOOTBRIDGE))
     # 뒤에 카메라가 설 자리가 있도록, 건물과 벽에서 9m 넘게 떨어진 칸 중에서 고른다
     clearance = ndimage.distance_transform_edt(~solid) * WALK_CELL
     roomy = walkable & (clearance >= 9.0)
@@ -704,23 +1040,43 @@ def build_walk_grid():
     nearest = np.argmin((zz - sz) ** 2 + (xx - sx) ** 2)
     sz, sx = int(zz[nearest]), int(xx[nearest])
 
-    height_cm = np.clip(np.round(ground * 100.0), 0, 255).astype(np.uint8)
-    with open(os.path.join(WORK_DIR, "walk.bin"), "wb") as f:
-        f.write(walkable.astype(np.uint8).tobytes())
-        f.write(height_cm.tobytes())
-        f.write(solid.astype(np.uint8).tobytes())
+    # 그림 한 장에 담는다: 빨강 = 바닥 높이, 초록 = 표시(1 걸을 수 있음, 2 단단한 덩어리, 4 바닥이 있음)
+    # (png는 잘 줄어들어서, 넓어진 지도도 수백 KB면 된다)
+    code = np.clip(np.round((ground - HEIGHT_BASE) / HEIGHT_STEP), 0, 255).astype(np.uint8)
+    # '바닥이 있음' 표시는 카메라가 땅속으로 들어가지 않게 하는 데 쓴다. 다리의 아치처럼 머리 위에 떠 있는 것이
+    # 바닥으로 읽힌 칸(높이 1.5m 이상)은 땅이 아니므로 뺀다.
+    terrain = has_ground & (ground < 1.5)
+    flags = walkable.astype(np.uint8) | (solid.astype(np.uint8) << 1) | (terrain.astype(np.uint8) << 2)
+    Image.fromarray(np.stack([code, flags, np.zeros_like(code)], axis=-1), "RGB").save(
+        os.path.join(WORK_DIR, "walk.png"), optimize=True)
+    # 방 서버용: 걸을 수 있는지만 담은 작은 파일 (칸 하나에 1비트)
+    with open(os.path.join(WORK_DIR, "walk-mask.bin"), "wb") as f:
+        f.write(np.packbits(walkable.ravel()).tobytes())
+
+    def web_rect(r):
+        return [r[0] - ORIGIN[0], r[1] - ORIGIN[0], ORIGIN[1] - r[3], ORIGIN[1] - r[2]]   # [minX, maxX, minZ, maxZ]
+
     meta = {
         "minX": min_x, "minZ": min_z, "cell": WALK_CELL, "width": width, "height": height,
+        "heightBase": HEIGHT_BASE, "heightStep": HEIGHT_STEP,
         "spawn": [min_x + (sx + 0.5) * WALK_CELL, min_z + (sz + 0.5) * WALK_CELL],
         "walkable_m2": float(walkable.sum() * WALK_CELL ** 2),
+        "maxStep": MAX_STEP,
+        "stairs": stairs_out,
+        "channel": web_rect([CHANNEL["x0"], CHANNEL["x1"], CHANNEL["y0"], CHANNEL["y1"]]),
+        "crosswalks": [{"name": name, "corners": [[round(x, 2), round(z, 2)] for x, z in web_xz(corners)]}
+                       for name, corners in CROSSWALKS],
+        "districts": {name: [web_rect(r) for r in rects] for name, rects in DISTRICTS.items()},
     }
     json.dump(meta, open(os.path.join(WORK_DIR, "walk.json"), "w"))
-    # 눈으로 확인하는 그림: 흰색 = 걸을 수 있음, 빨강 = 막힘, 회색 = 구역 밖
+    # 눈으로 확인하는 그림: 흰색 = 걸을 수 있음, 빨강 = 막힘, 파랑 = 건물 안, 노랑 = 횡단보도, 하늘색 = 물가
     preview = np.zeros((height, width, 3), dtype=np.uint8) + 40
-    preview[on_island] = (90, 90, 100)
+    preview[allowed] = (90, 90, 100)
     preview[solid] = (70, 90, 150)
-    preview[on_island & blocked] = (200, 70, 70)
+    preview[allowed & blocked] = (200, 70, 70)
     preview[walkable] = (235, 235, 240)
+    preview[walkable & crossing] = (250, 220, 90)
+    preview[walkable & (ground < -1.0)] = (140, 200, 240)
     preview[max(sz - 2, 0):sz + 3, max(sx - 2, 0):sx + 3] = (60, 200, 90)
     Image.fromarray(preview).save(os.path.join(WORK_DIR, "walk_preview.png"))
     log("walk grid: %dx%d cells, walkable %.0f m2, spawn (%.1f, %.1f)"
@@ -770,17 +1126,12 @@ json.dump(trees, open(os.path.join(WORK_DIR, "trees.json"), "w"))
 json.dump(lights, open(os.path.join(WORK_DIR, "lights.json"), "w"))
 log("trees: %d, lights: %d" % (len(trees), len(lights)))
 
-zone_web = to_web(np.array([[ZONE[0], ZONE[2], ORIGIN[2]], [ZONE[1], ZONE[3], ORIGIN[2]]]))
 json.dump({
     "origin_skp": list(ORIGIN),
-    "zone_web": {"minX": float(zone_web[:, 0].min()), "maxX": float(zone_web[:, 0].max()),
-                 "minZ": float(zone_web[:, 2].min()), "maxZ": float(zone_web[:, 2].max())},
-    "groups": stats,
+    "zone_skp": ZONE,
+    "scenes": scene_stats,
     "triangles_before": int(triangles_in),
     "triangles_after": int(total_tris),
-    "meshes": len(gltf["meshes"]),
-    "materials": len(gltf["materials"]),
-    "textures": len(gltf["images"]),
     "trees": len(trees),
     "lights": len(lights),
 }, open(os.path.join(WORK_DIR, "build_report.json"), "w"), indent=1)

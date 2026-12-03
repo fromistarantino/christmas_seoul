@@ -1,10 +1,40 @@
 /**
  * 걸어 다닐 수 있는 구역과 충돌 처리.
  *
- * 구역은 0.25m 칸으로 나눈 격자 지도다(public/models/walk.bin).
+ * 구역은 0.25m 칸으로 나눈 격자 지도다(public/models/walk.png).
  * 칸마다 '걸을 수 있는지'와 '바닥 높이'가 들어 있고, 모델을 만들 때 함께 계산해 둔 것이다.
- * 건물 안, 성벽, 차도, 큰 소품이 있는 칸은 걸을 수 없다.
+ * 건물 안, 성벽, 차도, 큰 소품이 있는 칸은 걸을 수 없다. 차도는 횡단보도 자리만 건널 수 있다.
+ *
+ * 지도는 그림 파일 한 장이다: 빨강 = 바닥 높이, 초록 = 표시(1 걸을 수 있음, 2 단단한 덩어리, 4 바닥이 있음).
+ * 그림으로 담으면 잘 줄어들어서, 넓은 구역도 100KB 남짓이면 된다.
+ * 청계천 물가처럼 길보다 낮은 곳도 있어서, 옆 칸과 높이 차가 크면(축대) 넘어갈 수 없고 계단으로만 오르내린다.
  */
+
+/** 걷는 구역 지도에 함께 적혀 있는 자리들 (모델을 만들 때 정한 것) */
+export interface WalkMeta {
+  /** 새로 놓은 계단: 사이트의 코드가 모양을 만든다 */
+  stairs: {
+    name: string
+    topX: number
+    bottomX: number
+    minZ: number
+    maxZ: number
+    yTop: number
+    yBottom: number
+    landing: number
+    landingMinZ: number
+    /** 난간 모델에서 그리지 않을 틈 [minX, maxX, minZ, maxZ] */
+    railGap: [number, number, number, number]
+  }[]
+  /** 횡단보도: 네 귀퉁이 [x, z] */
+  crosswalks: { name: string; corners: [number, number][] }[]
+  /** 모델을 나눠 담은 구역의 네모들 [minX, maxX, minZ, maxZ] */
+  districts: Record<string, [number, number, number, number][]>
+  /** 청계천 물길의 네모 [minX, maxX, minZ, maxZ] */
+  channel: [number, number, number, number]
+}
+
+export const walkMeta: WalkMeta = { stairs: [], crosswalks: [], districts: {}, channel: [0, 0, 0, 0] }
 
 /** 움직이는 장애물(눈사람 등)과 나무 같은 둥근 장애물 하나 */
 export interface RoundObstacle {
@@ -21,8 +51,14 @@ interface WalkGrid {
   height: number
   /** 칸마다: 1이면 걸을 수 있다 */
   mask: Uint8Array
-  /** 칸마다: 바닥 높이(cm) */
-  heightCm: Uint8Array
+  /** 칸마다: 바닥 높이를 적은 수. 높이(m) = heightBase + 수 x heightStep */
+  heightCode: Uint8Array
+  heightBase: number
+  heightStep: number
+  /** 옆 칸과의 높이 차가 이보다 크면(m) 넘어갈 수 없다 */
+  maxStep: number
+  /** 칸마다: 1이면 바닥이 있다(걸을 수 없는 차도나 물 위도 포함. 카메라가 땅속으로 들어가지 않게 하는 데 쓴다) */
+  hasGround: Uint8Array
   /** 칸마다: 1이면 건물 안이나 두꺼운 벽 (카메라가 들어가면 안 되는 곳) */
   solid: Uint8Array
   /** 걸을 수 있는 칸의 번호 목록 (아무 자리나 고를 때 쓴다) */
@@ -39,11 +75,29 @@ export const SPAWN_POINT = { x: 0, z: 0 }
 /** 격자 지도를 읽어 들인다. 3D 화면을 띄우기 전에 한 번 부른다. */
 export async function loadWalkArea(baseUrl: string): Promise<void> {
   const meta = await (await fetch(`${baseUrl}models/walk.json`)).json()
-  const bytes = new Uint8Array(await (await fetch(`${baseUrl}models/walk.bin`)).arrayBuffer())
+  // 그림의 색 값을 숫자 그대로 읽어야 하므로, 색 보정과 투명도 처리를 끄고 푼다.
+  const blob = await (await fetch(`${baseUrl}models/walk.png`)).blob()
+  const bitmap = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
+  const canvas = document.createElement('canvas')
+  canvas.width = meta.width
+  canvas.height = meta.height
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+  ctx.drawImage(bitmap, 0, 0)
+  const pixels = ctx.getImageData(0, 0, meta.width, meta.height).data
   const cells = meta.width * meta.height
-  const mask = bytes.subarray(0, cells)
+  const mask = new Uint8Array(cells)
+  const solid = new Uint8Array(cells)
+  const hasGround = new Uint8Array(cells)
+  const heightCode = new Uint8Array(cells)
   const open: number[] = []
-  for (let i = 0; i < cells; i++) if (mask[i]) open.push(i)
+  for (let i = 0; i < cells; i++) {
+    heightCode[i] = pixels[i * 4]
+    const flags = pixels[i * 4 + 1]
+    mask[i] = flags & 1
+    solid[i] = (flags >> 1) & 1
+    hasGround[i] = (flags >> 2) & 1
+    if (mask[i]) open.push(i)
+  }
   grid = {
     minX: meta.minX,
     minZ: meta.minZ,
@@ -51,12 +105,26 @@ export async function loadWalkArea(baseUrl: string): Promise<void> {
     width: meta.width,
     height: meta.height,
     mask,
-    heightCm: bytes.subarray(cells, cells * 2),
-    solid: bytes.subarray(cells * 2, cells * 3),
+    heightCode,
+    heightBase: meta.heightBase,
+    heightStep: meta.heightStep,
+    maxStep: meta.maxStep ?? 0.5,
+    hasGround,
+    solid,
     openCells: Uint32Array.from(open),
   }
   SPAWN_POINT.x = meta.spawn[0]
   SPAWN_POINT.z = meta.spawn[1]
+  walkMeta.stairs = meta.stairs ?? []
+  walkMeta.crosswalks = meta.crosswalks ?? []
+  walkMeta.districts = meta.districts ?? {}
+  walkMeta.channel = meta.channel ?? [0, 0, 0, 0]
+}
+
+/** 걷는 구역 지도가 덮는 네모 [minX, maxX, minZ, maxZ] */
+export function walkBounds(): [number, number, number, number] {
+  if (!grid) return [0, 0, 0, 0]
+  return [grid.minX, grid.minX + grid.width * grid.cell, grid.minZ, grid.minZ + grid.height * grid.cell]
 }
 
 /** 나무처럼 늘 그 자리에 있는 장애물을 등록한다. */
@@ -84,10 +152,45 @@ export function isSolid(x: number, z: number): boolean {
   return i >= 0 && grid!.solid[i] === 1
 }
 
-/** 그 자리의 바닥 높이(m) */
+/** 그 자리의 바닥 높이(m). 길은 0 근처, 청계천 물가는 -4.5m와 -6.5m다 */
 export function groundHeight(x: number, z: number): number {
   const i = cellIndex(x, z)
-  return i >= 0 ? grid!.heightCm[i] / 100 : 0
+  return i >= 0 ? grid!.heightBase + grid!.heightCode[i] * grid!.heightStep : 0
+}
+
+/**
+ * 그 자리의 땅이 주어진 높이보다 위에 있는지 (카메라가 땅속이나 축대 속으로 들어가지 않게 하는 데 쓴다).
+ * 물가에 내려가 있을 때, 머리 위의 길은 카메라에게는 벽이다.
+ */
+export function terrainAbove(x: number, z: number, y: number): boolean {
+  const i = cellIndex(x, z)
+  return i >= 0 && grid!.hasGround[i] === 1 && grid!.heightBase + grid!.heightCode[i] * grid!.heightStep > y
+}
+
+/** 점이 볼록한 네모(귀퉁이 넷, 차례대로) 안에 있는지 */
+export function insideQuad(x: number, z: number, corners: readonly (readonly [number, number])[]): boolean {
+  let sign = 0
+  for (let i = 0; i < corners.length; i++) {
+    const [ax, az] = corners[i]
+    const [bx, bz] = corners[(i + 1) % corners.length]
+    const cross = (bx - ax) * (z - az) - (bz - az) * (x - ax)
+    if (cross !== 0) {
+      if (sign !== 0 && Math.sign(cross) !== sign) return false
+      sign = Math.sign(cross)
+    }
+  }
+  return true
+}
+
+/** 소품을 세우면 안 되는 자리인지: 횡단보도, 계단, 다리처럼 지나다니는 좁은 길목 */
+export function isPassage(x: number, z: number): boolean {
+  for (const crosswalk of walkMeta.crosswalks) if (insideQuad(x, z, crosswalk.corners)) return true
+  for (const stair of walkMeta.stairs) {
+    const minX = Math.min(stair.topX + stair.landing, stair.bottomX) - 1
+    const maxX = Math.max(stair.topX + stair.landing, stair.bottomX) + 1
+    if (x > minX && x < maxX && z > stair.landingMinZ - 1 && z < stair.maxZ + 1) return true
+  }
+  return false
 }
 
 const RING = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)])
@@ -129,16 +232,21 @@ export function moveWithCollision(
   radius: number,
   extra?: readonly RoundObstacle[],
 ): boolean {
-  if (canStand(pos.x + dx, pos.z + dz, radius, extra)) {
+  // 계단은 오르내릴 수 있지만, 축대처럼 높이 차가 큰 곳은 넘어갈 수 없다.
+  const here = groundHeight(pos.x, pos.z)
+  const limit = grid ? grid.maxStep : 0.5
+  const reachable = (x: number, z: number) =>
+    Math.abs(groundHeight(x, z) - here) <= limit && canStand(x, z, radius, extra)
+  if (reachable(pos.x + dx, pos.z + dz)) {
     pos.x += dx
     pos.z += dz
     return true
   }
-  if (dx !== 0 && canStand(pos.x + dx, pos.z, radius, extra)) {
+  if (dx !== 0 && reachable(pos.x + dx, pos.z)) {
     pos.x += dx
     return true
   }
-  if (dz !== 0 && canStand(pos.x, pos.z + dz, radius, extra)) {
+  if (dz !== 0 && reachable(pos.x, pos.z + dz)) {
     pos.z += dz
     return true
   }
@@ -185,7 +293,7 @@ export function forEachOpenCell(stride: number, visit: (x: number, z: number, he
     for (let ix = 0; ix < grid.width; ix += stride) {
       const i = iz * grid.width + ix
       if (grid.mask[i] !== 1) continue
-      visit(grid.minX + (ix + 0.5) * grid.cell, grid.minZ + (iz + 0.5) * grid.cell, grid.heightCm[i] / 100)
+      visit(grid.minX + (ix + 0.5) * grid.cell, grid.minZ + (iz + 0.5) * grid.cell, grid.heightBase + grid.heightCode[i] * grid.heightStep)
     }
   }
 }

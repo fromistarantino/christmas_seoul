@@ -19,6 +19,7 @@ import {
   type HemisphereLight,
   type Sprite,
 } from 'three'
+import { world } from '../world/worldState'
 import { env } from './env'
 import { introExposure } from './intro'
 import { warmUniforms } from './warmLight'
@@ -32,7 +33,10 @@ const SKY_RADIUS = 900
  */
 const LIGHT_SCALE = Math.PI
 /** 그림자를 만드는 빛이 바라보는 중심점 */
+/** 그림자를 만드는 범위의 가운데. 걷는 구역이 넓어서, 내 캐릭터를 따라 띄엄띄엄 옮겨 간다 */
 const LIGHT_TARGET = new Vector3(-25, 0, 30)
+/** 그림자 범위를 이만큼(m)씩 끊어서 옮긴다(조금씩 계속 움직이면 그림자 가장자리가 일렁인다) */
+const SHADOW_SNAP = 12
 
 // ---------- 하늘 돔: 머리 위를 덮는 큰 구 ----------
 
@@ -297,6 +301,16 @@ export function Atmosphere() {
     if (keyLight.current) {
       const activeDir = sunDir.y >= moonDir.y ? sunDir : moonDir
       const height = MathUtils.smoothstep(activeDir.y, 0.0, 0.12)
+      // 그림자 범위는 내 캐릭터가 있는 곳을 따라간다.
+      const me = world.getCharacters().find((c) => c.isLocal)
+      if (me) {
+        const tx = Math.round(me.x / SHADOW_SNAP) * SHADOW_SNAP
+        const tz = Math.round(me.z / SHADOW_SNAP) * SHADOW_SNAP
+        if (tx !== LIGHT_TARGET.x || tz !== LIGHT_TARGET.z) {
+          LIGHT_TARGET.set(tx, 0, tz)
+          gl.shadowMap.needsUpdate = true
+        }
+      }
       keyLight.current.position.copy(activeDir).multiplyScalar(220).add(LIGHT_TARGET)
       keyLight.current.target.position.copy(LIGHT_TARGET)
       keyLight.current.target.updateMatrixWorld()
@@ -383,7 +397,7 @@ export function Atmosphere() {
         shadow-bias={-0.0004}
         shadow-normalBias={0.05}
       >
-        <orthographicCamera attach="shadow-camera" args={[-115, 115, 115, -115, 1, 600]} />
+        <orthographicCamera attach="shadow-camera" args={[-90, 90, 90, -90, 1, 600]} />
       </directionalLight>
     </>
   )
