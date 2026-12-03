@@ -74,6 +74,15 @@ let retryTimer = 0
 let pingTimer = 0
 let bestRoundTrip = Infinity
 const sent = { x: NaN, z: NaN, h: NaN, atMs: 0 }
+/** 연결이 안 될 때 원인을 찾기 위한 기록 (주소 뒤에 ?debug=1 을 붙이면 화면에 보인다) */
+const trace = {
+  /** 연결을 시도한 횟수 */
+  attempts: 0,
+  /** 이번 시도에서 서버까지 길이 열렸는지 */
+  opened: false,
+  /** 마지막으로 끊겼을 때 서버(또는 브라우저)가 알려 준 번호와 이유 */
+  lastClose: null as { code: number; reason: string; opened: boolean } | null,
+}
 
 function send(message: Record<string, unknown>) {
   if (socket && socket.readyState === WebSocket.OPEN && welcomed) socket.send(JSON.stringify(message))
@@ -172,6 +181,8 @@ function onMessage(text: string) {
 
 function open() {
   if (!SERVER_URL || !local) return
+  trace.attempts++
+  trace.opened = false
   try {
     socket = new WebSocket(SERVER_URL)
   } catch {
@@ -179,6 +190,7 @@ function open() {
     return
   }
   socket.addEventListener('open', () => {
+    trace.opened = true
     // 첫 신호: 차림과 지금 선 자리. 그 밖의 정보는 보내지 않는다.
     socket?.send(JSON.stringify({ type: 'hello', look: local!.look, x: local!.x, z: local!.z, h: local!.heading }))
     window.clearInterval(pingTimer)
@@ -188,7 +200,8 @@ function open() {
   socket.addEventListener('message', (event) => {
     if (typeof event.data === 'string') onMessage(event.data)
   })
-  socket.addEventListener('close', () => {
+  socket.addEventListener('close', (event) => {
+    trace.lastClose = { code: event.code, reason: event.reason, opened: trace.opened }
     // 끊겼다: 다른 사람들을 치우고 혼자 접속한 상태로 돌아간 뒤, 조금 있다가 다시 잇는다.
     window.clearInterval(pingTimer)
     const wasOnline = welcomed
@@ -228,6 +241,13 @@ export const remote = {
 
   isAdmin(): boolean {
     return admin
+  },
+
+  /** 연결 상태를 자세히 알려 준다 (원인을 찾을 때 쓴다) */
+  getTrace() {
+    let others = 0
+    for (const c of listCharacters()) if (c.id.startsWith(PREFIX)) others++
+    return { enabled: SERVER_URL !== '', online: welcomed, others, attempts: trace.attempts, opened: trace.opened, lastClose: trace.lastClose }
   },
 
   getAdminAnswer() {

@@ -1,0 +1,45 @@
+/**
+ * 연결 상태 안내 (확인용). 주소 뒤에 ?debug=1 을 붙였을 때만 화면 위쪽에 나온다.
+ * 다른 사람과 만나지지 않을 때, 어디에서 막혔는지 알려 준다.
+ */
+import { useEffect, useState } from 'react'
+import { world } from '../world/worldState'
+
+/** 주소에 ?debug 가 붙어 있는지 */
+export function isDebugMode(): boolean {
+  return new URLSearchParams(window.location.search).has('debug')
+}
+
+/** 서버가 연결을 끊으면서 알려 준 이유를 풀어 쓴다 */
+const REASONS: Record<string, string> = {
+  origin: '서버가 이 사이트 주소를 허락하지 않았어요 (서버의 ALLOWED_ORIGINS 설정)',
+  hello: '서버가 입장 신호를 받아들이지 않았어요',
+  'too many': '같은 곳에서 너무 많이 접속했어요',
+  flood: '신호를 너무 많이 보내서 끊겼어요',
+}
+
+function describe(): string {
+  const t = world.getConnectionTrace()
+  if (!t.enabled) return '혼자 접속하는 버전이에요 (이 화면에는 서버 주소가 들어 있지 않아요. Ctrl+F5로 새로 받아 보세요)'
+  if (t.online) return `서버에 연결됨 · 같은 방의 다른 사람 ${t.others}명`
+  const tries = `${t.attempts}번째 시도`
+  if (!t.lastClose) return `서버에 연결하는 중… (${tries})`
+  if (!t.lastClose.opened) {
+    return `서버까지 길이 열리지 않았어요 (${tries}, 번호 ${t.lastClose.code}). 서버가 깨어나는 중이거나, 이 네트워크가 실시간 연결을 막고 있어요`
+  }
+  const reason = REASONS[t.lastClose.reason] ?? `이유: ${t.lastClose.reason || '알 수 없음'}`
+  return `서버가 연결을 끊었어요 (${tries}, 번호 ${t.lastClose.code}). ${reason}`
+}
+
+export function ConnectionStatus() {
+  const [text, setText] = useState(describe)
+  useEffect(() => {
+    const timer = window.setInterval(() => setText(describe()), 500)
+    return () => window.clearInterval(timer)
+  }, [])
+  return (
+    <div className="connection-status" role="status">
+      {text}
+    </div>
+  )
+}

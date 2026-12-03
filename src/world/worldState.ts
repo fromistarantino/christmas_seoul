@@ -470,6 +470,11 @@ export const world = {
     return remote.enabled
   },
 
+  /** 연결 상태의 자세한 기록 (원인을 찾을 때 쓴다) */
+  getConnectionTrace() {
+    return remote.getTrace()
+  },
+
   /** 지금 방 서버에 이어져 있는지 */
   isOnline(): boolean {
     return remote.isOnline()

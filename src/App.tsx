@@ -30,6 +30,7 @@ import { Stairs } from './scene/props/Stairs'
 import { Steam } from './scene/props/Steam'
 import { Water } from './scene/props/Water'
 import { StringLights } from './scene/props/StringLights'
+import { ConnectionStatus, isDebugMode } from './ui/ConnectionStatus'
 import { KeyHints } from './ui/KeyHints'
 import { LoadingScreen } from './ui/LoadingScreen'
 import { MusicCredits } from './ui/MusicCredits'
@@ -156,6 +157,9 @@ export default function App() {
       <TimeIcon />
       <KeyHints />
       <MusicCredits />
+
+      {/* 확인용: 주소 뒤에 ?debug=1 을 붙이면 서버 연결 상태를 알려 준다 */}
+      {isDebugMode() && <ConnectionStatus />}
 
       {/* 숨겨진 관리자 패널: 주소 뒤에 ?admin=1 을 붙였을 때만 나온다 */}
       {isAdminMode() && <AdminPanel />}

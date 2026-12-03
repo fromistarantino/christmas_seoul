@@ -539,3 +539,20 @@ body,
   font-size: 11px;
   color: rgba(255, 255, 255, 0.5);
 }
+
+/* 연결 상태 안내 (?debug=1 일 때만) */
+.connection-status {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(70vw, 720px);
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: rgba(22, 30, 62, 0.72);
+  color: #fff4dc;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+  user-select: text;
+}
