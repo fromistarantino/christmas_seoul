@@ -18,6 +18,8 @@ export interface Interactable {
   label: string
   /** 종류마다 쓰는 번호 (몇 번째 상자인지 등) */
   index: number
+  /** 종류마다 쓰는 이름표 (뒷자리에 탈 때: 운전하는 캐릭터) */
+  ref?: string
 }
 
 const fixed: Interactable[] = []

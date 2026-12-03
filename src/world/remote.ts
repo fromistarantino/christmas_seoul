@@ -5,7 +5,7 @@
  * 이 파일은 월드 상태의 안쪽에서만 쓴다. 화면 코드는 여전히 worldState만 바라본다.
  *
  * 주고받는 것
- *  - 보내기: 내 위치(1초에 10번, 바뀌었을 때만), 몸짓, 눈사람 짓기, 자리 쓰기, 음식 받기
+ *  - 보내기: 내 위치(1초에 10번, 바뀌었을 때만), 몸짓, 눈사람 짓기, 자리 쓰기, 음식 받기, 자전거 타기와 내리기
  *  - 받기: 같은 방 사람들의 위치와 몸짓, 눈사람 목록, 세계의 상태(시간, 날씨, 음악, 자정 이벤트)
  * 채팅과 계정이 없고 개인정보를 보내지 않는다. 서버가 붙여 주는 이름표는 접속 순서의 번호일 뿐이다.
  * 닉네임은 글자가 아니라 낱말의 번호 두 개로 오간다(nicknames.ts). 직접 지은 글자는 보낼 수 없다.
@@ -20,7 +20,9 @@ import {
   type CharacterLook,
   type CharacterState,
   type GestureType,
+  type RideKind,
 } from './characters'
+import { forgetRider, setRide } from './bikes'
 import { markGiftOpened } from './gifts'
 import { toNameCode } from './nicknames'
 import type { FoodKind } from './places'
@@ -50,6 +52,8 @@ interface NetCharacter {
   holding: FoodKind | null
   holdingUntilMs: number
   smileUntilMs?: number
+  ride?: RideKind | null
+  rideWith?: string | null
 }
 
 export interface RemoteHandlers {
@@ -60,6 +64,8 @@ export interface RemoteHandlers {
   onCorrection(x: number, z: number): void
   /** 앉으려던 자리가 이미 찼다 */
   onSpotDenied(): void
+  /** 타려던 자전거의 뒷자리가 이미 찼다 */
+  onRideDenied(): void
   /** 연결 상태나 관리자 권한이 바뀌었다 */
   onStatus(): void
 }
@@ -71,6 +77,9 @@ let socket: WebSocket | null = null
 let handlers: RemoteHandlers | null = null
 let local: CharacterState | null = null
 let welcomed = false
+/** 서버가 붙여 준 내 이름표와, 서버가 알려 준 판 번호(자전거를 아는 서버인지 가리는 데 쓴다) */
+let myId = ''
+let serverVersion = 0
 let admin = false
 /** 관리자 비밀번호 확인의 마지막 결과: 아직 안 물어봄 / 맞음 / 틀림 / 잠시 뒤에 다시 */
 let adminAnswer: 'none' | 'ok' | 'wrong' | 'wait' = 'none'
@@ -97,7 +106,19 @@ function toState(c: NetCharacter): CharacterState {
   // 받은 차림은 그대로 믿지 않고, 닉네임의 번호가 맞는 값인지 한 번 더 본다.
   const name = toNameCode(c.look?.name)
   const look: CharacterLook = { scarfColor: c.look.scarfColor, hatColor: c.look.hatColor, ...(name && { name }) }
-  return { ...c, look, id: PREFIX + c.id, isLocal: false }
+  const ride = toRide(c.ride)
+  return { ...c, look, id: PREFIX + c.id, isLocal: false, ride, rideWith: ride === 'back' ? toLocalId(c.rideWith) : null }
+}
+
+/** 받은 값이 자전거를 타는 모습이 맞는지 본다 */
+function toRide(value: unknown): RideKind | null {
+  return value === 'solo' || value === 'tandem' || value === 'back' ? value : null
+}
+
+/** 서버의 이름표를 이 화면에서 쓰는 이름표로 바꾼다 (나 자신이면 'me') */
+function toLocalId(id: unknown): string | null {
+  if (typeof id !== 'string' || id === '') return null
+  return id === myId ? (local?.id ?? null) : PREFIX + id
 }
 
 function removeRemoteCharacters() {
@@ -114,6 +135,8 @@ function onMessage(text: string) {
   switch (message.type) {
     case 'welcome': {
       setClockOffset(message.now - Date.now())
+      myId = typeof message.id === 'string' ? message.id : ''
+      serverVersion = Number.isInteger(message.v) ? message.v : 0
       welcomed = true
       retryMs = 2000
       removeRemoteCharacters()
@@ -127,7 +150,19 @@ function onMessage(text: string) {
       addCharacter(toState(message.character))
       break
     case 'leave':
+      forgetRider(PREFIX + message.id, worldNow())
       removeCharacter(PREFIX + message.id)
+      break
+    case 'ride': {
+      // 누군가 자전거에 타거나 내렸다. 내 이름표로 오면, 운전하던 사람이 내려서 나도 내리게 된 것이다.
+      const c = message.id === myId ? local : getCharacter(PREFIX + message.id)
+      if (!c) break
+      const ride = toRide(message.kind)
+      setRide(c, ride, ride === 'back' ? toLocalId(message.with) : null, worldNow())
+      break
+    }
+    case 'ride-denied':
+      handlers?.onRideDenied()
       break
     case 'moves':
       // 위치는 1초에 10번 온다. 화면은 이 값을 부드럽게 따라가며 사이를 메운다.
@@ -306,6 +341,16 @@ export const remote = {
 
   sendSmile() {
     send({ type: 'smile' })
+  },
+
+  /** 자전거에 타거나(1인용, 2인용의 앞, 뒷자리) 내린다(null). 뒷자리는 운전하는 사람의 이름표를 함께 보낸다 */
+  sendRide(kind: RideKind | null, withId: string | null) {
+    send({ type: 'ride', kind, ...(withId && { with: withId.startsWith(PREFIX) ? withId.slice(PREFIX.length) : withId }) })
+  },
+
+  /** 이어진 서버가 자전거의 빠르기를 받아 주는지 (예전 서버는 달리기보다 빠르면 되돌린다) */
+  allowsBikeSpeed(): boolean {
+    return !welcomed || serverVersion >= 2
   },
 
   sendBuild(x: number, z: number, h: number) {

@@ -306,6 +306,38 @@ export function photoZonePoint(zone: PhotoZonePlace, side: number, forward: numb
   }
 }
 
+/**
+ * 자전거 대여소: 거치대에 1인용 자전거 몇 대와 2인용 자전거 한 대가 서 있다.
+ * 스페이스로 빌려 타고, 내리면 자전거는 사라진다. heading은 세워 둔 자전거의 앞바퀴가 향하는 방향
+ */
+export interface BikeRackPlace {
+  x: number
+  z: number
+  heading: number
+}
+
+export const BIKE_RACKS: BikeRackPlace[] = [
+  // 처음 들어오는 광장의 동쪽
+  { x: 2, z: -10, heading: (Math.PI * 5) / 4 },
+  // 상가 골목 마당
+  { x: 50, z: 86, heading: (Math.PI * 5) / 4 },
+  // 오간수교 북쪽 길목
+  { x: -24, z: 128, heading: (Math.PI * 7) / 4 },
+  // 상가 골목의 동쪽 끝
+  { x: 104, z: 94, heading: NORTH },
+]
+
+/** 거치대의 생김새: 1인용 자전거가 서는 자리(옆으로 몇 m), 2인용이 서는 자리, 안내판의 자리 */
+export const BIKE_RACK = { soloSides: [-1.5, -0.9, -0.3], tandemSide: 0.75, signSide: 1.8, halfWidth: 2.05 }
+
+/** 대여소 안의 한 점(옆으로 side, 앞으로 forward)을 세계의 자리로 옮긴다 */
+export function bikeRackPoint(rack: BikeRackPlace, side: number, forward: number): { x: number; z: number } {
+  return {
+    x: rack.x + Math.cos(rack.heading) * side + Math.sin(rack.heading) * forward,
+    z: rack.z - Math.sin(rack.heading) * side + Math.cos(rack.heading) * forward,
+  }
+}
+
 /** 빛 터널의 생김새: 아치의 수, 간격(m), 안쪽 반지름(m), 기둥의 높이(m) */
 export const TUNNEL = { arches: 9, gap: 1.25, radius: 1.75, legHeight: 0.85 }
 /** 초승달에 앉는 자리의 높이(m) */
@@ -493,6 +525,11 @@ export function hubObstacles(): { x: number; z: number; radius: number }[] {
       for (const side of [-1.1, -0.55, 0, 0.55, 1.1]) list.push({ ...photoZonePoint(zone, side, 0), radius: 0.36 })
     }
   }
+  for (const rack of BIKE_RACKS) {
+    // 세워 둔 자전거들과 안내판: 줄지어 선 작은 원들로 막는다
+    for (const side of [-1.55, -0.8, -0.05, 0.75, 1.75]) list.push({ ...bikeRackPoint(rack, side, 0), radius: 0.55 })
+    list.push({ ...bikeRackPoint(rack, BIKE_RACK.tandemSide, -0.8), radius: 0.45 })
+  }
   for (const bench of BENCHES) {
     const sideX = Math.cos(bench.heading)
     const sideZ = -Math.sin(bench.heading)
@@ -532,6 +569,7 @@ export function hubClearZones(): { x: number; z: number; radius: number }[] {
     ...STOVES.map((stove) => ({ ...stove, radius: 3 })),
     ...GIFT_BOXES.map((box) => ({ ...box, radius: 2 })),
     ...PHOTO_ZONES.map((zone) => ({ x: zone.x, z: zone.z, radius: zone.kind === 'tunnel' ? 7.5 : 4.5 })),
+    ...BIKE_RACKS.map((rack) => ({ x: rack.x, z: rack.z, radius: 4 })),
     ...TABLES.map((table) => ({ x: table.x, z: table.z, radius: 2.5 })),
     ...STAGES.map((stage) => ({ x: stage.x, z: stage.z, radius: stage.layout === 'arc' ? 5.5 : 5 })),
     ...BENCHES.map((b) => ({ x: b.x, z: b.z, radius: 2 })),

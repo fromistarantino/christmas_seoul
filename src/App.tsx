@@ -28,6 +28,7 @@ import { GiftBoxes } from './scene/props/GiftBoxes'
 import { Hubs } from './scene/props/Hubs'
 import { LampPosts } from './scene/props/LampPosts'
 import { PhotoZones } from './scene/props/PhotoZones'
+import { Bikes } from './scene/props/Bikes'
 import { Stairs } from './scene/props/Stairs'
 import { Steam } from './scene/props/Steam'
 import { Water } from './scene/props/Water'
@@ -138,6 +139,7 @@ export default function App() {
           <Hubs />
           <GiftBoxes />
           <PhotoZones />
+          <Bikes />
           <Buses />
           <Suspense fallback={null}>
             <Cars />

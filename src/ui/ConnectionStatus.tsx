@@ -40,6 +40,7 @@ const BLOCKS: Record<BlockReason, string> = {
   step: '높이 차이(축대, 턱)',
   snowman: '눈사람',
   server: '서버가 자리를 되돌림',
+  stairs: '계단(자전거로는 갈 수 없음)',
 }
 
 /** 지금 선 자리와, 마지막으로 막힌 이유 */

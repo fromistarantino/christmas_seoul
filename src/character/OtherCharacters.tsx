@@ -2,9 +2,11 @@
  * 다른 캐릭터들: 월드 상태에 있는 '내가 아닌' 캐릭터를 모두 그린다.
  * 지금은 NPC이고, 동시 접속이 되면 다른 접속자들이 같은 방식으로 그려진다.
  */
-import { useMemo, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { MathUtils, type Group } from 'three'
+import { RiddenBike } from '../scene/props/Bikes'
+import { clearShown, getShown, pedalTurn, rearSeatOf, setShown } from '../world/bikes'
 import { groundHeight } from '../world/walkArea'
 import { world, type CharacterState } from '../world/worldState'
 import { Character, createMotion } from './Character'
@@ -22,7 +24,8 @@ function OtherCharacter({ character }: { character: CharacterState }) {
   const motion = useMemo(createMotion, [])
   const feel = useMemo(createFeel, [])
   const lastStep = useRef(0)
-  const shown = useRef({ x: character.x, z: character.z, heading: character.heading })
+  const shown = useRef({ x: character.x, z: character.z, heading: character.heading, track: 0 })
+  useEffect(() => () => clearShown(character.id), [character.id])
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05)
@@ -30,20 +33,52 @@ function OtherCharacter({ character }: { character: CharacterState }) {
     // 전해 받은 위치를 부드럽게 따라간다(위치가 띄엄띄엄 들어와도 매끄럽게 보인다).
     const beforeX = s.x
     const beforeZ = s.z
-    s.x = MathUtils.damp(s.x, character.x, 12, dt)
-    s.z = MathUtils.damp(s.z, character.z, 12, dt)
-    const turn = Math.atan2(Math.sin(character.heading - s.heading), Math.cos(character.heading - s.heading))
-    s.heading += turn * Math.min(dt * 8, 1)
+    const beforeHeading = s.heading
+    // 2인용 자전거의 뒷자리에 탄 사람은, 운전하는 사람이 화면에 보이는 자리를 그대로 따라간다.
+    const driverPose = character.ride === 'back' && character.rideWith ? getShown(character.rideWith) : undefined
+    if (driverPose) {
+      const seat = rearSeatOf(driverPose)
+      s.x = seat.x
+      s.z = seat.z
+      s.heading = driverPose.heading
+    } else {
+      s.x = MathUtils.damp(s.x, character.x, 12, dt)
+      s.z = MathUtils.damp(s.z, character.z, 12, dt)
+      const turn = Math.atan2(Math.sin(character.heading - s.heading), Math.cos(character.heading - s.heading))
+      s.heading += turn * Math.min(dt * 8, 1)
+    }
 
     // 실제로 움직인 거리로 걷는 모습을 만든다.
     const moved = Math.hypot(s.x - beforeX, s.z - beforeZ)
-    // 다른 사람이 달리는지는 따로 전해 받지 않고, 움직이는 빠르기로 안다.
-    motion.run = MathUtils.damp(motion.run, moved / dt > RUN_ABOVE ? 1 : 0, 5, dt)
-    motion.stride += (moved * Math.PI) / MathUtils.lerp(STEP_LENGTH, RUN_STEP_LENGTH, motion.run)
-    motion.walk = MathUtils.damp(motion.walk, moved / dt > 0.3 ? 1 : 0, 10, dt)
-
-    const walking = moved / dt > 0.3
-    syncMotion(motion, feel, character, worldNow(), dt, walking)
+    const riding = !!character.ride
+    const walking = moved / dt > 0.3 && !riding
+    if (riding) {
+      // 자전거: 걷는 모습 대신 페달을 밟고, 도는 쪽으로 몸이 기운다.
+      motion.run = 0
+      motion.roll += moved
+      if (driverPose) {
+        motion.stride = driverPose.stride
+        motion.lean = driverPose.lean
+      } else {
+        if (moved / dt > 0.8) motion.stride += pedalTurn(moved)
+        const turned = Math.atan2(Math.sin(s.heading - beforeHeading), Math.cos(s.heading - beforeHeading))
+        motion.lean = MathUtils.damp(motion.lean, MathUtils.clamp((-turned / dt) * (moved / dt) * 0.022, -0.3, 0.3), 6, dt)
+        // 눈 위에 바퀴 자국을 남긴다.
+        s.track += moved
+        if (s.track > 0.45) {
+          s.track = 0
+          world.addFootprint(s.x - Math.sin(s.heading) * 0.5, s.z - Math.cos(s.heading) * 0.5, s.heading)
+        }
+      }
+    } else {
+      // 다른 사람이 달리는지는 따로 전해 받지 않고, 움직이는 빠르기로 안다.
+      motion.run = MathUtils.damp(motion.run, moved / dt > RUN_ABOVE ? 1 : 0, 5, dt)
+      motion.stride += (moved * Math.PI) / MathUtils.lerp(STEP_LENGTH, RUN_STEP_LENGTH, motion.run)
+      motion.lean = 0
+    }
+    motion.walk = MathUtils.damp(motion.walk, walking ? 1 : 0, 10, dt)
+    syncMotion(motion, feel, character, worldNow(), dt, walking || (riding && moved / dt > 0.5))
+    setShown(character.id, s.x, s.z, s.heading, motion.stride, motion.roll, motion.lean)
 
     // 걸음마다 눈 위에 발자국을 찍는다.
     const step = Math.floor(motion.stride / Math.PI)
@@ -57,13 +92,14 @@ function OtherCharacter({ character }: { character: CharacterState }) {
 
     if (group.current) {
       group.current.position.set(s.x, groundHeight(s.x, s.z), s.z)
-      group.current.rotation.y = s.heading
+      group.current.rotation.set(0, s.heading, riding ? motion.lean : 0)
     }
   })
 
   return (
     <group ref={group} position={[character.x, 0, character.z]} rotation-y={character.heading}>
       <Character look={character.look} motion={motion} />
+      <RiddenBike character={() => character} drive={motion} />
     </group>
   )
 }

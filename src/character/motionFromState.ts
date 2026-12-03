@@ -44,6 +44,8 @@ export function syncMotion(
   motion.gesture = world.getActiveGesture(character, nowMs)
   motion.gestureTime = motion.gesture ? (nowMs - character.gestureStartedMs) / 1000 : 0
   motion.smile = isSmiling(character, nowMs) ? 1 : 0
+  // 자전거: 안장에 앉아 손잡이를 잡는다.
+  motion.ride = character.ride ? 1 : 0
 
   const spot = getSpot(character.spotId)
   motion.pose = !spot || spot.kind === 'pose' ? 'none' : spot.kind === 'seat' ? 'sit' : spot.kind === 'warm' ? 'warm' : 'play'

@@ -17,6 +17,9 @@ export interface CharacterLook {
 /** 몸짓의 종류: 손 흔들기, 인사(꾸벅), 눈사람 만들기 */
 export type GestureType = 'wave' | 'bow' | 'build'
 
+/** 자전거를 타는 모습: 1인용 / 2인용의 앞자리(운전) / 2인용의 뒷자리 */
+export type RideKind = 'solo' | 'tandem' | 'back'
+
 /** 각 몸짓이 이어지는 시간(초) */
 export const GESTURE_SECONDS: Record<GestureType, number> = { wave: 1.8, bow: 1.5, build: 3 }
 
@@ -45,6 +48,10 @@ export interface CharacterState {
   holdingUntilMs: number
   /** 이 시각까지 웃는다 (R 키). 없거나 지났으면 웃지 않는다. 손을 흔드는 동안에도 웃는다 */
   smileUntilMs?: number
+  /** 자전거를 타고 있으면 그 모습. 타고 있지 않으면 없거나 null */
+  ride?: RideKind | null
+  /** 2인용의 뒷자리에 탔을 때: 앞에서 운전하는 캐릭터의 이름표 */
+  rideWith?: string | null
 }
 
 /** 목도리와 모자에 쓰는 색 */

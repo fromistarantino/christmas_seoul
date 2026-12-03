@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import {
   AdditiveBlending,
+  Color,
   MathUtils,
   Plane,
   Raycaster,
@@ -18,12 +19,28 @@ import { audioEngine } from '../audio/audioEngine'
 import { Character, createMotion } from '../character/Character'
 import { createFeel, syncMotion } from '../character/motionFromState'
 import { input } from '../input/input'
+import { env } from '../scene/env'
 import { introCameraPull } from '../scene/intro'
+import { RiddenBike } from '../scene/props/Bikes'
+import { requestSpot } from '../scene/warmLight'
+import {
+  BIKE_SPEED,
+  BIKE_TURN_SPEED,
+  getShown,
+  OLD_SERVER_BIKE_SPEED,
+  pedalTurn,
+  rearSeatOf,
+  setShown,
+  TANDEM_PAIR_SPEED,
+  TANDEM_SPEED,
+} from '../world/bikes'
 import { randomLook } from '../world/characters'
 import {
+  canStand,
   clearLine,
   findPath,
   groundHeight,
+  isOnStairs,
   isSolid,
   lastMoveBlock,
   moveWithCollision,
@@ -65,6 +82,9 @@ const TILT_SPEED = 0.9
 /** 카메라 높낮이 각도의 한계 (라디안) */
 const PITCH_MIN = -0.34
 const PITCH_MAX = 1.15
+
+/** 자전거의 앞등이 길에 드리우는 빛의 색 */
+const BIKE_LAMP = new Color('#ffe2b0')
 
 /** 두 각도 사이의 가장 짧은 회전량 (-파이 ~ +파이) */
 function shortestAngle(from: number, to: number): number {
@@ -127,6 +147,9 @@ export function Player() {
     /** 줌으로 고른 거리와, 그 값을 부드럽게 따라가는 거리 */
     zoomGoal: CAMERA_DISTANCE,
     zoomShown: CAMERA_DISTANCE,
+    /** 자전거: 지금 빠르기(m/s)와, 마지막 바퀴 자국을 찍은 뒤 간 거리(m) */
+    rideSpeed: 0,
+    rideTrack: 0,
     /** 불꽃놀이가 시작될 때 시점을 들어 올리는 연출에 쓰는 값 */
     fireworksSeen: false,
     liftPitchUntil: 0,
@@ -198,19 +221,41 @@ export function Player() {
     }
     let spot = world.getLocalSpot()
 
+    // 자전거에서 내린다. 뒷자리에서 내릴 때는 자전거의 옆으로 내려선다.
+    const dismount = () => {
+      const wasBack = me?.ride === 'back'
+      if (!world.leaveRide()) return
+      s.rideSpeed = 0
+      motion.lean = 0
+      if (!wasBack) return
+      for (const side of [-0.9, 0.9]) {
+        const x = s.position.x + Math.cos(s.heading) * side
+        const z = s.position.z - Math.sin(s.heading) * side
+        if (canStand(x, z, BODY_RADIUS)) {
+          s.position.x = x
+          s.position.z = z
+          return
+        }
+      }
+      snapToWalkable(s.position, BODY_RADIUS)
+    }
+
     // 2) 몸짓 키와 자리 쓰기 키
     for (const action of input.consumeActions()) {
       if (action === 'use') {
         if (spot) {
           standUp()
           spot = null
+        } else if (me?.ride) {
+          dismount()
         } else {
-          // 가까운 것을 쓴다: 선물 상자 열기, 또는 자리 쓰기(앉기, 손 쬐기, 음식 받기, 연주하기)
+          // 가까운 것을 쓴다: 선물 상자 열기, 자전거 타기, 또는 자리 쓰기(앉기, 손 쬐기, 음식 받기, 연주하기)
           const target = world.getNearbyUse()
           if (target && 'item' in target) {
             if (world.useInteractable(target.item) && me) {
               s.goal = null
               s.heading = me.heading
+              s.rideSpeed = 0
             }
             continue
           }
@@ -223,8 +268,8 @@ export function Player() {
           }
         }
       } else if (action === 'build') {
-        // 앉은 채로는 눈사람을 지을 수 없다.
-        if (!spot && world.buildSnowman()) s.goal = null
+        // 앉은 채로, 자전거를 탄 채로는 눈사람을 지을 수 없다.
+        if (!spot && !me?.ride && world.buildSnowman()) s.goal = null
       } else if (action === 'smile') {
         world.smileLocalCharacter()
       } else {
@@ -234,8 +279,31 @@ export function Player() {
     // 앉아 있거나 연주하는 동안은 그 자리에 머문다. 걸으려 하면 일어난다.
     const seated = !!spot && spot.kind !== 'warm'
 
+    // 2인용 자전거의 뒷자리: 운전하는 사람이 화면에 보이는 자리를 그대로 따라간다. 스스로 움직이지는 않는다.
+    let passenger = false
+    if (me?.ride === 'back') {
+      const driver = me.rideWith ? world.getCharacter(me.rideWith) : undefined
+      if (!driver || driver.ride !== 'tandem') {
+        // 운전하던 사람이 내렸거나 나갔다: 자전거가 사라지고 나도 내린다.
+        dismount()
+      } else {
+        passenger = true
+        const pose = getShown(driver.id)
+        const seat = rearSeatOf(pose ?? driver)
+        s.position.x = seat.x
+        s.position.z = seat.z
+        s.heading = (pose ?? driver).heading
+        if (pose) {
+          motion.stride = pose.stride
+          motion.lean = pose.lean
+        }
+        s.goal = null
+        s.useOnArrival = null
+      }
+    }
+
     // 3) 땅을 클릭하면 그 자리가 목적지가 된다.
-    if (input.consumeClick(scratch.click) && !busy) {
+    if (input.consumeClick(scratch.click) && !busy && !passenger) {
       // 빠르게 두 번 클릭하면 그 자리까지 달려간다.
       const clickedAt = performance.now()
       s.runToGoal = clickedAt - s.lastClickMs < DOUBLE_CLICK_MS
@@ -286,7 +354,7 @@ export function Player() {
     const move = input.getMove(scratch.move)
     let dirX = 0
     let dirZ = 0
-    if (!busy && (move.x !== 0 || move.y !== 0)) {
+    if (!busy && !passenger && (move.x !== 0 || move.y !== 0)) {
       if (spot) {
         standUp()
         spot = null
@@ -298,12 +366,14 @@ export function Player() {
       const forwardZ = -Math.cos(s.cameraYaw)
       dirX = forwardX * move.y + Math.cos(s.cameraYaw) * move.x
       dirZ = forwardZ * move.y - Math.sin(s.cameraYaw) * move.x
-    } else if (!busy && s.goal) {
+    } else if (!busy && !passenger && s.goal) {
+      // 자전거는 제자리에서 돌 수 없어서, 거쳐 갈 점과 목적지에 조금 넉넉하게 닿은 것으로 본다.
+      const loose = me?.ride ? 0.4 : 0
       // 거쳐 갈 점에 닿으면 다음 점으로 넘어간다.
       while (s.path.length > 1) {
         const near = Math.hypot(s.path[0].x - s.position.x, s.path[0].z - s.position.z)
         // 다음 점까지 곧게 갈 수 있게 되면 모퉁이를 끝까지 찍지 않고 넘어간다.
-        if (near < 0.3 || (near < 1.5 && clearLine(s.position.x, s.position.z, s.path[1].x, s.path[1].z, BODY_RADIUS + PATH_MARGIN))) s.path.shift()
+        if (near < 0.3 + loose || (near < 1.5 && clearLine(s.position.x, s.position.z, s.path[1].x, s.path[1].z, BODY_RADIUS + PATH_MARGIN))) s.path.shift()
         else break
       }
       if (s.blockedSeconds > 0.6 && !s.replanned) {
@@ -317,7 +387,7 @@ export function Player() {
       const dx = next ? next.x - s.position.x : 0
       const dz = next ? next.z - s.position.z : 0
       const dist = Math.hypot(dx, dz)
-      if (!next || (s.path.length === 1 && dist < 0.12) || s.blockedSeconds > 0.6) {
+      if (!next || (s.path.length === 1 && dist < 0.12 + loose) || s.blockedSeconds > 0.6) {
         // 도착했거나, 장애물에 막혀 더 갈 수 없다.
         s.goal = null
         s.path = []
@@ -333,9 +403,68 @@ export function Player() {
       }
     }
 
-    const moving = (dirX !== 0 || dirZ !== 0) && !(seated && spot)
+    const driving = me?.ride === 'solo' || me?.ride === 'tandem'
+    const wantMove = dirX !== 0 || dirZ !== 0
+    const moving = wantMove && !(seated && spot) && !driving
     // 달리기: 키보드로 움직일 때는 Shift, 클릭으로 갈 때는 두 번 클릭.
     const running = moving && (s.goal ? s.runToGoal : input.isRunHeld())
+    if (driving && me) {
+      // 자전거: 몸이 향한 쪽으로만 나아가고, 가려는 쪽으로 서서히 방향을 튼다. 서서히 빨라지고 서서히 멈춘다.
+      let top = me.ride === 'solo' ? BIKE_SPEED : world.hasPassenger() ? TANDEM_PAIR_SPEED : TANDEM_SPEED
+      if (!world.allowsBikeSpeed()) top = Math.min(top, OLD_SERVER_BIKE_SPEED)
+      let target = 0
+      let turned = 0
+      if (wantMove) {
+        const diff = shortestAngle(s.heading, Math.atan2(dirX, dirZ))
+        turned = MathUtils.clamp(diff, -BIKE_TURN_SPEED * dt, BIKE_TURN_SPEED * dt)
+        s.heading += turned
+        // 크게 꺾을 때는 속도를 줄여서 좁게 돈다.
+        target = top * Math.max(0.2, Math.cos(diff))
+        // 목적지에 다 와 가면 속도를 줄인다.
+        if (s.goal && s.path.length <= 1) target = Math.min(target, Math.hypot(s.goal.x - s.position.x, s.goal.z - s.position.z) * 2.2 + 0.7)
+      }
+      s.rideSpeed = MathUtils.damp(s.rideSpeed, target, target > s.rideSpeed ? 1.8 : 3.2, dt)
+      if (!wantMove && s.rideSpeed < 0.15) s.rideSpeed = 0
+      const stepLength = s.rideSpeed * dt
+      let moved = 0
+      if (stepLength > 0) {
+        const beforeX = s.position.x
+        const beforeZ = s.position.z
+        const went = moveWithCollision(s.position, Math.sin(s.heading) * stepLength, Math.cos(s.heading) * stepLength, BODY_RADIUS, world.getSnowmanObstacles())
+        if (isOnStairs(s.position.x, s.position.z)) {
+          // 계단은 자전거로 오르내릴 수 없다: 내려서 걸어가야 한다.
+          s.position.x = beforeX
+          s.position.z = beforeZ
+          s.rideSpeed = 0
+          noteBlock('stairs')
+        } else if (!went) {
+          noteBlock(lastMoveBlock())
+        }
+        moved = Math.hypot(s.position.x - beforeX, s.position.z - beforeZ)
+        // 벽에 비스듬히 닿으면 미끄러지며 속도를 잃는다.
+        if (moved < stepLength * 0.5) s.rideSpeed *= 0.85
+        if (s.goal && wantMove) s.blockedSeconds = moved < stepLength * 0.25 ? s.blockedSeconds + dt : 0
+        motion.roll += moved
+        // 발을 구르는 동안에만 페달이 돈다(손을 놓으면 바퀴만 굴러간다).
+        if (wantMove) motion.stride += pedalTurn(moved)
+        // 눈 위에 바퀴 자국을 남긴다.
+        s.rideTrack += moved
+        if (s.rideTrack > 0.45) {
+          s.rideTrack = 0
+          world.addFootprint(s.position.x - Math.sin(s.heading) * 0.5, s.position.z - Math.cos(s.heading) * 0.5, s.heading)
+        }
+      } else if (s.goal && wantMove) {
+        s.blockedSeconds += dt
+      }
+      // 도는 쪽으로 몸과 자전거가 살짝 기운다.
+      const lean = MathUtils.clamp((-turned / dt) * s.rideSpeed * 0.022, -0.3, 0.3)
+      motion.lean = MathUtils.damp(motion.lean, lean, 6, dt)
+      // 밤에는 앞등이 길을 조금 비춘다.
+      requestSpot(s.position.x + Math.sin(s.heading) * 2.4, s.position.y + 0.5, s.position.z + Math.cos(s.heading) * 2.4, 4.5, BIKE_LAMP, env.lampLevel * 0.45)
+    } else if (!passenger) {
+      s.rideSpeed = 0
+      motion.lean = MathUtils.damp(motion.lean, 0, 10, dt)
+    }
     if (moving) {
       const beforeX = s.position.x
       const beforeZ = s.position.z
@@ -357,25 +486,29 @@ export function Player() {
     // 걷기와 서 있기 사이를 부드럽게 오간다.
     motion.walk = MathUtils.damp(motion.walk, moving ? 1 : 0, 10, dt)
     motion.run = MathUtils.damp(motion.run, running ? 1 : 0, 7, dt)
-    if (me) syncMotion(motion, feel, me, now, dt, moving)
+    if (me) syncMotion(motion, feel, me, now, dt, moving || s.rideSpeed > 0.5 || passenger)
 
-    // 발이 땅에 닿는 순간마다 눈 밟는 소리를 내고, 눈 위에 발자국을 찍는다.
+    // 발이 땅에 닿는 순간마다 눈 밟는 소리를 내고, 눈 위에 발자국을 찍는다. (자전거를 타고 있을 때는 아니다)
     const step = Math.floor(motion.stride / Math.PI)
     if (step !== s.lastStep) {
       s.lastStep = step
-      audioEngine.footstep()
-      // 왼발과 오른발이 번갈아 찍힌다.
-      const side = step % 2 === 0 ? 0.11 : -0.11
-      world.addFootprint(s.position.x + Math.cos(s.heading) * side, s.position.z - Math.sin(s.heading) * side, s.heading)
+      if (!me?.ride) {
+        audioEngine.footstep()
+        // 왼발과 오른발이 번갈아 찍힌다.
+        const side = step % 2 === 0 ? 0.11 : -0.11
+        world.addFootprint(s.position.x + Math.cos(s.heading) * side, s.position.z - Math.sin(s.heading) * side, s.heading)
+      }
     }
     audioEngine.setListener(s.position.x, s.position.z, s.cameraYaw)
 
     // 바닥 높이(포장 바닥과 잔디의 턱)를 부드럽게 따라간다.
     s.position.y = MathUtils.damp(s.position.y, groundHeight(s.position.x, s.position.z), 14, dt)
     world.moveLocalCharacter(s.position.x, s.position.z, s.heading)
+    // 뒷자리에 탄 사람이 나를 그대로 따라올 수 있게, 화면에 보이는 자리를 적어 둔다.
+    if (me) setShown(me.id, s.position.x, s.position.z, s.heading, motion.stride, motion.roll, motion.lean)
     if (group.current) {
       group.current.position.copy(s.position)
-      group.current.rotation.y = s.heading
+      group.current.rotation.set(0, s.heading, me?.ride ? motion.lean : 0)
     }
 
     // 5) 목적지 표시: 가는 동안 바닥에 작은 고리가 보인다.
@@ -426,6 +559,7 @@ export function Player() {
     <>
       <group ref={group} position={[SPAWN_POINT.x, 0, SPAWN_POINT.z]} rotation-y={START_HEADING}>
         <Character look={look} motion={motion} />
+        <RiddenBike character={world.getLocalCharacter} drive={motion} />
       </group>
 
       {/* 클릭한 목적지를 알려 주는 고리 */}

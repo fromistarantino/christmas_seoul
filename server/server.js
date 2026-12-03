@@ -4,7 +4,7 @@
  * 하는 일
  *  - 접속자를 방에 넣는다. 방 하나에 최대 30명, 넘치면 새 방을 만든다.
  *  - 모두가 함께 보는 세계의 상태(시간, 날씨, 음악, 눈사람, 자정 이벤트)를 갖고 있다가 알려 준다.
- *  - 접속자의 위치(1초에 10번), 몸짓, 앉기·연주, 손에 든 음식을 같은 방의 다른 사람에게 전한다.
+ *  - 접속자의 위치(1초에 10번), 몸짓, 앉기·연주, 손에 든 음식, 자전거 타기를 같은 방의 다른 사람에게 전한다.
  *  - 이동 속도와 행동의 빈도를 검사해서 이상한 값은 버린다.
  *  - 관리자 비밀번호를 확인한다. 비밀번호는 서버의 환경 변수(ADMIN_PASSWORD)에만 있다.
  *
@@ -43,6 +43,10 @@ const MIDNIGHT_CYCLE = 1180
 const EVENT_SECONDS = 75
 /** 가장 빠른 이동 속도(m/s): 달리기. src/player/Player.tsx의 RUN_SPEED */
 const RUN_SPEED = 3.2
+/** 자전거를 탔을 때의 가장 빠른 속도(m/s). src/world/bikes.ts의 TANDEM_PAIR_SPEED */
+const BIKE_SPEED = 5.4
+/** 서버의 판 번호: 화면이 '자전거를 아는 서버인지' 가리는 데 쓴다 (2 = 자전거) */
+const SERVER_VERSION = 2
 /** 웃기 키를 한 번 누르면 웃는 시간(초). src/world/characters.ts의 SMILE_SECONDS */
 const SMILE_SECONDS = 3
 /** 눈: src/world/worldState.ts와 같은 값 */
@@ -182,6 +186,28 @@ function publicCharacter(client) {
     holding: client.holding,
     holdingUntilMs: client.holdingUntilMs,
     smileUntilMs: client.smileUntilMs,
+    ride: client.ride,
+    rideWith: client.rideWith,
+  }
+}
+
+/** 그 사람이 운전하는 2인용 자전거의 뒷자리에 탄 사람. 없으면 null */
+function passengerOf(driver) {
+  for (const other of driver.room.clients.values()) if (other.ride === 'back' && other.rideWith === driver.id) return other
+  return null
+}
+
+/** 자전거에서 내리게 한다. 운전하던 사람이면 뒷자리의 사람도 함께 내린다(자전거가 사라지므로). 모두에게 알린다 */
+function endRide(client, tellSelf) {
+  if (!client.ride) return
+  const passenger = client.ride === 'tandem' ? passengerOf(client) : null
+  client.ride = null
+  client.rideWith = null
+  broadcast(client.room, { type: 'ride', id: client.id, kind: null }, tellSelf ? null : client)
+  if (passenger) {
+    passenger.ride = null
+    passenger.rideWith = null
+    broadcast(client.room, { type: 'ride', id: passenger.id, kind: null })
   }
 }
 
@@ -221,7 +247,8 @@ const handlers = {
     const dt = Math.min((now - client.movedAt) / 1000, 2)
     // 자리에 앉거나 일어날 때는 몇 미터 옮겨질 수 있다.
     const jump = now < client.jumpAllowedUntil ? 4 : 0
-    const reach = RUN_SPEED * 1.4 * dt + 0.6 + jump
+    // 자전거를 타고 있으면 그만큼 더 빨리 갈 수 있다.
+    const reach = (client.ride ? BIKE_SPEED : RUN_SPEED) * 1.4 * dt + 0.6 + jump
     if (Math.hypot(x - client.x, z - client.z) > reach || !nearWalkable(x, z)) {
       if (allowEvery(client, 'correct', 500, now)) send(client, { type: 'correct', x: client.x, z: client.z })
       return
@@ -286,6 +313,8 @@ const handlers = {
     if (spotId === null) {
       client.spotId = null
     } else {
+      // 자전거를 탄 채로는 앉거나 연주할 수 없다.
+      if (client.ride) return
       if (typeof spotId !== 'string' || !SPOT_ID.test(spotId)) return
       const capacity = SPOT_CAPACITY[spotId.split('-')[0]]
       let count = 0
@@ -320,6 +349,41 @@ const handlers = {
     if (!Number.isInteger(message.index) || message.index < 0 || message.index > 255) return
     if (!allowEvery(client, 'gift', 1500, now)) return
     broadcast(client.room, { type: 'gift', index: message.index, at: now }, client)
+  },
+
+  /**
+   * 자전거에 타기(1인용 solo, 2인용의 앞 tandem, 2인용의 뒷자리 back)와 내리기(null).
+   * 뒷자리는 같은 방에서 가까이 있는, 뒷자리가 빈 2인용에만 탈 수 있다. 0.15초에 한 번까지
+   */
+  ride(client, message, now) {
+    if (!allowEvery(client, 'ride', 150, now)) return
+    const { kind } = message
+    if (kind === null || kind === undefined) {
+      endRide(client, false)
+      // 뒷자리에서 내리면 자전거 옆으로 몇 걸음 옮겨진다.
+      client.jumpAllowedUntil = now + 1500
+      return
+    }
+    if (kind !== 'solo' && kind !== 'tandem' && kind !== 'back') return
+    if (client.ride) endRide(client, false)
+    let driver = null
+    if (kind === 'back') {
+      driver = typeof message.with === 'string' ? client.room.clients.get(message.with) : null
+      const ok =
+        driver && driver !== client && driver.ride === 'tandem' && !passengerOf(driver) && Math.hypot(driver.x - client.x, driver.z - client.z) < 6
+      if (!ok) {
+        send(client, { type: 'ride-denied' })
+        return
+      }
+      client.jumpAllowedUntil = now + 1500
+    }
+    if (client.spotId) {
+      client.spotId = null
+      broadcast(client.room, { type: 'spot', id: client.id, spotId: null, x: client.x, z: client.z, h: client.heading }, client)
+    }
+    client.ride = kind
+    client.rideWith = driver ? driver.id : null
+    broadcast(client.room, { type: 'ride', id: client.id, kind, ...(driver && { with: driver.id }) }, client)
   },
 
   /** 시계 맞추기 */
@@ -367,7 +431,7 @@ const http = createServer((request, response) => {
   let people = 0
   for (const room of rooms.values()) people += room.clients.size
   response.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' })
-  response.end(JSON.stringify({ ok: true, rooms: rooms.size, people }))
+  response.end(JSON.stringify({ ok: true, v: SERVER_VERSION, rooms: rooms.size, people }))
 })
 
 const wss = new WebSocketServer({ server: http, maxPayload: 2048 })
@@ -435,6 +499,8 @@ wss.on('connection', (ws, request) => {
         holding: null,
         holdingUntilMs: 0,
         smileUntilMs: 0,
+        ride: null,
+        rideWith: null,
         movedAt: now,
         jumpAllowedUntil: 0,
         dirty: false,
@@ -446,6 +512,7 @@ wss.on('connection', (ws, request) => {
       send(client, {
         type: 'welcome',
         id: client.id,
+        v: SERVER_VERSION,
         room: room.id,
         now,
         world: worldSnapshot(),
@@ -468,6 +535,8 @@ wss.on('connection', (ws, request) => {
     else connectionsPerSource.set(source, left)
     if (!client) return
     const room = client.room
+    // 운전하던 사람이 나가면 뒷자리의 사람도 내리게 된다.
+    endRide(client, false)
     room.clients.delete(client.id)
     broadcast(room, { type: 'leave', id: client.id })
     if (room.clients.size === 0) rooms.delete(room.id)

@@ -2,6 +2,7 @@
  * 화면 아래의 작은 조작 안내.
  */
 import { useEffect, useState } from 'react'
+import { getLastBlock } from '../world/walkArea'
 import { world } from '../world/worldState'
 
 interface Hint {
@@ -36,6 +37,14 @@ export function KeyHints() {
       setCanBuild(world.canBuildSnowman())
       const using = world.getLocalSpot()
       const near = using ? null : world.getNearbyUse()
+      const ride = world.getLocalCharacter()?.ride
+      if (ride) {
+        // 자전거를 타고 있을 때: 내리는 법을 알려 주고, 계단에 막혔으면 그 까닭도 알려 준다.
+        const block = getLastBlock()
+        const atStairs = ride !== 'back' && block.reason === 'stairs' && performance.now() - block.atMs < 2500
+        setSpotLabel(ride === 'back' ? '뒷자리에서 내리기' : atStairs ? '내리기 (계단은 걸어서 가요)' : '자전거에서 내리기')
+        return
+      }
       setSpotLabel(using ? LEAVE_LABEL[using.kind] : !near ? '' : 'item' in near ? near.item.label : near.spot.label)
     }, 250)
     return () => window.clearInterval(id)

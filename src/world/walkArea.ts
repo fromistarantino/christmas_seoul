@@ -284,6 +284,16 @@ export function isPassage(x: number, z: number): boolean {
   return false
 }
 
+/** 새로 놓은 계단 위인지: 자전거는 계단을 오르내릴 수 없다 */
+export function isOnStairs(x: number, z: number): boolean {
+  for (const stair of walkMeta.stairs) {
+    const minX = Math.min(stair.topX, stair.bottomX)
+    const maxX = Math.max(stair.topX, stair.bottomX)
+    if (x > minX && x < maxX && z > stair.minZ && z < stair.maxZ) return true
+  }
+  return false
+}
+
 const RING = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)])
 
 /** 반지름이 radius인 몸이 그 자리에 설 수 있는지 (가운데와 둘레 여덟 점을 모두 본다) */
@@ -311,7 +321,7 @@ export function canStand(x: number, z: number, radius: number, extra?: readonly 
 }
 
 /** 마지막으로 완전히 막혔을 때의 이유 (원인을 찾을 때 화면에 보여 준다. ?debug=1) */
-export type BlockReason = 'edge' | 'prop' | 'step' | 'snowman' | 'server'
+export type BlockReason = 'edge' | 'prop' | 'step' | 'snowman' | 'server' | 'stairs'
 const lastBlock = { reason: null as BlockReason | null, atMs: 0 }
 
 /** 방금 moveWithCollision이 실패한 이유 (NPC와 고양이도 같은 함수를 쓰므로, 내 캐릭터의 것만 따로 적는다) */

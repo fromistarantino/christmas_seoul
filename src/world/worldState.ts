@@ -50,6 +50,7 @@ import {
 import { initNpcs, setNpcsPresent, tickNpcs } from './npcSim'
 import { closeLetter, drawLetter, getLetter, GIFT_OPEN_SECONDS, giftOpenedAt, markGiftOpened, subscribeLetter } from './gifts'
 import { interactableOnRay, nearestInteractable, type Interactable } from './interact'
+import { forgetRider, getShown, passengerOf, rearSeatOf, setRide, tickRiders } from './bikes'
 import { groundHeight } from './walkArea'
 import { remote, type WorldSnapshot } from './remote'
 import {
@@ -293,6 +294,10 @@ export const world = {
         const exit = leaveSpot(state)
         if (exit) correction = exit
       },
+      onRideDenied: () => {
+        // 타려던 뒷자리에 다른 사람이 먼저 탔다: 다시 내린다.
+        setRide(state, null, null, worldNow())
+      },
       onStatus: notify,
     })
     return state
@@ -301,6 +306,7 @@ export const world = {
   /** 내 캐릭터를 세계에서 내보낸다. */
   leaveLocalCharacter() {
     remote.disconnect()
+    forgetRider(LOCAL_ID, worldNow())
     removeCharacter(LOCAL_ID)
   },
 
@@ -359,7 +365,7 @@ export const world = {
   /** 내 캐릭터가 지금 쓸 수 있는 가장 가까운 자리 (없으면 null). 화면 아래 안내에 쓴다 */
   getNearbySpot(nowMs: number = worldNow()): Spot | null {
     const me = getCharacter(LOCAL_ID)
-    if (!me || me.spotId || activeGesture(me, nowMs)) return null
+    if (!me || me.spotId || me.ride || activeGesture(me, nowMs)) return null
     return nearestSpot(me, nowMs)
   },
 
@@ -369,7 +375,8 @@ export const world = {
    */
   getNearbyUse(nowMs: number = worldNow()): { spot: Spot } | { item: Interactable } | null {
     const me = getCharacter(LOCAL_ID)
-    if (!me || me.spotId || activeGesture(me, nowMs)) return null
+    // 자전거를 타고 있을 때는 스페이스가 '내리기'다.
+    if (!me || me.spotId || me.ride || activeGesture(me, nowMs)) return null
     const spot = nearestSpot(me, nowMs)
     const other = nearestInteractable(me.x, me.z)
     if (!spot) return other ? { item: other.item } : null
@@ -378,7 +385,7 @@ export const world = {
     return other.score < spotScore ? { item: other.item } : { spot }
   },
 
-  /** 머무는 자리가 아닌 것을 쓴다: 선물 상자를 연다. 썼으면 true */
+  /** 머무는 자리가 아닌 것을 쓴다: 선물 상자를 열거나, 자전거에 탄다. 썼으면 true */
   useInteractable(item: Interactable): boolean {
     const now = worldNow()
     const me = getCharacter(LOCAL_ID)
@@ -393,8 +400,50 @@ export const world = {
       remote.sendGift(item.index)
       return true
     }
+    // 자전거: 이미 타고 있거나, 자리에 앉아 있거나, 몸짓을 하는 중이면 탈 수 없다.
+    if (me.ride || me.spotId || activeGesture(me, now) === 'build') return false
+    if (item.kind === 'bike' || item.kind === 'tandem') {
+      setRide(me, item.kind === 'bike' ? 'solo' : 'tandem', null, now)
+      remote.sendRide(me.ride ?? null, null)
+      return true
+    }
+    if (item.kind === 'ride' && item.ref) {
+      const driver = getCharacter(item.ref)
+      if (!driver || driver.ride !== 'tandem' || passengerOf(driver.id)) return false
+      setRide(me, 'back', driver.id, now)
+      const seat = rearSeatOf(getShown(driver.id) ?? driver)
+      me.x = seat.x
+      me.z = seat.z
+      me.heading = driver.heading
+      remote.sendRide('back', driver.id)
+      return true
+    }
     return false
   },
+
+  // ---------- 자전거 ----------
+
+  /** 자전거에서 내린다. 운전하던 자전거는 그 자리에서 사라진다. 타고 있지 않았으면 false */
+  leaveRide(): boolean {
+    const me = getCharacter(LOCAL_ID)
+    if (!me || !me.ride) return false
+    setRide(me, null, null, worldNow())
+    remote.sendRide(null, null)
+    return true
+  },
+
+  /** 이어진 서버가 자전거의 빠르기를 받아 주는지 */
+  allowsBikeSpeed(): boolean {
+    return remote.allowsBikeSpeed()
+  },
+
+  /** 내가 운전하는 2인용 자전거의 뒷자리에 누가 타고 있는지 */
+  hasPassenger(): boolean {
+    return !!passengerOf(LOCAL_ID)
+  },
+
+  /** 이름표로 캐릭터를 찾는다 (없으면 undefined) */
+  getCharacter,
 
   /** 화면에서 클릭한 방향이 가리키는 것 (선물 상자 등). 없으면 null */
   getInteractableOnRay: interactableOnRay,
@@ -418,7 +467,7 @@ export const world = {
   useNearbySpot(): Spot | null {
     const now = worldNow()
     const me = getCharacter(LOCAL_ID)
-    if (!me || me.spotId || activeGesture(me, now)) return null
+    if (!me || me.spotId || me.ride || activeGesture(me, now)) return null
     const spot = nearestSpot(me, now)
     if (!spot || !enterSpot(me, spot, now)) return null
     // 같은 방 사람들에게 알린다. 자리가 이미 찼으면 서버가 거절하고, 그러면 다시 일어난다.
@@ -460,14 +509,14 @@ export const world = {
   /** 지금 눈사람을 만들 수 있는지: 눈이 쌓여 있고, 다른 몸짓을 하는 중이 아니어야 한다. */
   canBuildSnowman(nowMs: number = worldNow()): boolean {
     const me = getCharacter(LOCAL_ID)
-    return !!me && hasSnowCover(nowMs) && !activeGesture(me, nowMs)
+    return !!me && !me.ride && hasSnowCover(nowMs) && !activeGesture(me, nowMs)
   },
 
   /** 내 캐릭터 앞에 눈사람을 짓기 시작한다. 전에 지은 눈사람은 새것이 완성되면 사라진다. */
   buildSnowman(): boolean {
     const now = worldNow()
     const me = getCharacter(LOCAL_ID)
-    if (!me || !hasSnowCover(now) || !startGesture(LOCAL_ID, 'build', now)) return false
+    if (!me || me.ride || !hasSnowCover(now) || !startGesture(LOCAL_ID, 'build', now)) return false
     if (remote.isOnline()) {
       // 동시 접속: 서버가 눈사람을 만들어 모두에게 알려 준다(한 사람에 하나만 남기는 것도 서버가 한다).
       const spot = snowmanSpot(me)
@@ -573,6 +622,7 @@ export const world = {
     setNpcsPresent(!remote.hasOthers())
     tickNpcs(now, dt, getCharacter(LOCAL_ID))
     tickActivities(now)
+    tickRiders(now)
     pruneSnowmen(now)
   },
 
