@@ -15,6 +15,7 @@ import {
   listCharacters,
   onSparkle,
   removeCharacter,
+  emitSparkle,
   SMILE_SECONDS,
   startGesture,
   startSmile,
@@ -47,6 +48,9 @@ import {
   tickMidnight,
 } from './midnight'
 import { initNpcs, setNpcsPresent, tickNpcs } from './npcSim'
+import { closeLetter, drawLetter, getLetter, GIFT_OPEN_SECONDS, giftOpenedAt, markGiftOpened, subscribeLetter } from './gifts'
+import { interactableOnRay, nearestInteractable, type Interactable } from './interact'
+import { groundHeight } from './walkArea'
 import { remote, type WorldSnapshot } from './remote'
 import {
   listSnowmen,
@@ -359,6 +363,48 @@ export const world = {
     return nearestSpot(me, nowMs)
   },
 
+  /**
+   * 스페이스 키로 지금 쓸 수 있는 것: 머무는 자리(벤치, 불가, 악기, 포장마차)나 그 밖의 것(선물 상자 등).
+   * 둘 다 가까이 있으면 더 가까운 쪽을 고른다. 없으면 null.
+   */
+  getNearbyUse(nowMs: number = worldNow()): { spot: Spot } | { item: Interactable } | null {
+    const me = getCharacter(LOCAL_ID)
+    if (!me || me.spotId || activeGesture(me, nowMs)) return null
+    const spot = nearestSpot(me, nowMs)
+    const other = nearestInteractable(me.x, me.z)
+    if (!spot) return other ? { item: other.item } : null
+    if (!other) return { spot }
+    const spotScore = Math.hypot(spot.x - me.x, spot.z - me.z) / spot.reach + (spot.kind === 'warm' ? 0.35 : 0)
+    return other.score < spotScore ? { item: other.item } : { spot }
+  },
+
+  /** 머무는 자리가 아닌 것을 쓴다: 선물 상자를 연다. 썼으면 true */
+  useInteractable(item: Interactable): boolean {
+    const now = worldNow()
+    const me = getCharacter(LOCAL_ID)
+    if (!me) return false
+    if (item.kind === 'gift') {
+      // 뚜껑이 닫힌 뒤에야 다시 열 수 있다.
+      if (now - giftOpenedAt(item.index) < GIFT_OPEN_SECONDS * 1000) return false
+      markGiftOpened(item.index, now)
+      emitSparkle({ x: item.x, y: groundHeight(item.x, item.z) + 1.0, z: item.z })
+      drawLetter()
+      me.heading = Math.atan2(item.x - me.x, item.z - me.z)
+      remote.sendGift(item.index)
+      return true
+    }
+    return false
+  },
+
+  /** 화면에서 클릭한 방향이 가리키는 것 (선물 상자 등). 없으면 null */
+  getInteractableOnRay: interactableOnRay,
+
+  // ---------- 선물 상자의 편지 ----------
+  getLetter,
+  closeLetter,
+  subscribeLetter,
+  getGiftOpenedAt: giftOpenedAt,
+
   /** 내 캐릭터가 지금 쓰고 있는 자리 (없으면 null) */
   getLocalSpot(): Spot | null {
     const me = getCharacter(LOCAL_ID)
@@ -545,4 +591,5 @@ export const world = {
 export type { CharacterLook, CharacterState, GestureType } from './characters'
 export type { Snowman } from './snowmen'
 export type { Spot } from './places'
+export type { Interactable } from './interact'
 export type { CatState } from './cats'

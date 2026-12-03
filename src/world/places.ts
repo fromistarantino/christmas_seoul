@@ -259,6 +259,23 @@ export const HUB_DECOR: { name: string; x: number; z: number; scale?: number }[]
 
 // ---------------------------------------------------------------- 쓸 수 있는 자리
 /** 캐릭터가 '쓸 수 있는 자리' 하나. 앉기, 손 쬐기, 음식 받기, 연주하기가 모두 이 형태다 */
+/**
+ * 선물 상자: 열면 행운을 빌거나 연말을 응원하는 편지가 한 장 나온다 (글은 world/letters.ts).
+ * 눈에 띄는 자리에 하나씩 둔다.
+ */
+export const GIFT_BOXES: { x: number; z: number }[] = [
+  // 처음 들어오는 광장, 큰 트리로 가는 길목
+  { x: -24, z: -13 },
+  // 상가 골목 마당, 둘째 트리 옆
+  { x: 31, z: 87 },
+  // 상가 골목의 동쪽 마당
+  { x: 98, z: 80 },
+  // 오간수교 위
+  { x: -37, z: 150 },
+  // 청계천 물가의 쉼터
+  { x: 140, z: 144 },
+]
+
 export interface Spot {
   id: string
   kind: 'seat' | 'warm' | 'stall' | 'instrument'
@@ -407,6 +424,7 @@ export function hubObstacles(): { x: number; z: number; radius: number }[] {
     if (fire.snowman) list.push({ ...fire.snowman, radius: 0.5 })
   }
   for (const stove of STOVES) list.push({ ...stove, radius: 0.5 })
+  for (const box of GIFT_BOXES) list.push({ ...box, radius: 0.55 })
   for (const bench of BENCHES) {
     const sideX = Math.cos(bench.heading)
     const sideZ = -Math.sin(bench.heading)
@@ -444,6 +462,7 @@ export function hubClearZones(): { x: number; z: number; radius: number }[] {
     ...BONFIRES.map((fire) => ({ x: fire.x, z: fire.z, radius: 5 })),
     ...STALL_GROUPS.map((group) => ({ x: group.x, z: group.z, radius: 4 + group.count * 1.6 })),
     ...STOVES.map((stove) => ({ ...stove, radius: 3 })),
+    ...GIFT_BOXES.map((box) => ({ ...box, radius: 2 })),
     ...TABLES.map((table) => ({ x: table.x, z: table.z, radius: 2.5 })),
     ...STAGES.map((stage) => ({ x: stage.x, z: stage.z, radius: stage.layout === 'arc' ? 5.5 : 5 })),
     ...BENCHES.map((b) => ({ x: b.x, z: b.z, radius: 2 })),

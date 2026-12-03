@@ -165,6 +165,11 @@ export function countAtSpot(spotId: string): number {
   return count
 }
 
+/** 반짝임을 하나 터뜨린다 (선물 상자가 열릴 때 등). */
+export function emitSparkle(event: SparkleEvent) {
+  for (const fn of sparkleListeners) fn(event)
+}
+
 /** 반짝임이 생길 때 알림을 받는다. */
 export function onSparkle(listener: (e: SparkleEvent) => void): () => void {
   sparkleListeners.add(listener)

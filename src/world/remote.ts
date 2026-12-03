@@ -21,6 +21,7 @@ import {
   type CharacterState,
   type GestureType,
 } from './characters'
+import { markGiftOpened } from './gifts'
 import { toNameCode } from './nicknames'
 import type { FoodKind } from './places'
 import type { Snowman } from './snowmen'
@@ -143,6 +144,10 @@ function onMessage(text: string) {
       break
     case 'smile':
       startSmile(PREFIX + message.id, worldNow(), message.until)
+      break
+    case 'gift':
+      // 누군가 선물 상자를 열었다: 뚜껑이 열리는 모습만 보인다(편지는 연 사람에게만).
+      if (Number.isInteger(message.index)) markGiftOpened(message.index, message.at)
       break
     case 'spot': {
       const c = getCharacter(PREFIX + message.id)
@@ -293,6 +298,10 @@ export const remote = {
 
   sendGesture(kind: 'wave' | 'bow') {
     send({ type: 'gesture', kind })
+  },
+
+  sendGift(index: number) {
+    send({ type: 'gift', index })
   },
 
   sendSmile() {

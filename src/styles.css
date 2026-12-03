@@ -687,3 +687,75 @@ body,
   display: block;
   margin: 18px 0 0 auto;
 }
+
+/* ---------- 선물 상자의 편지 ---------- */
+.letter-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 12, 28, 0.28);
+  animation: letter-fade 0.3s ease;
+}
+
+.letter {
+  position: relative;
+  width: min(84vw, 400px);
+  padding: 46px 34px 26px;
+  border-radius: 4px;
+  /* 종이: 크림색 바탕에 옅은 줄 */
+  background:
+    repeating-linear-gradient(transparent 0 31px, rgba(150, 110, 70, 0.14) 31px 32px),
+    linear-gradient(170deg, #fffaf0, #f6ead4);
+  box-shadow:
+    0 18px 50px rgba(0, 0, 0, 0.45),
+    inset 0 0 40px rgba(190, 150, 90, 0.18);
+  color: #4a3628;
+  font-family: 'Nanum Myeongjo', 'Batang', 'AppleMyungjo', serif;
+  text-align: center;
+  transform-origin: 50% 0;
+  animation: letter-unfold 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.1);
+}
+
+/* 봉랍(편지를 붙이는 붉은 밀랍) */
+.letter-seal {
+  position: absolute;
+  top: -18px;
+  left: 50%;
+  width: 40px;
+  height: 40px;
+  margin-left: -20px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #e0645c, #a32a2a 70%);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35), inset 0 0 0 5px rgba(255, 255, 255, 0.12);
+}
+
+.letter-text {
+  margin: 0;
+  font-size: 19px;
+  line-height: 32px;
+  word-break: keep-all;
+}
+
+.letter-from {
+  margin: 32px 0 0;
+  font-size: 13px;
+  line-height: 32px;
+  color: #8a6a4e;
+  text-align: right;
+}
+
+.letter-hint {
+  margin: 10px 0 0;
+  font: 400 11px/1 system-ui, 'Malgun Gothic', sans-serif;
+  color: rgba(74, 54, 40, 0.45);
+}
+
+@keyframes letter-fade {
+  from { opacity: 0; }
+}
+
+@keyframes letter-unfold {
+  from { opacity: 0; transform: translateY(24px) scaleY(0.2); }
+}

@@ -315,6 +315,13 @@ const handlers = {
     broadcast(client.room, { type: 'hold', id: client.id, kind: client.holding, until: client.holdingUntilMs }, client)
   },
 
+  /** 선물 상자 열기: 뚜껑이 열리는 모습을 같은 방 사람들에게 전한다. 편지의 글은 오가지 않는다. 1.5초에 한 번까지 */
+  gift(client, message, now) {
+    if (!Number.isInteger(message.index) || message.index < 0 || message.index > 255) return
+    if (!allowEvery(client, 'gift', 1500, now)) return
+    broadcast(client.room, { type: 'gift', index: message.index, at: now }, client)
+  },
+
   /** 시계 맞추기 */
   ping(client, message, now) {
     if (isNumber(message.t)) send(client, { type: 'pong', t: message.t, now })

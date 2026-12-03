@@ -35,7 +35,8 @@ export function KeyHints() {
     const id = window.setInterval(() => {
       setCanBuild(world.canBuildSnowman())
       const using = world.getLocalSpot()
-      setSpotLabel(using ? LEAVE_LABEL[using.kind] : (world.getNearbySpot()?.label ?? ''))
+      const near = using ? null : world.getNearbyUse()
+      setSpotLabel(using ? LEAVE_LABEL[using.kind] : !near ? '' : 'item' in near ? near.item.label : near.spot.label)
     }, 250)
     return () => window.clearInterval(id)
   }, [])

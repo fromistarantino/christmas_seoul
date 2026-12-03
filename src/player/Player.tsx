@@ -33,7 +33,7 @@ import {
   SPAWN_POINT,
   terrainAbove,
 } from '../world/walkArea'
-import { world } from '../world/worldState'
+import { world, type Interactable } from '../world/worldState'
 import { worldNow } from '../world/time'
 
 /** 걷는 속도(m/s). 광장 끝에서 끝까지 1분 남짓 걸린다. */
@@ -115,6 +115,8 @@ export function Player() {
     replanned: false,
     /** 클릭한 목적지까지 달려갈지 (두 번 클릭했을 때) */
     runToGoal: false,
+    /** 클릭한 물건(선물 상자 등): 그 앞에 닿으면 쓴다 */
+    useOnArrival: null as Interactable | null,
     lastClickMs: 0,
     /** 목적지로 가다가 막혀 있던 시간(초) */
     blockedSeconds: 0,
@@ -203,7 +205,15 @@ export function Player() {
           standUp()
           spot = null
         } else {
-          // 가까운 자리를 쓴다: 앉기, 손 쬐기, 음식 받기, 연주하기
+          // 가까운 것을 쓴다: 선물 상자 열기, 또는 자리 쓰기(앉기, 손 쬐기, 음식 받기, 연주하기)
+          const target = world.getNearbyUse()
+          if (target && 'item' in target) {
+            if (world.useInteractable(target.item) && me) {
+              s.goal = null
+              s.heading = me.heading
+            }
+            continue
+          }
           const used = world.useNearbySpot()
           if (used && me) {
             s.goal = null
@@ -237,7 +247,27 @@ export function Player() {
       // 캐릭터가 선 높이의 평면과 만나는 점을 클릭한 자리로 본다.
       scratch.ground.constant = -s.position.y
       scratch.raycaster.setFromCamera(scratch.click, camera)
-      if (scratch.raycaster.ray.intersectPlane(scratch.ground, scratch.hit)) {
+      // 선물 상자 같은 물건을 직접 클릭했으면: 닿는 거리면 바로 쓰고, 멀면 그 앞까지 걸어가서 쓴다.
+      const ray = scratch.raycaster.ray
+      const pointed = world.getInteractableOnRay(ray.origin.x, ray.origin.y, ray.origin.z, ray.direction.x, ray.direction.y, ray.direction.z)
+      s.useOnArrival = null
+      if (pointed && Math.hypot(pointed.x - s.position.x, pointed.z - s.position.z) <= pointed.reach) {
+        if (world.useInteractable(pointed) && me) s.heading = me.heading
+        s.goal = null
+      } else if (pointed) {
+        // 물건 쪽으로, 닿는 거리의 조금 안쪽까지 간다.
+        const away = Math.hypot(s.position.x - pointed.x, s.position.z - pointed.z)
+        const stop = Math.min(pointed.reach * 0.7, 1.4)
+        const goal = { x: pointed.x + ((s.position.x - pointed.x) / away) * stop, z: pointed.z + ((s.position.z - pointed.z) / away) * stop }
+        if (snapToWalkable(goal, BODY_RADIUS)) {
+          s.goal = goal
+          s.blockedSeconds = 0
+          s.replanned = false
+          s.path = findPath(s.position, goal, BODY_RADIUS, world.getSnowmanObstacles()) ?? [goal]
+          s.goal = s.path[s.path.length - 1]
+          s.useOnArrival = pointed
+        }
+      } else if (scratch.raycaster.ray.intersectPlane(scratch.ground, scratch.hit)) {
         // 갈 수 없는 곳을 눌렀으면 가장 가까운 갈 수 있는 자리로 바꾼다.
         const goal = { x: scratch.hit.x, z: scratch.hit.z }
         if (snapToWalkable(goal, BODY_RADIUS)) {
@@ -263,6 +293,7 @@ export function Player() {
       }
       // 화면이 보는 방향을 기준으로 앞뒤좌우를 정한다.
       s.goal = null
+      s.useOnArrival = null
       const forwardX = -Math.sin(s.cameraYaw)
       const forwardZ = -Math.cos(s.cameraYaw)
       dirX = forwardX * move.y + Math.cos(s.cameraYaw) * move.x
@@ -290,6 +321,12 @@ export function Player() {
         // 도착했거나, 장애물에 막혀 더 갈 수 없다.
         s.goal = null
         s.path = []
+        // 물건을 클릭해서 온 것이면, 닿는 거리에 들어왔을 때 쓴다.
+        const arrived = s.useOnArrival
+        s.useOnArrival = null
+        if (arrived && Math.hypot(arrived.x - s.position.x, arrived.z - s.position.z) <= arrived.reach) {
+          if (world.useInteractable(arrived) && me) s.heading = me.heading
+        }
       } else if (dist > 0) {
         dirX = dx / dist
         dirZ = dz / dist

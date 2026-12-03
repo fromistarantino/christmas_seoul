@@ -24,6 +24,7 @@ import { ChristmasTree } from './scene/props/ChristmasTree'
 import { CityLights } from './scene/props/CityLights'
 import { CityTrees } from './scene/props/CityTrees'
 import { Decor } from './scene/props/Decor'
+import { GiftBoxes } from './scene/props/GiftBoxes'
 import { Hubs } from './scene/props/Hubs'
 import { LampPosts } from './scene/props/LampPosts'
 import { Stairs } from './scene/props/Stairs'
@@ -34,6 +35,7 @@ import { ConnectionStatus, isDebugMode } from './ui/ConnectionStatus'
 import { HelpPanel } from './ui/HelpPanel'
 import { uiState } from './ui/uiState'
 import { KeyHints } from './ui/KeyHints'
+import { Letter } from './ui/Letter'
 import { LoadingScreen } from './ui/LoadingScreen'
 import { MusicCredits } from './ui/MusicCredits'
 import { SoundControl } from './ui/SoundControl'
@@ -133,6 +135,7 @@ export default function App() {
           </Suspense>
           {/* 머무는 자리: 모닥불, 포장마차, 드럼통 난로, 합주 자리 */}
           <Hubs />
+          <GiftBoxes />
           <Buses />
           <Suspense fallback={null}>
             <Cars />
@@ -164,6 +167,7 @@ export default function App() {
         <MusicCredits />
       </div>
       <HelpPanel />
+      <Letter />
 
       {/* 확인용: 주소 뒤에 ?debug=1 을 붙이면 서버 연결 상태를 알려 준다 */}
       {isDebugMode() && <ConnectionStatus />}
