@@ -13,6 +13,7 @@ interface Hint {
 
 const HINTS: Hint[] = [
   { keys: ['W', 'A', 'S', 'D'], label: '걷기' },
+  { keys: ['Shift'], label: '달리기' },
   { keys: ['클릭'], label: '그곳으로 가기' },
   { keys: ['←', '→', '↑', '↓'], label: '둘러보기' },
   { keys: ['Q'], label: '손 흔들기' },

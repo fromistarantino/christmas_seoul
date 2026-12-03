@@ -41,8 +41,8 @@ const CYCLE_SECONDS = 1800
 const MIDNIGHT_CYCLE = 1180
 /** 자정 이벤트의 길이(초). src/world/midnight.ts의 EVENT_SECONDS */
 const EVENT_SECONDS = 75
-/** 걷는 속도(m/s). src/player/Player.tsx의 WALK_SPEED */
-const WALK_SPEED = 1.9
+/** 가장 빠른 이동 속도(m/s): 달리기. src/player/Player.tsx의 RUN_SPEED */
+const RUN_SPEED = 3.2
 /** 눈: src/world/worldState.ts와 같은 값 */
 const SNOW_AMOUNT = { none: 0, light: 0.35, heavy: 1 }
 const SNOW_TRANSITION_SECONDS = 10
@@ -218,7 +218,7 @@ const handlers = {
     const dt = Math.min((now - client.movedAt) / 1000, 2)
     // 자리에 앉거나 일어날 때는 몇 미터 옮겨질 수 있다.
     const jump = now < client.jumpAllowedUntil ? 4 : 0
-    const reach = WALK_SPEED * 1.6 * dt + 0.6 + jump
+    const reach = RUN_SPEED * 1.4 * dt + 0.6 + jump
     if (Math.hypot(x - client.x, z - client.z) > reach || !nearWalkable(x, z)) {
       if (allowEvery(client, 'correct', 500, now)) send(client, { type: 'correct', x: client.x, z: client.z })
       return

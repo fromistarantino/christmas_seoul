@@ -6,7 +6,7 @@
  * 나중에 모바일(터치 조이스틱)을 추가할 때 이 파일만 바꾸면 된다.
  *
  * 조작:
- *   W A S D      걷기
+ *   W A S D      걷기 (Shift를 함께 누르면 달리기)
  *   땅 클릭       그 자리로 걸어가기
  *   방향키        시점 돌리기 (마우스 드래그로도 된다)
  *   Q / E / F    손 흔들기 / 인사 / 눈사람 만들기
@@ -45,6 +45,7 @@ const HANDLED_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   'KeyQ', 'KeyE', 'KeyF', 'Space',
+  'ShiftLeft', 'ShiftRight',
 ])
 
 /** 음량 막대처럼 키보드를 직접 쓰는 칸에 초점이 있는지 */
@@ -152,6 +153,11 @@ export const input = {
     out.x = length > 0 ? x / length : 0
     out.y = length > 0 ? y / length : 0
     return out
+  },
+
+  /** 달리기 키(Shift)를 누르고 있는지 */
+  isRunHeld(): boolean {
+    return pressed.has('ShiftLeft') || pressed.has('ShiftRight')
   },
 
   /**

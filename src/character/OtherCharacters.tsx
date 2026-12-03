@@ -13,6 +13,9 @@ import { worldNow } from '../world/time'
 
 /** 한 걸음의 길이(m) */
 const STEP_LENGTH = 0.55
+/** 달릴 때의 한 걸음(m)과, 이보다 빠르면(m/s) 달리는 것으로 보는 속도 */
+const RUN_STEP_LENGTH = 0.85
+const RUN_ABOVE = 2.5
 
 function OtherCharacter({ character }: { character: CharacterState }) {
   const group = useRef<Group>(null)
@@ -34,7 +37,9 @@ function OtherCharacter({ character }: { character: CharacterState }) {
 
     // 실제로 움직인 거리로 걷는 모습을 만든다.
     const moved = Math.hypot(s.x - beforeX, s.z - beforeZ)
-    motion.stride += (moved * Math.PI) / STEP_LENGTH
+    // 다른 사람이 달리는지는 따로 전해 받지 않고, 움직이는 빠르기로 안다.
+    motion.run = MathUtils.damp(motion.run, moved / dt > RUN_ABOVE ? 1 : 0, 5, dt)
+    motion.stride += (moved * Math.PI) / MathUtils.lerp(STEP_LENGTH, RUN_STEP_LENGTH, motion.run)
     motion.walk = MathUtils.damp(motion.walk, moved / dt > 0.3 ? 1 : 0, 10, dt)
 
     const walking = moved / dt > 0.3

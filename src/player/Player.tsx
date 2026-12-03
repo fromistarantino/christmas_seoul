@@ -38,10 +38,16 @@ import { worldNow } from '../world/time'
 
 /** 걷는 속도(m/s). 광장 끝에서 끝까지 1분 남짓 걸린다. */
 const WALK_SPEED = 1.9
+/** 달리는 속도(m/s). Shift를 누른 채 움직이거나, 같은 곳을 두 번 클릭하면 달린다. 조용한 곳이라 너무 빠르지 않게 둔다. */
+const RUN_SPEED = 3.2
 /** 충돌 계산에 쓰는 몸 반지름(m) */
 const BODY_RADIUS = 0.4
 /** 한 걸음의 길이(m) */
 const STEP_LENGTH = 0.55
+/** 달릴 때의 한 걸음(m) */
+const RUN_STEP_LENGTH = 0.85
+/** 이 시간(ms) 안에 다시 클릭하면 '두 번 클릭'으로 본다 */
+const DOUBLE_CLICK_MS = 450
 
 /** 카메라가 캐릭터에서 떨어진 거리(m) */
 const CAMERA_DISTANCE = 6.5
@@ -103,6 +109,9 @@ export function Player() {
     path: [] as { x: number; z: number }[],
     /** 가다가 막혀서 길을 다시 찾아본 적이 있는지 (한 번만 다시 찾는다) */
     replanned: false,
+    /** 클릭한 목적지까지 달려갈지 (두 번 클릭했을 때) */
+    runToGoal: false,
+    lastClickMs: 0,
     /** 목적지로 가다가 막혀 있던 시간(초) */
     blockedSeconds: 0,
     /** 목적지 표시가 보이는 정도 (0~1) */
@@ -204,6 +213,10 @@ export function Player() {
 
     // 3) 땅을 클릭하면 그 자리가 목적지가 된다.
     if (input.consumeClick(scratch.click) && !busy) {
+      // 빠르게 두 번 클릭하면 그 자리까지 달려간다.
+      const clickedAt = performance.now()
+      s.runToGoal = clickedAt - s.lastClickMs < DOUBLE_CLICK_MS
+      s.lastClickMs = clickedAt
       if (spot) {
         standUp()
         spot = null
@@ -271,10 +284,12 @@ export function Player() {
     }
 
     const moving = (dirX !== 0 || dirZ !== 0) && !(seated && spot)
+    // 달리기: 키보드로 움직일 때는 Shift, 클릭으로 갈 때는 두 번 클릭.
+    const running = moving && (s.goal ? s.runToGoal : input.isRunHeld())
     if (moving) {
       const beforeX = s.position.x
       const beforeZ = s.position.z
-      const stepLength = WALK_SPEED * dt
+      const stepLength = (running ? RUN_SPEED : WALK_SPEED) * dt
       if (!moveWithCollision(s.position, dirX * stepLength, dirZ * stepLength, BODY_RADIUS, world.getSnowmanObstacles())) {
         noteBlock(lastMoveBlock())
       }
@@ -287,10 +302,11 @@ export function Player() {
       // 가는 방향으로 몸을 부드럽게 돌린다.
       const targetHeading = Math.atan2(dirX, dirZ)
       s.heading += shortestAngle(s.heading, targetHeading) * Math.min(dt * 10, 1)
-      motion.stride += (stepLength * Math.PI) / STEP_LENGTH
+      motion.stride += (stepLength * Math.PI) / MathUtils.lerp(STEP_LENGTH, RUN_STEP_LENGTH, motion.run)
     }
     // 걷기와 서 있기 사이를 부드럽게 오간다.
     motion.walk = MathUtils.damp(motion.walk, moving ? 1 : 0, 10, dt)
+    motion.run = MathUtils.damp(motion.run, running ? 1 : 0, 7, dt)
     if (me) syncMotion(motion, feel, me, now, dt, moving)
 
     // 발이 땅에 닿는 순간마다 눈 밟는 소리를 내고, 눈 위에 발자국을 찍는다.

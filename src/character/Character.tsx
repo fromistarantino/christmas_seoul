@@ -24,6 +24,8 @@ export interface CharacterMotion {
   walk: number
   /** 걸음 박자. 한 걸음에 파이(약 3.14)만큼 늘어난다. */
   stride: number
+  /** 달리는 정도 (0 = 걷기, 1 = 달리기): 몸이 더 기울고 팔다리를 크게 흔든다 */
+  run: number
   /** 지금 하고 있는 몸짓 (없으면 null) */
   gesture: GestureType | null
   /** 몸짓을 시작한 뒤 지난 시간(초) */
@@ -52,6 +54,7 @@ export function createMotion(): CharacterMotion {
   return {
     walk: 0,
     stride: 0,
+    run: 0,
     gesture: null,
     gestureTime: 0,
     pose: 'none',
@@ -145,6 +148,7 @@ export function Character({ look, motion }: CharacterProps) {
     const t = state.clock.elapsedTime + seed
     const w = motion.walk
     const s = motion.stride
+    const r = motion.run * w
     const b = blend.current
 
     // 자세의 세기를 서서히 따라간다.
@@ -163,7 +167,7 @@ export function Character({ look, motion }: CharacterProps) {
     for (const m of Object.values(materials)) m.emissiveIntensity = glow
 
     // 걸을 때: 한 걸음마다 통통 튄다. 서 있을 때: 숨 쉬듯 살짝 오르내린다.
-    const hop = Math.abs(Math.sin(s)) * 0.13 * w
+    const hop = Math.abs(Math.sin(s)) * (0.13 + 0.05 * r) * w
     const breathe = Math.sin(t * 2.2) * 0.012 * (1 - w)
     if (upper.current) {
       upper.current.position.y = hop + breathe + lift
@@ -172,7 +176,7 @@ export function Character({ look, motion }: CharacterProps) {
       const squash = 1 + (Math.abs(Math.sin(s)) - 0.5) * 0.09 * w + breathe * 1.5
       upper.current.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash))
       // 걸을 때 몸이 앞으로 살짝 기울고 좌우로 흔들린다. 불을 쬘 때는 불 쪽으로 조금 숙인다.
-      upper.current.rotation.x = 0.1 * w + 0.12 * b.warm - 0.05 * b.sit
+      upper.current.rotation.x = 0.1 * w + 0.16 * r + 0.12 * b.warm - 0.05 * b.sit
       upper.current.rotation.z = Math.sin(s) * 0.07 * w
     }
     if (head.current) {
@@ -186,15 +190,17 @@ export function Character({ look, motion }: CharacterProps) {
     const stepL = Math.sin(s)
     if (footL.current && footR.current) {
       const dangle = Math.sin(t * 1.6) * 0.035 * b.sit
-      footL.current.position.y = 0.08 + Math.max(stepL, 0) * 0.13 * w + lift * 0.92 + dangle
-      footR.current.position.y = 0.08 + Math.max(-stepL, 0) * 0.13 * w + lift * 0.92 - dangle
-      footL.current.position.z = Math.cos(s) * 0.11 * w + 0.3 * b.sit
-      footR.current.position.z = -Math.cos(s) * 0.11 * w + 0.3 * b.sit
+      const kick = 0.13 + 0.07 * r
+      const reach = 0.11 + 0.08 * r
+      footL.current.position.y = 0.08 + Math.max(stepL, 0) * kick * w + lift * 0.92 + dangle
+      footR.current.position.y = 0.08 + Math.max(-stepL, 0) * kick * w + lift * 0.92 - dangle
+      footL.current.position.z = Math.cos(s) * reach * w + 0.3 * b.sit
+      footR.current.position.z = -Math.cos(s) * reach * w + 0.3 * b.sit
     }
     // 손: 발과 엇갈려 앞뒤로 흔든다.
     if (handL.current && handR.current) {
-      handL.current.position.z = -Math.cos(s) * 0.14 * w
-      handR.current.position.z = Math.cos(s) * 0.14 * w
+      handL.current.position.z = -Math.cos(s) * (0.14 + 0.12 * r) * w
+      handR.current.position.z = Math.cos(s) * (0.14 + 0.12 * r) * w
       handL.current.position.y = handR.current.position.y = 0.42 + MathUtils.lerp(breathe, hop * 0.6, w) + lift
       handL.current.position.x = -0.37
       handR.current.position.x = 0.37
@@ -281,11 +287,12 @@ export function Character({ look, motion }: CharacterProps) {
     // 털모자의 방울과 목도리 끝자락은 몸보다 한 박자 늦게 흔들린다.
     if (pom.current) {
       pom.current.position.x = Math.sin(s - 0.7) * 0.045 * w + Math.sin(t * 1.1) * 0.006
-      pom.current.position.z = -0.02 - 0.035 * w
+      pom.current.position.z = -0.02 - 0.035 * w - 0.04 * r
       pom.current.position.y = 0.55 - Math.abs(Math.sin(s - 0.5)) * 0.02 * w
     }
     if (scarfTail.current) {
-      scarfTail.current.rotation.x = 0.25 + 0.3 * w + Math.sin(t * 1.4) * 0.03
+      // 달리면 목도리 끝이 뒤로 더 날린다.
+      scarfTail.current.rotation.x = 0.25 + 0.3 * w - 0.75 * r + Math.sin(t * 1.4) * 0.03 + Math.sin(s * 2) * 0.06 * r
       scarfTail.current.rotation.z = -0.15 + Math.sin(s - 0.6) * 0.22 * w + Math.sin(t * 1.1) * 0.03
     }
 
