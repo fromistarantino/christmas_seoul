@@ -24,7 +24,7 @@ const HINTS: Hint[] = [
 ]
 
 /** 자리를 쓰고 있을 때, 다시 누르면 무엇을 하게 되는지 */
-const LEAVE_LABEL = { seat: '일어나기', warm: '그만 쬐기', instrument: '연주 그만하기', stall: '' } as const
+const LEAVE_LABEL = { seat: '일어나기', warm: '그만 쬐기', instrument: '연주 그만하기', stall: '', pose: '자리에서 나오기' } as const
 
 export function KeyHints() {
   // 눈이 그친 지 오래되면 눈사람 안내가 흐려진다.

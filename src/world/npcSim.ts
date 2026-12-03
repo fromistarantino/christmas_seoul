@@ -51,6 +51,7 @@ const STAY_SECONDS: Record<Spot['kind'], [number, number]> = {
   warm: [10, 25],
   instrument: [20, 50],
   stall: [1.5, 3],
+  pose: [6, 14],
 }
 
 /** 자리로 걸어갈 때 목표로 삼는 지점: 의자는 앞, 악기는 뒤, 불가는 지금 오는 방향의 둘레 */

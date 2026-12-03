@@ -218,7 +218,7 @@ export function Player() {
           if (used && me) {
             s.goal = null
             s.heading = me.heading
-            if (used.kind === 'seat' || used.kind === 'instrument') s.position.set(used.x, s.position.y, used.z)
+            if (used.kind === 'seat' || used.kind === 'instrument' || used.kind === 'pose') s.position.set(used.x, s.position.y, used.z)
             spot = world.getLocalSpot()
           }
         }

@@ -276,9 +276,44 @@ export const GIFT_BOXES: { x: number; z: number }[] = [
   { x: 140, z: 144 },
 ]
 
+/**
+ * 포토존: 사진을 찍고 싶어지는 상징물. 모양은 scene/props/PhotoZones.tsx가 도형으로 만든다.
+ *  - tunnel: 걸어서 지나가는 빛 터널 (길이 10m). heading은 터널이 뻗은 방향
+ *  - moon:   안에 앉을 수 있는 큰 초승달. heading은 달의 앞면이 보는 방향
+ *  - wreath: 뒤에 서면 액자처럼 둘러 주는 큰 리스. heading은 리스의 앞면이 보는 방향
+ */
+export interface PhotoZonePlace {
+  kind: 'tunnel' | 'moon' | 'wreath'
+  x: number
+  z: number
+  heading: number
+}
+
+export const PHOTO_ZONES: PhotoZonePlace[] = [
+  // 북쪽 잔디밭: 터널 끝으로 흥인지문이 보인다
+  { kind: 'tunnel', x: -3, z: -26, heading: WEST },
+  // 문 남서쪽의 빈터: 광장 쪽을 바라보는 초승달
+  { kind: 'moon', x: -45, z: 46, heading: 2.5 },
+  // 상가 골목의 동쪽 마당: 모닥불을 바라보는 리스
+  { kind: 'wreath', x: 102, z: 76, heading: SOUTH },
+]
+
+/** 포토존 안의 한 점(옆으로 side, 앞으로 forward)을 세계의 자리로 옮긴다 */
+export function photoZonePoint(zone: PhotoZonePlace, side: number, forward: number): { x: number; z: number } {
+  return {
+    x: zone.x + Math.cos(zone.heading) * side + Math.sin(zone.heading) * forward,
+    z: zone.z - Math.sin(zone.heading) * side + Math.cos(zone.heading) * forward,
+  }
+}
+
+/** 빛 터널의 생김새: 아치의 수, 간격(m), 안쪽 반지름(m), 기둥의 높이(m) */
+export const TUNNEL = { arches: 9, gap: 1.25, radius: 1.75, legHeight: 0.85 }
+/** 초승달에 앉는 자리의 높이(m) */
+export const MOON_SEAT_HEIGHT = 0.93
+
 export interface Spot {
   id: string
-  kind: 'seat' | 'warm' | 'stall' | 'instrument'
+  kind: 'seat' | 'warm' | 'stall' | 'instrument' | 'pose'
   /** 딸린 거점 (예: 'bonfire-0', 'stage-1') */
   hub: string
   /** 자리에 들어갔을 때 캐릭터가 놓이는 곳과 보는 방향 */
@@ -394,6 +429,25 @@ function buildSpots(): Spot[] {
       })
     }
   })
+  // 포토존: 서거나 앉으면 정해진 쪽을 바라본다
+  PHOTO_ZONES.forEach((zone, i) => {
+    const sides = zone.kind === 'tunnel' ? [-0.55, 0.55] : zone.kind === 'moon' ? [-0.32, 0.32] : [-0.45, 0.45]
+    sides.forEach((side, k) => {
+      const at = photoZonePoint(zone, side, zone.kind === 'wreath' ? -0.65 : zone.kind === 'moon' ? 0.05 : 0)
+      spots.push({
+        id: `seat-photo-${i}-${k === 0 ? 'a' : 'b'}`,
+        kind: zone.kind === 'moon' ? 'seat' : 'pose',
+        hub: `photo-${i}`,
+        x: at.x,
+        z: at.z,
+        heading: zone.heading,
+        reach: zone.kind === 'moon' ? 1.9 : 1.3,
+        capacity: 1,
+        label: zone.kind === 'moon' ? '달에 앉기' : zone.kind === 'tunnel' ? '사진 자리에 서기' : '리스 뒤에 서기',
+        seatHeight: zone.kind === 'moon' ? MOON_SEAT_HEIGHT : undefined,
+      })
+    })
+  })
   return spots
 }
 
@@ -425,6 +479,20 @@ export function hubObstacles(): { x: number; z: number; radius: number }[] {
   }
   for (const stove of STOVES) list.push({ ...stove, radius: 0.5 })
   for (const box of GIFT_BOXES) list.push({ ...box, radius: 0.55 })
+  for (const zone of PHOTO_ZONES) {
+    if (zone.kind === 'tunnel') {
+      // 아치의 기둥들: 양옆에 줄지어 서 있고, 가운데로 걸어서 지나간다
+      for (let i = 0; i < TUNNEL.arches; i++) {
+        const forward = (i - (TUNNEL.arches - 1) / 2) * TUNNEL.gap
+        list.push({ ...photoZonePoint(zone, -TUNNEL.radius, forward), radius: 0.16 })
+        list.push({ ...photoZonePoint(zone, TUNNEL.radius, forward), radius: 0.16 })
+      }
+    } else if (zone.kind === 'moon') {
+      for (const side of [-1.5, -0.75, 0, 0.75]) list.push({ ...photoZonePoint(zone, side, 0), radius: 0.5 })
+    } else {
+      for (const side of [-1.1, -0.55, 0, 0.55, 1.1]) list.push({ ...photoZonePoint(zone, side, 0), radius: 0.36 })
+    }
+  }
   for (const bench of BENCHES) {
     const sideX = Math.cos(bench.heading)
     const sideZ = -Math.sin(bench.heading)
@@ -463,6 +531,7 @@ export function hubClearZones(): { x: number; z: number; radius: number }[] {
     ...STALL_GROUPS.map((group) => ({ x: group.x, z: group.z, radius: 4 + group.count * 1.6 })),
     ...STOVES.map((stove) => ({ ...stove, radius: 3 })),
     ...GIFT_BOXES.map((box) => ({ ...box, radius: 2 })),
+    ...PHOTO_ZONES.map((zone) => ({ x: zone.x, z: zone.z, radius: zone.kind === 'tunnel' ? 7.5 : 4.5 })),
     ...TABLES.map((table) => ({ x: table.x, z: table.z, radius: 2.5 })),
     ...STAGES.map((stage) => ({ x: stage.x, z: stage.z, radius: stage.layout === 'arc' ? 5.5 : 5 })),
     ...BENCHES.map((b) => ({ x: b.x, z: b.z, radius: 2 })),

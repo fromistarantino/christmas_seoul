@@ -67,7 +67,8 @@ export function enterSpot(c: CharacterState, spot: Spot, nowMs: number): boolean
 export function leaveSpot(c: CharacterState): { x: number; z: number } | null {
   const spot = getSpot(c.spotId)
   c.spotId = null
-  if (!spot || spot.kind === 'warm' || spot.kind === 'stall') return null
+  // 서서 찍는 사진 자리에서는 그 자리에서 그대로 걸어 나간다.
+  if (!spot || spot.kind === 'warm' || spot.kind === 'stall' || spot.kind === 'pose') return null
   // 벤치에서는 앞으로, 악기에서는 뒤로 물러나며 일어선다(악기는 연주자 앞에 놓여 있다).
   const step = spot.kind === 'instrument' ? -0.7 : 0.75
   return { x: spot.x + Math.sin(spot.heading) * step, z: spot.z + Math.cos(spot.heading) * step }

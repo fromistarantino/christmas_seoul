@@ -46,7 +46,7 @@ export function syncMotion(
   motion.smile = isSmiling(character, nowMs) ? 1 : 0
 
   const spot = getSpot(character.spotId)
-  motion.pose = !spot ? 'none' : spot.kind === 'seat' ? 'sit' : spot.kind === 'warm' ? 'warm' : 'play'
+  motion.pose = !spot || spot.kind === 'pose' ? 'none' : spot.kind === 'seat' ? 'sit' : spot.kind === 'warm' ? 'warm' : 'play'
   motion.seatHeight = spot?.seatHeight ?? 0
   motion.instrument = spot?.instrument ?? null
   motion.holding = character.holding

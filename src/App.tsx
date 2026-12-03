@@ -27,6 +27,7 @@ import { Decor } from './scene/props/Decor'
 import { GiftBoxes } from './scene/props/GiftBoxes'
 import { Hubs } from './scene/props/Hubs'
 import { LampPosts } from './scene/props/LampPosts'
+import { PhotoZones } from './scene/props/PhotoZones'
 import { Stairs } from './scene/props/Stairs'
 import { Steam } from './scene/props/Steam'
 import { Water } from './scene/props/Water'
@@ -136,6 +137,7 @@ export default function App() {
           {/* 머무는 자리: 모닥불, 포장마차, 드럼통 난로, 합주 자리 */}
           <Hubs />
           <GiftBoxes />
+          <PhotoZones />
           <Buses />
           <Suspense fallback={null}>
             <Cars />
