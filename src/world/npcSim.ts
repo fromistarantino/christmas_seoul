@@ -17,10 +17,20 @@ import { enterSpot, leaveSpot } from './activity'
 import { fireworksOn } from './midnight'
 import { SPOTS, type Spot } from './places'
 import { snowmanObstacles } from './snowmen'
-import { moveWithCollision, randomWalkablePoint, snapToWalkable } from './walkArea'
+import { moveWithCollision, randomWalkablePoint, randomWalkablePointNear, snapToWalkable, SPAWN_POINT } from './walkArea'
 import { worldNow } from './time'
 
 const NPC_RADIUS = 0.4
+/** NPC가 처음 서는 곳: 입장 자리에서 이 거리(m) 안 */
+const START_WITHIN = 80
+/**
+ * 맵이 넓어서, 내가 멀리 걸어가면 NPC가 모두 뒤에 남는다.
+ * 나에게서 FAR_AWAY(m)보다 멀어진 NPC는 내 둘레의 MOVE_NEAR[0]~[1]m 떨어진 곳으로 옮겨 온다
+ * (눈에 띄지 않게 조금 떨어진 곳으로. 다른 곳에서 걸어온 사람처럼 보인다).
+ */
+const FAR_AWAY = 150
+const MOVE_NEAR: [number, number] = [55, 100]
+
 /** 이 거리 안에서 내가 몸짓을 하면 NPC가 따라 한다(m) */
 const REPLY_DISTANCE = 6
 /** 내가 이 거리 안으로 다가오면 NPC가 먼저 손을 흔든다(m) */
@@ -89,12 +99,8 @@ function pickTarget(npc: Npc) {
       }
     }
   }
-  // 너무 멀리 가지 않게, 몇 군데를 뽑아 보고 35m 안쪽의 자리를 고른다.
-  let spot = randomSpot()
-  for (let tries = 0; tries < 8; tries++) {
-    if (Math.hypot(spot.x - npc.state.x, spot.z - npc.state.z) <= 35) break
-    spot = randomSpot()
-  }
+  // 너무 멀리 가지 않게, 지금 자리에서 35m 안쪽의 자리를 고른다.
+  const spot = randomWalkablePointNear(npc.state.x, npc.state.z, 4, 35, NPC_RADIUS) ?? randomSpot()
   npc.targetX = spot.x
   npc.targetZ = spot.z
 }
@@ -107,7 +113,7 @@ function faceToward(state: CharacterState, x: number, z: number) {
 export function initNpcs(count: number) {
   if (npcs.length > 0) return
   for (let i = 0; i < count; i++) {
-    const spot = randomSpot()
+    const spot = randomWalkablePointNear(SPAWN_POINT.x, SPAWN_POINT.z, 6, START_WITHIN, NPC_RADIUS) ?? randomSpot()
     const npc: Npc = {
       state: {
         id: `npc-${i + 1}`,
@@ -188,6 +194,19 @@ export function tickNpcs(nowMs: number, dt: number, local: CharacterState | unde
       if (Math.hypot(local.x - s.x, local.z - s.z) < GREET_DISTANCE) {
         npc.pending = { type: 'wave', atMs: nowMs + 300, faceX: local.x, faceZ: local.z }
         npc.greetAfterMs = nowMs + 25000 + Math.random() * 20000
+      }
+    }
+
+    // 내가 멀리 가 버렸으면 내 둘레로 옮겨 온다(자리를 쓰는 중이면 일어난 뒤에).
+    if (local && !s.spotId && Math.hypot(local.x - s.x, local.z - s.z) > FAR_AWAY) {
+      const near = randomWalkablePointNear(local.x, local.z, MOVE_NEAR[0], MOVE_NEAR[1], NPC_RADIUS)
+      if (near) {
+        s.x = near.x
+        s.z = near.z
+        npc.stuckSeconds = 0
+        npc.pauseUntilMs = nowMs + 500
+        pickTarget(npc)
+        continue
       }
     }
 

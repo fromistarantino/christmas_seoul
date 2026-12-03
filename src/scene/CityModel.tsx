@@ -2,16 +2,16 @@
  * 도시의 실제 모델(흥인지문, 상가 골목, 청계천 일대).
  *
  * 걷는 구역이 넓어서 모델을 여러 파일로 나눠 두었다(scripts/build_model.py).
- *   city-base.glb          늘 받는 바탕: 흥인지문, 먼 곳, 그리고 각 구역의 '가벼운 판'
- *   city-district-A.glb    흥인지문 광장과 가게 길의 정밀한 판 (처음부터 받는다)
- *   city-district-B/S1/S2  상가 골목, 청계천 서쪽과 동쪽의 정밀한 판 (가까이 가면 받는다)
+ *   city-base.glb              늘 받는 바탕: 흥인지문, 먼 곳, 그리고 각 구역의 '가벼운 판'
+ *   city-district-r<줄>c<칸>.glb  에셋 전체를 150m 네모로 나눈 구역마다의 정밀한 판
+ * 입장하는 자리가 있는 구역은 처음부터 받고, 나머지는 다가가면 받는다.
  * 구역에 다가가면 정밀한 판을 받아 가벼운 판과 바꿔 끼우고, 멀어지면 내려놓아 그래픽 메모리를 비운다.
- * 그래서 처음 받는 용량과 한 번에 그리는 양이 구역 하나였을 때와 비슷하게 유지된다.
+ * 그래서 맵이 넓어져도 처음 받는 용량과 한 번에 그리는 양은 구역 몇 개만큼으로 유지된다.
  *
  * 모델 안의 덩어리마다 덧붙임 정보(userData)가 적혀 있다.
  *   구간(group): gate(흥인지문) / near(정밀한 판) / lo(가벼운 판) / mid(120m 안) / far(그 밖)
  *   종류(kind): tex(텍스처) / flat(단색) / glass(유리)
- *   구역(district): A, B, S1, S2, G(흥인지문)
+ *   구역(district): r0c0 같은 칸의 이름, G(흥인지문)
  */
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
@@ -27,14 +27,12 @@ import { addSnow } from './snowMaterial'
 
 const MODEL_BASE = `${import.meta.env.BASE_URL}models/`
 const BASE_URL = `${MODEL_BASE}city-base.glb`
-/** 처음부터 받는 구역 (입장하는 자리가 있는 곳) */
-const HOME_DISTRICT = 'A'
 const districtUrl = (name: string) => `${MODEL_BASE}city-district-${name}.glb`
 
 /** 구역의 정밀한 판을 받기 시작하는 거리, 가벼운 판과 바꿔 끼우는 거리, 내려놓는 거리 (m) */
-const LOAD_WITHIN = 110
-const SHOW_WITHIN = 80
-const UNLOAD_BEYOND = 210
+const LOAD_WITHIN = 95
+const SHOW_WITHIN = 75
+const UNLOAD_BEYOND = 170
 /** 흥인지문을 정밀한 판으로 그리는 거리 (m). 더 멀면 가벼운 판으로 바꾼다 */
 const GATE_DETAIL_WITHIN = 200
 
@@ -112,6 +110,8 @@ interface District {
 export function CityModel() {
   const { gl } = useThree()
   const base = useGLTF(BASE_URL).scene
+  // 처음부터 받는 구역: 입장하는 자리가 있는 곳 (걷는 구역 지도에 적혀 있다)
+  const HOME_DISTRICT = walkMeta.home
   const home = useGLTF(districtUrl(HOME_DISTRICT)).scene
   const holder = useRef<Group>(null)
 
@@ -135,7 +135,7 @@ export function CityModel() {
       else if (group === 'lo') districts.get(district)?.light.push(mesh)
     })
     return { gateMaterials, gateDetail, gateLight, districts }
-  }, [base, home])
+  }, [base, home, HOME_DISTRICT])
 
   const loader = useMemo(() => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), [])
   const timer = useRef(1)
@@ -147,7 +147,7 @@ export function CityModel() {
         if (district.scene && district.name !== HOME_DISTRICT) dispose(district.scene)
       }
     },
-    [districts],
+    [districts, HOME_DISTRICT],
   )
 
   useFrame((_, delta) => {
@@ -211,4 +211,3 @@ export function CityModel() {
 }
 
 useGLTF.preload(BASE_URL)
-useGLTF.preload(districtUrl(HOME_DISTRICT))

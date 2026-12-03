@@ -16,6 +16,15 @@ const WARM_UP_SECONDS = 8
 export function QualityMonitor() {
   const setDpr = useThree((state) => state.setDpr)
   const measure = useRef({ elapsed: 0, frames: 0, time: 0 })
+  // 테스트용(?debug=1): 개발자 도구에서 window.__gl.info 로 한 장에 그리는 양(삼각형 수, 그리기 횟수)을 볼 수 있다.
+  const gl = useThree((state) => state.gl)
+  const scene = useThree((state) => state.scene)
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has('debug')) return
+    const debug = window as unknown as { __gl: typeof gl; __three: typeof scene }
+    debug.__gl = gl
+    debug.__three = scene
+  }, [gl, scene])
 
   // 단계가 바뀌면 화면의 점 배율을 맞춘다.
   useEffect(() => {

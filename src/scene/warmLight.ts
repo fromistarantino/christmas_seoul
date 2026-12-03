@@ -12,11 +12,11 @@
  */
 import { CanvasTexture, ClampToEdgeWrapping, Color, LinearFilter, NoColorSpace, Vector3, Vector4 } from 'three'
 
-/** 지도가 덮는 네모의 한 변(m)과 가운데. 걷는 구역과 그 둘레를 덮는다. 맵을 넓히면 이 값을 키운다. */
-export const WARM_MAP_SIZE = 440
-export const WARM_MAP_CENTER: [number, number] = [45, 70]
-/** 지도의 한 변 화소 수 */
-const RESOLUTION = 640
+/** 지도가 덮는 네모의 한 변(m)과 가운데. 맵을 읽은 뒤 setWarmMapArea로 그 맵의 땅에 맞춘다. */
+let WARM_MAP_SIZE = 440
+const WARM_MAP_CENTER: [number, number] = [45, 70]
+/** 지도의 한 변 화소 수. 1m에 화소 하나 반쯤이면 가로등 빛의 둥근 모양이 부드럽게 나온다 */
+const RESOLUTION = 1408
 
 /** 실시간으로 밝기가 바뀌는 빛의 최대 개수 (셰이더 안의 숫자와 같아야 한다) */
 export const SPOT_COUNT = 6
@@ -80,6 +80,23 @@ export const warmUniforms = {
   uSpotColor: { value: Array.from({ length: SPOT_COUNT }, () => new Vector3()) },
   /** 화면 전체에 잠깐 더해지는 빛 (불꽃놀이 같은 순간에 쓴다) */
   uFlash: { value: new Color(0, 0, 0) },
+}
+
+/**
+ * 지도가 덮을 범위를 정한다: 땅의 네모 [minX, maxX, minZ, maxZ]를 감싸는 정사각형.
+ * 맵을 읽은 직후에 한 번 부른다(맵마다 땅의 넓이가 다르다).
+ */
+export function setWarmMapArea(land: [number, number, number, number]) {
+  WARM_MAP_SIZE = Math.max(land[1] - land[0], land[3] - land[2], 100) + 20
+  WARM_MAP_CENTER[0] = (land[0] + land[1]) / 2
+  WARM_MAP_CENTER[1] = (land[2] + land[3]) / 2
+  warmUniforms.uWarmRect.value.set(
+    WARM_MAP_CENTER[0] - WARM_MAP_SIZE / 2,
+    WARM_MAP_CENTER[1] - WARM_MAP_SIZE / 2,
+    1 / WARM_MAP_SIZE,
+    1 / RESOLUTION,
+  )
+  dirty = true
 }
 
 /**

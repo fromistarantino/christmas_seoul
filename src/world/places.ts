@@ -38,6 +38,10 @@ export const BIG_TREES: BigTreePlace[] = [
   { x: 26, z: 82, height: 12 },
   // (10) 걷는 다리 앞의 작은 트리
   { x: 178.6, z: 126.9, height: 7 },
+  // 넓힌 맵: 서쪽 블록의 마당 / 남동쪽 큰 광장 / 남쪽 광장 (자리는 걷는 구역 지도로 둘레가 트였는지 확인해서 골랐다)
+  { x: -390, z: 71.5, height: 12 },
+  { x: 295, z: 300, height: 16 },
+  { x: -123.5, z: 271.5, height: 13 },
 ]
 
 // ---------------------------------------------------------------- 모닥불
@@ -55,6 +59,15 @@ export const BONFIRES: BonfirePlace[] = [
   { x: 103, z: 84, snowman: { x: 106.2, z: 85.7 } },
   // (6) 청계천 물가의 단 위
   { x: 3, z: 144 },
+  // 넓힌 맵: 블록 안쪽의 마당들과 언덕 위 (자리는 걷는 구역 지도로 둘레가 트였는지 확인해서 골랐다)
+  { x: -377, z: 98 },
+  { x: -300, z: -170, snowman: { x: -298, z: -167 } },
+  { x: 97, z: -35, snowman: { x: 99, z: -32 } },
+  { x: -255, z: 339.8 },
+  { x: 250, z: 258, snowman: { x: 252, z: 261 } },
+  { x: -197, z: -62 },
+  { x: 190.8, z: 341.8 },
+  { x: -90, z: 220 },
 ]
 
 // ---------------------------------------------------------------- 포장마차
@@ -82,6 +95,19 @@ export const STALLS: StallPlace[] = [
   { x: 124, z: 126.3, heading: SOUTH, food: 'bungeoppang', group: 2 },
   // (11) 청계천 남쪽 길
   { x: 60, z: 178.0, heading: NORTH, food: 'eomuk', group: 3 },
+  // 넓힌 맵: 북쪽 블록 / 북동쪽 / 남쪽 광장 / 남동쪽 광장(두 줄) (자리는 걷는 구역 지도로 둘레가 트였는지 확인해서 골랐다)
+  { x: -292, z: -49.75, heading: 1.57, food: 'bungeoppang', group: 4 },
+  { x: -292, z: -54.25, heading: 1.57, food: 'eomuk', group: 4 },
+  { x: 115, z: -2.75, heading: 1.57, food: 'eomuk', group: 5 },
+  { x: 115, z: -7.25, heading: 1.57, food: 'bungeoppang', group: 5 },
+  { x: -194.5, z: 300, heading: 0, food: 'bungeoppang', group: 6 },
+  { x: -190, z: 300, heading: 0, food: 'eomuk', group: 6 },
+  { x: -185.5, z: 300, heading: 0, food: 'bungeoppang', group: 6 },
+  { x: 272, z: 213.5, heading: -1.57, food: 'eomuk', group: 7 },
+  { x: 272, z: 218, heading: -1.57, food: 'bungeoppang', group: 7 },
+  { x: 272, z: 222.5, heading: -1.57, food: 'eomuk', group: 7 },
+  { x: 318, z: 279.75, heading: -1.57, food: 'bungeoppang', group: 8 },
+  { x: 318, z: 284.25, heading: -1.57, food: 'eomuk', group: 8 },
 ]
 
 /** 포장마차 줄마다의 가운데 자리 */
@@ -110,6 +136,12 @@ export const STOVES: { x: number; z: number }[] = [
   { x: 127.6, z: 126.8 },
   // (9) 물가 쉼터
   { x: 136, z: 142.7 },
+  // 넓힌 맵: 새 포장마차 줄 옆 (자리는 걷는 구역 지도로 둘레가 트였는지 확인해서 골랐다)
+  { x: -291.4, z: -58.15 },
+  { x: 115.6, z: -11.15 },
+  { x: -181.6, z: 300.6 },
+  { x: 271.4, z: 226.4 },
+  { x: 317.4, z: 288.15 },
 ]
 
 /** 포장마차 앞의 나무 탁자(받은 에셋). heading은 긴 변과 직각인 방향 */
@@ -178,6 +210,9 @@ export const STAGES: StagePlace[] = [
   makeStage(-35, 31, Math.atan2(0.66, -0.75), 'arc'),
   // (7) 청계천 물가: 축대를 등지고 물을 본다
   makeStage(70, 142.8, SOUTH, 'row'),
+  // 넓힌 맵: 남동쪽 큰 광장 / 남쪽 광장 (자리는 걷는 구역 지도로 둘레가 트였는지 확인해서 골랐다)
+  makeStage(268, 300, -2.32, 'arc'),
+  makeStage(-230, 326.5, 0.06, 'arc'),
 ]
 
 // ---------------------------------------------------------------- 벤치
@@ -228,6 +263,43 @@ export const BENCHES: BenchPlace[] = [
   { x: 190.5, z: 126.0, heading: SOUTH, model: 'kenney', hub: 'tree-2' },
   // (11) 남쪽 길 포장마차 옆
   { x: 64.2, z: 178.4, heading: NORTH, model: 'kenney', hub: 'stalls-3' },
+  // 넓힌 맵: 새 트리와 모닥불 곁, 블록 안의 쉬는 자리, 물가 산책로 (자리는 걷는 구역 지도로 둘레가 트였는지 확인해서 골랐다)
+  { x: -377, z: 95.3, heading: 0, model: 'wood', hub: 'bonfire-3' },
+  { x: -377, z: 100.7, heading: 3.14, model: 'wood', hub: 'bonfire-3' },
+  { x: -300, z: -172.7, heading: 0, model: 'wood', hub: 'bonfire-4' },
+  { x: -300, z: -167.3, heading: 3.14, model: 'wood', hub: 'bonfire-4' },
+  { x: 97, z: -37.7, heading: 0, model: 'wood', hub: 'bonfire-5' },
+  { x: 97, z: -32.3, heading: 3.14, model: 'wood', hub: 'bonfire-5' },
+  { x: -255, z: 337.1, heading: 0, model: 'wood', hub: 'bonfire-6' },
+  { x: -255, z: 342.5, heading: 3.14, model: 'wood', hub: 'bonfire-6' },
+  { x: 250, z: 255.3, heading: 0, model: 'wood', hub: 'bonfire-7' },
+  { x: 250, z: 260.7, heading: 3.14, model: 'wood', hub: 'bonfire-7' },
+  { x: -197, z: -64.7, heading: 0, model: 'wood', hub: 'bonfire-8' },
+  { x: -197, z: -59.3, heading: 3.14, model: 'wood', hub: 'bonfire-8' },
+  { x: 190.8, z: 339.1, heading: 0, model: 'wood', hub: 'bonfire-9' },
+  { x: 190.8, z: 344.5, heading: 3.14, model: 'wood', hub: 'bonfire-9' },
+  { x: -90, z: 217.3, heading: 0, model: 'wood', hub: 'bonfire-10' },
+  { x: -90, z: 222.7, heading: 3.14, model: 'wood', hub: 'bonfire-10' },
+  { x: -468.66, z: -25.77, heading: -2.6, model: 'kenney', hub: 'rest-6' },
+  { x: -471.34, z: -30.23, heading: 0.54, model: 'kenney', hub: 'rest-6' },
+  { x: -390.8, z: -63.8, heading: -1.11, model: 'kenney', hub: 'rest-7' },
+  { x: 89.81, z: -113.86, heading: -0.77, model: 'kenney', hub: 'rest-8' },
+  { x: 86.19, z: -110.14, heading: 2.37, model: 'kenney', hub: 'rest-8' },
+  { x: -418.94, z: 200.45, heading: -1.75, model: 'kenney', hub: 'rest-9' },
+  { x: -424.06, z: 199.55, heading: 1.4, model: 'kenney', hub: 'rest-9' },
+  { x: 219.56, z: 217.48, heading: 0.25, model: 'kenney', hub: 'rest-10' },
+  { x: 220.84, z: 222.52, heading: 3.39, model: 'kenney', hub: 'rest-10' },
+  { x: 173, z: 244.2, heading: 0.86, model: 'kenney', hub: 'rest-11' },
+  { x: 72.44, z: 82.9, heading: -1.93, model: 'kenney', hub: 'rest-12' },
+  { x: 67.56, z: 81.1, heading: 1.22, model: 'kenney', hub: 'rest-12' },
+  { x: -148.2, z: -205.2, heading: 2.15, model: 'kenney', hub: 'rest-13' },
+  { x: 467, z: 172, heading: -1.62, model: 'kenney', hub: 'rest-14' },
+  { x: -85, z: 261, heading: -1.42, model: 'kenney', hub: 'rest-15' },
+  { x: -217.5, z: 71, heading: 0.23, model: 'kenney', hub: 'rest-16' },
+  { x: -129.6, z: 146.6, heading: 3.14, model: 'kenney', hub: 'rest-17' },
+  { x: 252.9, z: 143.9, heading: 3.14, model: 'kenney', hub: 'rest-18' },
+  { x: -338.9, z: 160.4, heading: -3.14, model: 'kenney', hub: 'rest-19' },
+  { x: 453.9, z: 143.1, heading: 3.14, model: 'kenney', hub: 'rest-20' },
 ]
 
 // ---------------------------------------------------------------- 거점에 딸린 장식
@@ -255,6 +327,34 @@ export const HUB_DECOR: { name: string; x: number; z: number; scale?: number }[]
   { name: 'modelTree', x: 150, z: 128 },
   { name: 'modelTree', x: 20, z: 176.5 },
   { name: 'modelScene', x: 100, z: 145 },
+  // 넓힌 맵: 쉬는 자리의 등불과 길목의 트리 (자리는 걷는 구역 지도로 둘레가 트였는지 확인해서 골랐다)
+  { name: 'lantern', x: -470, z: -28 },
+  { name: 'lantern', x: -390.04, z: -62.28 },
+  { name: 'lantern', x: 88, z: -112 },
+  { name: 'lantern', x: -421.5, z: 200 },
+  { name: 'lantern', x: 220.2, z: 220 },
+  { name: 'lantern', x: 174.11, z: 242.92 },
+  { name: 'lantern', x: 70, z: 82 },
+  { name: 'lantern', x: -149.13, z: -206.63 },
+  { name: 'lantern', x: 466.91, z: 173.7 },
+  { name: 'lantern', x: -84.75, z: 262.68 },
+  { name: 'lantern', x: -215.84, z: 70.62 },
+  { name: 'lantern', x: -131.4, z: 146.6 },
+  { name: 'lantern', x: 251.1, z: 143.9 },
+  { name: 'lantern', x: -340.7, z: 160.4 },
+  { name: 'lantern', x: 452.1, z: 143.1 },
+  { name: 'modelTree', x: -263.2, z: -121 },
+  { name: 'modelScene', x: 40, z: -95.2 },
+  { name: 'modelTree', x: -119.2, z: 84 },
+  { name: 'modelScene', x: -291.2, z: 215 },
+  { name: 'modelTree', x: -24, z: 240 },
+  { name: 'modelTree', x: 155, z: 205 },
+  { name: 'modelScene', x: 300.8, z: 173.2 },
+  { name: 'modelTree', x: -381.2, z: 177.2 },
+  { name: 'modelScene', x: -424, z: 48.8 },
+  { name: 'modelTree', x: -236.8, z: -40 },
+  { name: 'modelTree', x: 406, z: 126.5 },
+  { name: 'modelTree', x: -117.8, z: -69.8 },
 ]
 
 // ---------------------------------------------------------------- 쓸 수 있는 자리
@@ -274,6 +374,21 @@ export const GIFT_BOXES: { x: number; z: number }[] = [
   { x: -37, z: 150 },
   // 청계천 물가의 쉼터
   { x: 140, z: 144 },
+  // 넓힌 맵: 새 거점 가까이 (자리는 걷는 구역 지도로 둘레가 트였는지 확인해서 골랐다)
+  { x: -383, z: 79 },
+  { x: -295, z: -164 },
+  { x: -112, z: -215 },
+  { x: 102, z: -29 },
+  { x: -117, z: 279 },
+  { x: -250, z: 344.5 },
+  { x: 303, z: 309 },
+  { x: 278, z: 225 },
+  { x: 458, z: 170 },
+  { x: -445, z: 152 },
+  { x: -286, z: -57 },
+  { x: -124.2, z: -128.8 },
+  { x: -94, z: 224 },
+  { x: 195, z: 338 },
 ]
 
 /**
@@ -296,6 +411,13 @@ export const PHOTO_ZONES: PhotoZonePlace[] = [
   { kind: 'moon', x: -45, z: 46, heading: 2.5 },
   // 상가 골목의 동쪽 마당: 모닥불을 바라보는 리스
   { kind: 'wreath', x: 102, z: 76, heading: SOUTH },
+  // 넓힌 맵: 언덕 꼭대기의 달 / 남동쪽 광장의 터널 / 남쪽의 리스 / 북서쪽 언덕의 리스 / 남서쪽의 터널 / 동쪽의 달 (자리는 걷는 구역 지도로 둘레가 트였는지 확인해서 골랐다)
+  { kind: 'moon', x: -117, z: -220.2, heading: 1.54 },
+  { kind: 'tunnel', x: 322, z: 318, heading: 0 },
+  { kind: 'wreath', x: -185, z: 216.5, heading: 1.34 },
+  { kind: 'wreath', x: -285, z: -210, heading: 1.57 },
+  { kind: 'tunnel', x: -310, z: 323.4, heading: 0.79 },
+  { kind: 'moon', x: 272, z: 240, heading: 0.9 },
 ]
 
 /** 포토존 안의 한 점(옆으로 side, 앞으로 forward)을 세계의 자리로 옮긴다 */
@@ -325,6 +447,21 @@ export const BIKE_RACKS: BikeRackPlace[] = [
   { x: -24, z: 128, heading: (Math.PI * 7) / 4 },
   // 상가 골목의 동쪽 끝
   { x: 104, z: 94, heading: NORTH },
+  // 넓힌 맵: 걸어서 2~3분 거리마다 하나씩 (자리는 걷는 구역 지도로 둘레가 트였는지 확인해서 골랐다)
+  { x: -370.8, z: 64, heading: -0.89 },
+  { x: 300, z: 110, heading: 0.49 },
+  { x: -290, z: -180, heading: 1.31 },
+  { x: -284, z: -46, heading: -1.8 },
+  { x: -118, z: -53, heading: 2.37 },
+  { x: 106, z: -27, heading: -2.53 },
+  { x: -128, z: 261, heading: 0.87 },
+  { x: -376.5, z: 213, heading: -1.25 },
+  { x: 262, z: 246, heading: 0.07 },
+  { x: 443.5, z: 175, heading: -0.51 },
+  { x: 40, z: 255, heading: 0.16 },
+  { x: -22, z: 210.2, heading: -0.23 },
+  { x: -450, z: 150, heading: 0.99 },
+  { x: -203.5, z: 301.2, heading: 0.82 },
 ]
 
 /** 거치대의 생김새: 1인용 자전거가 서는 자리(옆으로 몇 m), 2인용이 서는 자리, 안내판의 자리 */

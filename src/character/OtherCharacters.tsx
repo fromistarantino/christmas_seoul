@@ -42,8 +42,14 @@ function OtherCharacter({ character }: { character: CharacterState }) {
       s.z = seat.z
       s.heading = driverPose.heading
     } else {
-      s.x = MathUtils.damp(s.x, character.x, 12, dt)
-      s.z = MathUtils.damp(s.z, character.z, 12, dt)
+      if (Math.hypot(character.x - s.x, character.z - s.z) > 20) {
+        // 아주 멀리 옮겨졌으면(먼 곳에서 다시 나타난 NPC 등) 미끄러져 오지 않고 바로 그 자리에 선다.
+        s.x = character.x
+        s.z = character.z
+      } else {
+        s.x = MathUtils.damp(s.x, character.x, 12, dt)
+        s.z = MathUtils.damp(s.z, character.z, 12, dt)
+      }
       const turn = Math.atan2(Math.sin(character.heading - s.heading), Math.cos(character.heading - s.heading))
       s.heading += turn * Math.min(dt * 8, 1)
     }

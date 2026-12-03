@@ -47,7 +47,23 @@ NEAR_M, MID_M = 40.0, 120.0
 GROUPS = ("gate", "near", "mid", "far", "lo")
 
 # 걷는 구역을 감싸는 네모 (skp 좌표, m): [서쪽, 동쪽, 남쪽, 북쪽]. 격자 지도가 이 범위를 덮는다.
-WALK_ZONE = [318.0, 632.0, 284.0, 525.0]
+# 5차부터는 에셋 전체다. 걸어도 되는 곳은 아래의 규칙이 자동으로 찾는다.
+WALK_ZONE = [-64.0, 898.0, 94.0, 726.0]
+
+# ---- 걷는 곳을 자동으로 찾는 규칙 (훑어보기 지도, 0.5m 칸) ----
+# 차도가 아닌 바닥(보도, 광장, 공원)은 걷는 곳이다. 차도는 아래 두 경우만 걷는다.
+#  - 횡단보도: 흰 줄무늬(WHITE_PAINT)가 촘촘히 칠해진 자리를 찾는다.
+#  - 골목: 너비가 ALLEY_WIDTH_M보다 좁은 아스팔트 길
+WHITE_PAINT = "DP2_mat_006"
+ALLEY_WIDTH_M = 7.0
+# 에셋의 땅이 끝나는 가장자리에서 이만큼(m) 안쪽까지만 걷는다
+EDGE_MARGIN_M = 5.0
+# 언덕(낙산 쪽 공원): 훑어보기 지도의 바닥이 이 높이(m)보다 높은 곳은 '가장 위의 땅'을 바닥으로 본다
+HILL_ABOVE_M = 0.8
+# 언덕 규칙을 쓰는 네모 [서, 동, 남, 북] (skp 좌표). 다른 곳에서 쓰면 낮은 건물의 지붕이 바닥으로 읽힌다
+HILL_ZONES = [(-64.0, 566.0, 520.0, 726.0)]
+# 구역 한 칸의 크기(m). 모델의 정밀한 판을 이 크기의 네모마다 한 파일로 나눠 담는다
+TILE_M = 150.0
 
 # ---- 걷는 곳을 정하는 도형들 (모두 skp 좌표, m) ----
 # 1) 흥인지문이 선 섬: 훑어보기 지도에서 PLAZA_SEED와 이어진 '차도가 아닌 바닥'을 자동으로 찾는다.
@@ -75,12 +91,15 @@ FOOTBRIDGE = (610.0, 627.0, 305.5, 334.5)
 #    에셋에 물가로 내려가는 계단과 비탈길, 길보다 4.5m 낮은 화단 길과 6.5m 낮은 산책로가 만들어져 있어서,
 #    그 모양을 그대로 따라 걷게 된다. 두 다리 사이만 걷고, 물(바닥이 -6.7m보다 낮은 곳)에는 들어가지 못한다.
 CHANNEL = {"x0": 399.0, "x1": 610.0, "y0": 307.4, "y1": 333.9}
+# 물길의 나머지(오간수교 서쪽, 걷는 다리 동쪽)는 훑어보기 지도에서 '길보다 2m 넘게 낮은 바닥'을 찾아 같은 규칙을 쓴다
 WATER_BELOW = -6.7
 # 옆 칸과의 높이 차가 이보다 크면(m) 넘어갈 수 없다: 계단은 오르내리고, 축대는 못 넘는다
 MAX_STEP = 0.5
-# 카메라가 못 들어가는 '높은 건물': 지붕이 바닥보다 이만큼(m) 넘게 높은 곳. 웹 좌표 x가 TALL_WEST_LIMIT보다 큰 곳만 본다
+# 카메라가 못 들어가는 '높은 건물': 지붕이 바닥보다 이만큼(m) 넘게 높은 곳
 TALL_M = 12.0
-TALL_WEST_LIMIT = -60.0
+# 흥인지문의 자리(skp 좌표)와, 그 둘레에서 높은 건물로 치지 않는 반지름(m)
+GATE_SKP = (362.0, 472.0)
+TALL_GATE_CLEAR_M = 45.0
 # 6) 계단. 에셋에는 물가로 내려가는 계단이 서쪽(오간수교 옆)에 하나만 있다. 산책로 끝에서 되돌아오지 않도록
 #    동쪽 끝에 계단을 하나 더 놓는다(모양은 사이트의 코드가 만든다). 북쪽 벽에 붙어 서쪽으로 내려가 화단 길에 닿는다.
 #    top_x에서 길 높이, bottom_x에서 화단 길 높이. landing은 꼭대기에서 난간의 틈을 지나 보도로 나오는 디딤 자리의 길이.
@@ -94,28 +113,28 @@ FORCE_OPEN = [
     (613.7, 615.9, 305.0, 307.8), (621.6, 623.5, 305.0, 307.8),
 ]
 
-# 구역(모델을 나눠 담는 단위). 네모 목록은 사이트가 '지금 어느 구역에 가까운지' 잴 때 쓴다 [서, 동, 남, 북].
-DISTRICTS = {
-    "A": [[338.0, 476.0, 350.0, 524.0]],
-    "B": [[404.0, 545.0, 356.0, 412.0]],
-    "S1": [[386.0, 500.0, 286.0, 358.0]],
-    "S2": [[500.0, 632.0, 286.0, 358.0]],
-}
-# 'G'는 흥인지문 자체다. 문은 늘 바탕 파일에 들어 있지만, 멀리(청계천 동쪽 끝) 가면 가벼운 판으로 바뀐다.
+# 구역(모델을 나눠 담는 단위): 에셋 전체를 TILE_M 크기의 네모로 나눈다. 이름은 "r<줄>c<칸>".
+# 네모는 사이트가 '지금 어느 구역에 가까운지' 잴 때 쓴다 [서, 동, 남, 북].
+TILE_COLS = int(np.ceil((WALK_ZONE[1] - WALK_ZONE[0]) / TILE_M))
+TILE_ROWS = int(np.ceil((WALK_ZONE[3] - WALK_ZONE[2]) / TILE_M))
+DISTRICTS = {}
+for _r in range(TILE_ROWS):
+    for _c in range(TILE_COLS):
+        DISTRICTS["r%dc%d" % (_r, _c)] = [[WALK_ZONE[0] + _c * TILE_M, WALK_ZONE[0] + (_c + 1) * TILE_M,
+                                           WALK_ZONE[2] + _r * TILE_M, WALK_ZONE[2] + (_r + 1) * TILE_M]]
+# 'G'는 흥인지문 자체다. 문은 늘 바탕 파일에 들어 있지만, 멀리 가면 가벼운 판으로 바뀐다.
 DISTRICT_NAMES = list(DISTRICTS) + ["G"]
-# 섬의 동쪽 가장자리를 따라가는 선(아래 두 점): 이 선의 동쪽은 상가 골목 구역이다.
-ISLAND_EAST_EDGE = ((398.0, 356.0), (449.0, 450.0))
+# 텍스처를 크게 담는 구역: 처음 들어오는 광장이 걸친 칸들 (네모 [서, 동, 남, 북]과 겹치는 칸)
+HQ_RECT = (345.0, 470.0, 440.0, 520.0)
+HQ_DISTRICTS = {name for name, ((x0, x1, y0, y1),) in DISTRICTS.items()
+                if x0 < HQ_RECT[1] and x1 > HQ_RECT[0] and y0 < HQ_RECT[3] and y1 > HQ_RECT[2]}
 
 
 def district_of(x, y):
-    """물체의 가운데(skp 좌표)가 어느 구역에 속하는지: 0 A, 1 B, 2 S1, 3 S2"""
-    (ax, ay), (bx, by) = ISLAND_EAST_EDGE
-    edge_x = ax + (y - ay) * (bx - ax) / (by - ay)
-    out = np.zeros(len(x), dtype=np.int8)
-    out[(x > edge_x + 4.0) & (y < 430.0)] = 1
-    out[(y < 360.0) & (x < 500.0)] = 2
-    out[(y < 360.0) & (x >= 500.0)] = 3
-    return out
+    """물체의 가운데(skp 좌표)가 어느 구역(칸)에 속하는지: DISTRICT_NAMES의 번호"""
+    col = np.clip(((x - WALK_ZONE[0]) / TILE_M).astype(int), 0, TILE_COLS - 1)
+    row = np.clip(((y - WALK_ZONE[2]) / TILE_M).astype(int), 0, TILE_ROWS - 1)
+    return (row * TILE_COLS + col).astype(np.int16)
 
 
 # 입장 위치 (skp 좌표, m)
@@ -209,19 +228,109 @@ def polygon_mask(points, x0, y0, cell, width, height):
 
 
 def load_scan():
+    """
+    훑어보기 지도에서 걷는 곳의 대강의 모양을 찾는다.
+    돌려주는 것: 격자 정보, 걸어도 되는 칸, 횡단보도 목록, 물길(길보다 낮은 바닥)인 칸, 언덕의 바닥 높이
+    """
     scan = json.load(open(os.path.join(SCAN_DIR, "scan.json"), encoding="utf-8"))
     grid = scan["grid"]
+    cell = grid["cell"]
     data = np.load(os.path.join(SCAN_DIR, "scan.npz"))
     names = [m["name"] for m in scan["materials"]]
     walk_z, walk_mat = data["walk_z"], data["walk_mat"]
     has_floor = walk_z != grid["nodata"]
+    floor_z = np.where(has_floor, walk_z, 0).astype(np.float32) / 100.0 + grid["z_base"]
     road = has_floor & (walk_mat == names.index(ROAD_MATERIAL))
-    floor = ndimage.binary_closing(has_floor & ~road, iterations=1)
-    labels, _ = ndimage.label(floor)
-    sx = int((PLAZA_SEED[0] - grid["x0"]) / grid["cell"])
-    sy = int((PLAZA_SEED[1] - grid["y0"]) / grid["cell"])
-    island = labels == labels[sy, sx]
-    return grid, island, floor
+    white = has_floor & (walk_mat == names.index(WHITE_PAINT))
+    floor = ndimage.binary_closing(has_floor & ~road & ~white, iterations=1)
+
+    # 에셋의 땅이 있는 범위(빈틈을 메운 것)에서 가장자리를 조금 깎는다
+    land = ndimage.binary_fill_holes(ndimage.binary_closing(has_floor, iterations=3))
+    inner = ndimage.binary_erosion(land, iterations=int(EDGE_MARGIN_M / cell))
+
+    # 차도: 흰 칠과 점이 안 찍힌 틈을 메워 한 덩어리로 본다
+    road_full = ndimage.binary_closing(road | white, iterations=2)
+    # 넓은 차도 = 반지름 ALLEY_WIDTH_M/2 인 원이 들어가는 곳. 나머지 좁은 아스팔트는 골목이다.
+    r = int(ALLEY_WIDTH_M / 2 / cell)
+    yy, xx = np.mgrid[-r:r + 1, -r:r + 1]
+    disk = (xx * xx + yy * yy) <= r * r
+    wide = ndimage.binary_dilation(ndimage.binary_erosion(road_full, structure=disk), structure=disk)
+    alley = road_full & ~ndimage.binary_dilation(wide, iterations=3)
+    alley = ndimage.binary_opening(alley, iterations=2)
+
+    # 횡단보도: 3.5m 창 안에서 흰 칠의 비율이 높은 곳(차선은 가늘어서 비율이 낮다)
+    seen = ndimage.uniform_filter(has_floor.astype(np.float32), size=7)
+    dens = ndimage.uniform_filter(white.astype(np.float32), size=7) / np.maximum(seen, 0.2)
+    core = ndimage.binary_opening(dens > 0.27, iterations=2) & road_full
+    labels, count = ndimage.label(ndimage.binary_dilation(core, iterations=2))
+    crossings = np.zeros_like(core)
+    found = []
+    for label in range(1, count + 1):
+        ys, xs = np.nonzero(labels == label)
+        if len(ys) * cell * cell < 30.0:
+            continue
+        # 줄무늬 덩어리를 감싸는 기울어진 네모 (주축 분석)
+        pts = np.stack([grid["x0"] + (xs + 0.5) * cell, grid["y0"] + (ys + 0.5) * cell], axis=1)
+        mid = pts.mean(axis=0)
+        _vals, vecs = np.linalg.eigh(np.cov((pts - mid).T))
+        along, across = vecs[:, 1], vecs[:, 0]
+        a, b = (pts - mid) @ along, (pts - mid) @ across
+        if b.max() - b.min() < 3.0 or a.max() - a.min() > 70.0:
+            continue
+        # 긴 쪽으로 2m씩 늘려 양쪽 보도에 걸치게 한다
+        a0, a1, b0, b1 = a.min() - 2.0, a.max() + 2.0, b.min(), b.max()
+        corners = [tuple(mid + along * u + across * v) for u, v in ((a0, b0), (a1, b0), (a1, b1), (a0, b1))]
+        found.append(corners)
+        crossings |= polygon_mask(corners, grid["x0"], grid["y0"], cell, grid["width"], grid["height"])
+
+    allowed = (floor | alley | crossings) & inner
+    # 물길: 길보다 2m 넘게 낮은 바닥이 있는 곳(둑, 화단 길, 산책로, 물). 틈을 메우고 조금 넓힌다
+    low = ndimage.binary_dilation(ndimage.binary_closing(has_floor & (floor_z < -2.0), iterations=3), iterations=3)
+    # 언덕: 바닥이 높은 곳의 높이(빈 칸은 이웃 값으로 메우고 조금 고르게 한다)
+    filled = floor_z.copy()
+    for _ in range(4):
+        empty = ~has_floor & (filled == 0)
+        if not empty.any():
+            break
+        best = ndimage.maximum_filter(filled, size=3)
+        filled[empty] = best[empty]
+    hill_z = ndimage.median_filter(filled, size=5)
+    return grid, allowed, found, low & inner, hill_z, floor, low
+
+
+def under_ground_rects(block_m=2.0):
+    """
+    모델 밑에 까는 눈밭 판의 모양: 에셋의 땅을 감싼 네모에서 물길(길보다 낮은 곳)만 뺀 것을 네모 여러 개로 나눈다.
+    모델의 땅에 틈이 있어도 이 판이 받쳐 주고, 물길은 덮지 않아서 물이 보인다. 돌려주는 값은 skp 좌표의 [서, 동, 남, 북].
+    """
+    cell = SCAN_GRID["cell"]
+    step = int(round(block_m / cell))
+    x_lo = int((ZONE[0] - SCAN_GRID["x0"]) / cell)
+    y_lo = int((ZONE[2] - SCAN_GRID["y0"]) / cell)
+    nx = int(np.ceil((ZONE[1] - ZONE[0]) / block_m))
+    ny = int(np.ceil((ZONE[3] - ZONE[2]) / block_m))
+    low = ndimage.binary_dilation(SCAN_LOW_ALL, iterations=2)
+    cover = np.ones((ny, nx), dtype=bool)
+    for by in range(ny):
+        for bx in range(nx):
+            y0, x0 = max(y_lo + by * step, 0), max(x_lo + bx * step, 0)
+            if low[y0:y0 + step, x0:x0 + step].any():
+                cover[by, bx] = False
+    # 줄마다 이어진 토막을 찾고, 위아래 줄에서 같은 토막이 이어지면 하나의 네모로 합친다
+    rects, open_runs = [], {}
+    for by in range(ny + 1):
+        runs = set()
+        if by < ny:
+            edges = np.flatnonzero(np.diff(np.r_[0, cover[by].astype(np.int8), 0]))
+            runs = set(zip(edges[0::2].tolist(), edges[1::2].tolist()))
+        for run in list(open_runs):
+            if run not in runs:
+                start = open_runs.pop(run)
+                rects.append([ZONE[0] + run[0] * block_m, min(ZONE[0] + run[1] * block_m, ZONE[1]),
+                              ZONE[2] + start * block_m, min(ZONE[2] + by * block_m, ZONE[3])])
+        for run in runs:
+            open_runs.setdefault(run, by)
+    return rects
 
 
 def tall_building_mask(min_x, min_z, width, height):
@@ -243,20 +352,38 @@ def tall_building_mask(min_x, min_z, width, height):
     tall = tall_scan[iy, ix]
     # 구멍을 메우고, 가는 것(가로등, 전봇대)은 뺀다
     tall = ndimage.binary_opening(ndimage.binary_closing(tall, iterations=4), iterations=4)
-    return tall & (web_x > TALL_WEST_LIMIT)
+    # 흥인지문은 덩어리로 치지 않는다(문 둘레에서 카메라가 답답하게 당겨지지 않게)
+    gate_x, gate_z = GATE_SKP[0] - ORIGIN[0], ORIGIN[1] - GATE_SKP[1]
+    return tall & (np.hypot(web_x - gate_x, web_z - gate_z) > TALL_GATE_CLEAR_M)
 
 
 def scan_polygon(points):
     return polygon_mask(points, SCAN_GRID["x0"], SCAN_GRID["y0"], SCAN_GRID["cell"], SCAN_GRID["width"], SCAN_GRID["height"])
 
 
-SCAN_GRID, SCAN_ISLAND, SCAN_FLOOR = load_scan()
+def _load_scan_grid():
+    return json.load(open(os.path.join(SCAN_DIR, "scan.json"), encoding="utf-8"))["grid"]
+
+
+SCAN_GRID = _load_scan_grid()
+SCAN_GRID, SCAN_ALLOWED, AUTO_CROSSWALKS, SCAN_LOW, SCAN_HILL, SCAN_FLOOR, SCAN_LOW_ALL = load_scan()
+# 손으로 정한 횡단보도와 겹치는 것은 빼고, 자동으로 찾은 횡단보도에 이름을 붙여 더한다
+_manual = np.zeros((SCAN_GRID["height"], SCAN_GRID["width"]), dtype=bool)
+for _name, _corners in CROSSWALKS:
+    _manual |= polygon_mask(_corners, SCAN_GRID["x0"], SCAN_GRID["y0"], SCAN_GRID["cell"], SCAN_GRID["width"], SCAN_GRID["height"])
+_auto_count = 0
+for _corners in AUTO_CROSSWALKS:
+    _mask = polygon_mask(_corners, SCAN_GRID["x0"], SCAN_GRID["y0"], SCAN_GRID["cell"], SCAN_GRID["width"], SCAN_GRID["height"])
+    if (_mask & _manual).sum() > 0.2 * max(_mask.sum(), 1):
+        continue
+    _auto_count += 1
+    CROSSWALKS.append(("auto-%d" % _auto_count, [(float(x), float(y)) for x, y in _corners]))
 _ys, _xs = np.mgrid[0:SCAN_GRID["height"], 0:SCAN_GRID["width"]]
 _scan_x = SCAN_GRID["x0"] + (_xs + 0.5) * SCAN_GRID["cell"]
 _scan_y = SCAN_GRID["y0"] + (_ys + 0.5) * SCAN_GRID["cell"]
 _in_zone_rect = (_scan_x >= ZONE[0]) & (_scan_x <= ZONE[1]) & (_scan_y >= ZONE[2]) & (_scan_y <= ZONE[3])
-# 걷는 곳의 대강의 모양(0.5m 칸): 섬 + 청계천 띠의 보도 + 상가 골목 + 횡단보도 + 물가 산책로
-SCAN_WALK = (SCAN_ISLAND & _in_zone_rect & (_scan_y >= 350.0)) | (SCAN_FLOOR & scan_polygon(STREAM_BELT))
+# 걷는 곳의 대강의 모양(0.5m 칸): 자동으로 찾은 바닥과 골목 + 횡단보도 + 손으로 정한 골목 + 물가 산책로
+SCAN_WALK = SCAN_ALLOWED.copy()
 SCAN_WALK |= scan_polygon(ALLEY_BLOCK) | scan_polygon(ALLEY_MOUTH)
 for _name, _corners in CROSSWALKS:
     SCAN_WALK |= scan_polygon(_corners)
@@ -288,7 +415,7 @@ for _fx in np.linspace(0.0, 1.0, 13):
 place_dist = place_dist.astype(np.float32)
 place_district = district_of(_cx, _cy)
 place_district[place_layer == LAYER[LAYER_GATE]] = DISTRICT_NAMES.index("G")
-log("walk shape: %.0f m2 (rough)" % (SCAN_WALK.sum() * SCAN_GRID["cell"] ** 2))
+log("walk shape: %.0f m2 (rough), crosswalks: %d (auto %d)" % (SCAN_WALK.sum() * SCAN_GRID["cell"] ** 2, len(CROSSWALKS), _auto_count))
 log("loaded: %d meshes, %d triangles, %d placements" % (len(mesh_tri_offset) - 1, len(tri_pos), len(place_mesh)))
 
 
@@ -387,7 +514,7 @@ def simplify(positions, indices, error):
     return out[:count].copy()
 
 
-def simplify_by_position(vertices, indices, error):
+def simplify_by_position(vertices, indices, error, rough_target=0):
     """
     난간의 살, 장대, 상자 같은 작은 조각을 과감히 줄인다.
     보통의 줄이기는 모서리(방향값이 갈리는 곳)를 건드리지 못해서 각진 조각은 거의 줄지 않는다.
@@ -402,6 +529,10 @@ def simplify_by_position(vertices, indices, error):
         out = np.zeros_like(joined)
         count = meshoptimizer.simplify(out, joined, points, target_index_count=12, target_error=float(error),
                                        options=meshoptimizer.SIMPLIFY_ERROR_ABSOLUTE)
+        if rough_target and count > rough_target * 3 * 2:
+            # 가장자리가 들쭉날쭉한 납작한 그림(덤불 모양으로 오린 판)은 테두리를 지키느라 거의 줄지 않는다.
+            # 이럴 때는 꼭짓점을 칸으로 묶는 거친 방법으로 윤곽만 남긴다.
+            count = meshoptimizer.simplify_sloppy(out, joined, points, target_index_count=rough_target * 3, target_error=1.0)
         joined = out[:count].copy()
     tri = joined.reshape(-1, 3)
     # 넓이가 없는 삼각형은 버린다
@@ -456,6 +587,22 @@ mesh_coarse = np.zeros(len(mesh_tri_offset) - 1, dtype=bool)
 mesh_coarse[np.unique(place_mesh[in_layers(*LAYERS_SHOP, *LAYERS_STREAM)])] = True
 
 
+# 같은 부품이 수십~수천 번 놓여 삼각형이 아주 많이 드는 것(높은 건물의 층마다 깔린 바닥판, 난간 살, 공원의 돌과 덤불)은
+# 크기에 맞춰 더 과감히 줄인다. 그러지 않으면 공원 구역 하나가 다른 구역 여러 개만큼 무거워진다.
+HEAVY_TRIANGLES = 40000
+_mesh_triangles = (mesh_tri_offset[1:] - mesh_tri_offset[:-1]).astype(np.int64)
+_near_items = item_place[item_group == 1]
+_near_count = np.bincount(place_mesh[_near_items], minlength=len(_mesh_triangles))
+mesh_heavy = (_mesh_triangles * _near_count > HEAVY_TRIANGLES) & ~mesh_coarse
+# 한두 번만 놓인 큰 덩어리(땅, 큰 건물)는 그대로 둔다. 특히 땅을 거칠게 줄이면 걷는 바닥이 망가진다.
+mesh_heavy &= _near_count >= 8
+mesh_heavy[np.unique(place_mesh[in_layers(LAYER_GROUND)])] = False
+mesh_size = np.zeros(len(_mesh_triangles))
+np.maximum.at(mesh_size, place_mesh[_near_items], size[_near_items])
+log("heavy meshes (simplified harder): %d, %d triangles before"
+    % (mesh_heavy.sum(), (_mesh_triangles * _near_count)[mesh_heavy].sum()))
+
+
 def prepare(mesh, group):
     key = (mesh, group)
     cached = prepared.get(key)
@@ -463,11 +610,17 @@ def prepare(mesh, group):
         return cached
     result = []
     # 가벼운 판(멀리서만 보인다)은 어떤 조각이든 과감히 줄인다.
-    coarse = (bool(mesh_coarse[mesh]) and group != 0) or group == 4
+    heavy = bool(mesh_heavy[mesh]) and group == 1
+    coarse = (bool(mesh_coarse[mesh]) and group != 0) or group == 4 or heavy
     error = SIMPLIFY_ERROR[GROUPS[group]]
+    if heavy:
+        # 크기의 4%까지 어긋나도 된다(1m짜리 돌은 4cm, 40m짜리 바닥판은 25cm에서 멈춘다)
+        error = float(np.clip(mesh_size[mesh] * 0.04, 0.05, 0.25)) / 0.7
     for vertices, indices, material, area in base_parts(mesh):
         if coarse:
-            vertices, idx = simplify_by_position(vertices, indices, max(error * 0.7, 0.035))
+            # 무거운 부품은 그래도 많이 남으면 원래의 1/25쯤(적어도 30개)까지 거칠게 줄인다
+            rough = max(30, len(indices) // 3 // 25) if heavy else 0
+            vertices, idx = simplify_by_position(vertices, indices, max(error * 0.7, 0.035), rough)
             if len(idx) == 0:
                 continue
             part = Part()
@@ -577,6 +730,7 @@ def sector_of(center_web, group):
 log("baking %d placements" % len(kept))
 tri_by_layer = np.zeros((len(GROUPS), len(layer_names) + 1), dtype=np.int64)   # [구간][레이어+1] → 줄인 뒤 삼각형 수
 near_by_district = np.zeros((len(DISTRICT_NAMES), len(layer_names) + 1), dtype=np.int64)
+near_tris_by_district = np.zeros(len(DISTRICT_NAMES), dtype=np.int64)
 last = time.time()
 triangles_in = 0
 for b in range(len(bounds) - 1):
@@ -615,14 +769,14 @@ for b in range(len(bounds) - 1):
         for material in np.unique(inherited):
             group_name, kind, tex_material = bucket_for(group, int(material))
             # 텍스처가 있는 묶음은 방향별로 나누지 않는다(그리는 횟수가 너무 늘어난다).
-            use_sectors = (sectors if kind != "tex" else np.zeros_like(sectors)) * 8 + (districts + 1)
+            use_sectors = (sectors if kind != "tex" else np.zeros_like(sectors)) * 256 + (districts + 1)
             for sector in np.unique(use_sectors):
                 pick = np.flatnonzero((inherited == material) & (use_sectors == sector))
                 if len(pick) == 0:
                     continue
-                district = int(sector) % 8 - 1
+                district = int(sector) % 256 - 1
                 bucket = buckets.setdefault(
-                    (group_name, kind, tex_material, int(sector) // 8,
+                    (group_name, kind, tex_material, int(sector) // 256,
                      DISTRICT_NAMES[district] if district >= 0 else ""), Bucket())
                 n = len(part.pos)
                 idx = np.concatenate([(flipped if det[k] < 0 else part.idx) + i * n for i, k in enumerate(pick)])
@@ -644,9 +798,10 @@ for b in range(len(bounds) - 1):
         log("  baking %.0f%%" % (100.0 * b / (len(bounds) - 1)))
 
 for _i, _name in enumerate(DISTRICT_NAMES):
-    log("  near, district %-2s: %s" % (_name, ", ".join(
-        "%s %d" % ((["(기본)"] + layer_names)[j], near_by_district[_i, j])
-        for j in np.argsort(-near_by_district[_i]) if near_by_district[_i, j] >= 10000)))
+    if near_by_district[_i].sum() >= 20000:
+        log("  near, district %-5s: %s" % (_name, ", ".join(
+            "%s %d" % ((["(기본)"] + layer_names)[j], near_by_district[_i, j])
+            for j in np.argsort(-near_by_district[_i]) if near_by_district[_i, j] >= 10000)))
 total_tris = sum(sum(len(i) for i in bk.idx) for bk in buckets.values()) // 3
 log("baked: %d buckets, %d triangles (from %d before simplifying)" % (len(buckets), total_tris, triangles_in))
 
@@ -679,7 +834,7 @@ def texture_limit_for(group_name, material, district):
     if group_name == "near":
         use = mat_near_use[material]
         limit = TEXTURE_SIZE["zone"] if use <= TEXTURE_ZONE_M else TEXTURE_SIZE["near"] if use <= TEXTURE_NEAR_M else TEXTURE_SIZE["mid"]
-        if district != "A":
+        if district not in HQ_DISTRICTS:
             # 새로 넓힌 구역은 재질이 수백 가지다. 그래픽 메모리를 아끼려고, 조금만 쓰인 재질(작은 간판, 물건)은 작게 담는다.
             area = mat_area[1, material]
             limit = min(limit, TEXTURE_SIZE["zone"] if area >= 25.0 else TEXTURE_SIZE["near"] if area >= 4.0 else TEXTURE_SIZE["mid"])
@@ -840,13 +995,19 @@ def write_scene(name, keys):
 
 
 scene_stats = {"base": write_scene("base", [k for k in buckets if k[0] != "near"])}
+# 정밀한 판이 있는 구역만 파일을 만든다(빈 칸은 건너뛴다)
+USED_DISTRICTS = []
 for district_name in DISTRICTS:
-    scene_stats["district-" + district_name] = write_scene(
-        "district-" + district_name, [k for k in buckets if k[0] == "near" and k[4] == district_name])
+    _keys = [k for k in buckets if k[0] == "near" and k[4] == district_name]
+    if not _keys:
+        continue
+    USED_DISTRICTS.append(district_name)
+    scene_stats["district-" + district_name] = write_scene("district-" + district_name, _keys)
 
 # ---------------------------------------------------------------- 걸을 수 있는 구역의 격자 지도
 
-# 바닥 높이를 0~255의 수로 적는 방법: 높이(m) = HEIGHT_BASE + 수 x HEIGHT_STEP  (-7.5m ~ +2.7m, 4cm 단위)
+# 바닥 높이를 수로 적는 방법: 높이(m) = HEIGHT_BASE + 수 x HEIGHT_STEP  (4cm 단위)
+# 수는 그림의 빨강(아래 8비트)과 파랑(위 8비트)에 나눠 담는다. 언덕이 있어서 255를 넘는다.
 HEIGHT_BASE, HEIGHT_STEP = -7.5, 0.04
 
 
@@ -927,15 +1088,36 @@ def build_walk_grid():
     # 2-1) 청계천 물길 안: 가장 위에 있는 평평한 면이 바닥이다(계단의 디딤판, 화단 길, 산책로).
     #      난간 윗면 같은 높은 것은 빼려고 길 높이 +0.5m까지만 본다.
     zs, xs = np.mgrid[0:height, 0:width]
-    skp_x = min_x + (xs + 0.5) * WALK_CELL + ORIGIN[0]
-    skp_y = ORIGIN[1] - (min_z + (zs + 0.5) * WALK_CELL)
+    skp_x = (min_x + (xs + 0.5) * WALK_CELL + ORIGIN[0]).astype(np.float32)
+    skp_y = (ORIGIN[1] - (min_z + (zs + 0.5) * WALK_CELL)).astype(np.float32)
+    del zs, xs
+    # 훑어보기 지도(0.5m 칸)의 값을 이 격자로 옮길 때 쓰는 칸 번호
+    gx = np.clip(((skp_x - SCAN_GRID["x0"]) / SCAN_GRID["cell"]).astype(np.int32), 0, SCAN_GRID["width"] - 1)
+    gy = np.clip(((skp_y - SCAN_GRID["y0"]) / SCAN_GRID["cell"]).astype(np.int32), 0, SCAN_GRID["height"] - 1)
     channel = ((skp_x >= CHANNEL["x0"]) & (skp_x <= CHANNEL["x1"]) & (skp_y >= CHANNEL["y0"]) & (skp_y <= CHANNEL["y1"]))
+    # 물길의 나머지 구간(오간수교 서쪽, 걷는 다리 동쪽): 길보다 낮은 바닥이 있는 곳
+    channel |= SCAN_LOW[gy, gx]
     channel_flat = channel.ravel()
     top = np.full(cells, -np.inf, dtype=np.float32)
     for cell, y, horizontal, _is_gate in samples():
         pick = horizontal & channel_flat[cell] & (y <= 0.5) & (y > -7.3)
         np.maximum.at(top, cell[pick], y[pick])
     ground[channel_flat] = top[channel_flat]
+
+    # 2-1-1) 언덕(공원): 평지 높이의 바닥 판 위에 흙이 올라가 있다. 훑어보기 지도의 높이 가까이에 있는
+    #        가장 위의 평평한 면을 바닥으로 본다.
+    hill_ref = SCAN_HILL[gy, gx].ravel()
+    in_hill_zone = np.zeros((height, width), dtype=bool)
+    for hx0, hx1, hy0, hy1 in HILL_ZONES:
+        in_hill_zone |= (skp_x >= hx0) & (skp_x <= hx1) & (skp_y >= hy0) & (skp_y <= hy1)
+    hill_flat = (hill_ref > HILL_ABOVE_M) & ~channel_flat & in_hill_zone.ravel()
+    top[:] = -np.inf
+    for cell, y, horizontal, _is_gate in samples():
+        ref = hill_ref[cell]
+        pick = horizontal & hill_flat[cell] & (y <= ref + 0.7) & (y >= ref - 2.0)
+        np.maximum.at(top, cell[pick], y[pick])
+    ground[hill_flat] = top[hill_flat]
+    hill = hill_flat.reshape(height, width)
 
     # 2-2) 직접 정하는 자리: 새로 놓는 계단과, 열어 주는 어귀
     force = np.zeros((height, width), dtype=bool)
@@ -989,14 +1171,8 @@ def build_walk_grid():
     blocked &= ~force
     indoors &= ~force
 
-    # 걸어도 되는 곳: 훑어보기 지도(0.5m 칸, skp 좌표)의 섬과 보도를 이 격자로 옮기고, 직접 정한 도형을 더한다
-    gx = np.clip(((skp_x - SCAN_GRID["x0"]) / SCAN_GRID["cell"]).astype(int), 0, SCAN_GRID["width"] - 1)
-    gy = np.clip(((skp_y - SCAN_GRID["y0"]) / SCAN_GRID["cell"]).astype(int), 0, SCAN_GRID["height"] - 1)
-    # 섬은 동쪽 차도까지만이다(훑어보기 지도에서는 북동쪽 주택가와 가늘게 이어져 보이는 곳이 있다).
-    (ax, ay), (bx, by) = ISLAND_EAST_EDGE
-    edge_x = ax + (skp_y - ay) * (bx - ax) / (by - ay)
-    on_island = SCAN_ISLAND[gy, gx] & (skp_y >= 350.0) & (skp_x <= edge_x + 1.5)
-    allowed = on_island | (SCAN_FLOOR[gy, gx] & web_mask(STREAM_BELT) & ~channel)
+    # 걸어도 되는 곳: 훑어보기 지도(0.5m 칸, skp 좌표)에서 자동으로 찾은 바닥과 골목을 이 격자로 옮기고, 직접 정한 도형을 더한다
+    allowed = SCAN_ALLOWED[gy, gx] & ~water
     allowed |= web_mask(ALLEY_BLOCK) | web_mask(ALLEY_MOUTH) | (channel & ~water) | force
     crossing = np.zeros((height, width), dtype=bool)
     for _name, corners in CROSSWALKS:
@@ -1007,11 +1183,11 @@ def build_walk_grid():
     neighbors = ndimage.convolve(blocked.astype(np.int32), np.ones((3, 3), dtype=np.int32), mode="constant")
     blocked &= neighbors >= 2
 
-    walkable = has_ground & ~blocked & ~indoors & allowed & (ground < 1.5)
+    walkable = has_ground & ~blocked & ~indoors & allowed & ((ground < 1.5) | hill)
     if os.environ.get("WALK_PROBE"):
         # 확인용: "서,동,남,북" 네모 안에서, 1m 너비의 세로 띠마다 '막힌 것이 없는지'를 적는다(횡단보도 자리를 고를 때 쓴다)
         px0, px1, py0, py1 = [float(v) for v in os.environ["WALK_PROBE"].split(",")]
-        free = has_ground & ~blocked & ~indoors & (ground < 1.5)
+        free = has_ground & ~blocked & ~indoors & ((ground < 1.5) | hill)
         line = ""
         for column in np.arange(px0, px1, 1.0):
             strip = web_mask(rect(column, column + 1.0, py0, py1))
@@ -1023,7 +1199,7 @@ def build_walk_grid():
     # 옆 칸과의 높이 차가 MAX_STEP보다 크면 이어지지 않은 것으로 본다(축대 위와 아래는 계단으로만 이어진다).
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
-    index = np.arange(cells).reshape(height, width)
+    index = np.arange(cells, dtype=np.int32).reshape(height, width)
     rows, cols = [], []
     for a_slice, b_slice in (((slice(None), slice(0, -1)), (slice(None), slice(1, None))),
                              ((slice(0, -1), slice(None)), (slice(1, None), slice(None)))):
@@ -1047,6 +1223,7 @@ def build_walk_grid():
             log("debug (%.1f, %.1f): ground %.2f has_ground %s blocked %s indoors %s allowed %s walkable %s label %d (biggest %d)"
                 % (dx, dy, ground[cz, cx], has_ground[cz, cx], blocked[cz, cx], indoors[cz, cx], allowed[cz, cx],
                    walkable[cz, cx], labels[cz, cx], biggest))
+    dropped = walkable & (labels != biggest)
     walkable &= labels == biggest
     low_walk = walkable & (ground < -1.0)
     log("waterside: %.0f m2 walkable below street level" % (low_walk.sum() * WALK_CELL ** 2))
@@ -1070,12 +1247,12 @@ def build_walk_grid():
 
     # 그림 한 장에 담는다: 빨강 = 바닥 높이, 초록 = 표시(1 걸을 수 있음, 2 단단한 덩어리, 4 바닥이 있음)
     # (png는 잘 줄어들어서, 넓어진 지도도 수백 KB면 된다)
-    code = np.clip(np.round((ground - HEIGHT_BASE) / HEIGHT_STEP), 0, 255).astype(np.uint8)
+    code = np.clip(np.round((ground - HEIGHT_BASE) / HEIGHT_STEP), 0, 65535).astype(np.uint16)
     # '바닥이 있음' 표시는 카메라가 땅속으로 들어가지 않게 하는 데 쓴다. 다리의 아치처럼 머리 위에 떠 있는 것이
     # 바닥으로 읽힌 칸(높이 1.5m 이상)은 땅이 아니므로 뺀다.
-    terrain = has_ground & (ground < 1.5)
+    terrain = has_ground & ((ground < 1.5) | hill)
     flags = walkable.astype(np.uint8) | (solid.astype(np.uint8) << 1) | (terrain.astype(np.uint8) << 2)
-    Image.fromarray(np.stack([code, flags, np.zeros_like(code)], axis=-1), "RGB").save(
+    Image.fromarray(np.stack([(code & 255).astype(np.uint8), flags, (code >> 8).astype(np.uint8)], axis=-1), "RGB").save(
         os.path.join(WORK_DIR, "walk.png"), optimize=True)
     # 방 서버용: 걸을 수 있는지만 담은 작은 파일 (칸 하나에 1비트)
     with open(os.path.join(WORK_DIR, "walk-mask.bin"), "wb") as f:
@@ -1094,7 +1271,14 @@ def build_walk_grid():
         "channel": web_rect([CHANNEL["x0"], CHANNEL["x1"], CHANNEL["y0"], CHANNEL["y1"]]),
         "crosswalks": [{"name": name, "corners": [[round(x, 2), round(z, 2)] for x, z in web_xz(corners)]}
                        for name, corners in CROSSWALKS],
-        "districts": {name: [web_rect(r) for r in rects] for name, rects in DISTRICTS.items()},
+        "districts": {name: [web_rect(r) for r in DISTRICTS[name]] for name in USED_DISTRICTS},
+        # 처음부터 받는 구역: 입장하는 자리가 있는 칸
+        "home": DISTRICT_NAMES[int(district_of(np.array([min_x + (sx + 0.5) * WALK_CELL + ORIGIN[0]]),
+                                               np.array([ORIGIN[1] - (min_z + (sz + 0.5) * WALK_CELL)]))[0])],
+        # 에셋의 땅이 있는 범위 [minX, maxX, minZ, maxZ]
+        "land": web_rect([ZONE[0], ZONE[1], ZONE[2], ZONE[3]]),
+        # 모델 밑에 까는 눈밭 판(물길만 비운다)의 네모들 [minX, maxX, minZ, maxZ]
+        "under": [[round(v, 2) for v in web_rect(r)] for r in under_ground_rects()],
     }
     json.dump(meta, open(os.path.join(WORK_DIR, "walk.json"), "w"))
     # 눈으로 확인하는 그림: 흰색 = 걸을 수 있음, 빨강 = 막힘, 파랑 = 건물 안, 노랑 = 횡단보도, 하늘색 = 물가
@@ -1102,9 +1286,12 @@ def build_walk_grid():
     preview[allowed] = (90, 90, 100)
     preview[solid] = (70, 90, 150)
     preview[allowed & blocked] = (200, 70, 70)
+    preview[dropped] = (240, 150, 40)
     preview[walkable] = (235, 235, 240)
     preview[walkable & crossing] = (250, 220, 90)
     preview[walkable & (ground < -1.0)] = (140, 200, 240)
+    preview[walkable & hill] = (170, 235, 170)
+    preview[water] = (40, 70, 160)
     preview[max(sz - 2, 0):sz + 3, max(sx - 2, 0):sx + 3] = (60, 200, 90)
     Image.fromarray(preview).save(os.path.join(WORK_DIR, "walk_preview.png"))
     log("walk grid: %dx%d cells, walkable %.0f m2, spawn (%.1f, %.1f)"

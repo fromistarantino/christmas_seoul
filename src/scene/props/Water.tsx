@@ -3,7 +3,8 @@
  *
  * 에셋의 물은 반투명 재질이라 변환할 때 빠졌고, 그 자리에 눈 덮인 바닥만 보였다.
  * 그래서 물 높이에 넓은 판 하나를 깔고, 그 위에 어두운 물과 잔물결, 불빛의 반사를 그린다.
- * 판은 물길 전체를 덮지만, 물가의 단과 비탈이 판보다 높아서 물이 있는 자리만 보인다.
+ * 판은 맵의 땅 전체 밑에 깔려 있지만, 땅과 물가의 단이 판보다 높아서 물이 있는 자리만 보인다.
+ * (물길이 굽어 있어도, 맵이 바뀌어도 판의 모양을 따로 맞출 필요가 없다)
  *
  * 불빛의 반사는 실제 반사가 아니라 흉내다(가볍다):
  *  - 가로등과 가게 불빛: 따뜻한 빛 지도(warmLight.ts)를 '보는 방향의 건너편'으로 몇 번 건너뛰며 읽어,
@@ -14,15 +15,13 @@ import { useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Color, ShaderMaterial, UniformsLib, UniformsUtils, Vector3 } from 'three'
 import { env } from '../env'
+import { walkMeta } from '../../world/walkArea'
 import { SPOT_COUNT, warmUniforms } from '../warmLight'
 
 /** 물의 높이(m). 에셋의 물 높이(-6.9)보다 살짝 위, 물가의 아랫단(-6.5)보다 아래 */
 const WATER_Y = -6.84
-/** 판이 덮는 범위: 물길의 서쪽 끝과 동쪽 끝(x), 북쪽 아랫단 밑과 남쪽 비탈 밑(z) */
-const WEST = -150
-const EAST = 520
-const NORTH = 145.5
-const SOUTH = 161.5
+/** 판을 땅의 네모보다 이만큼(m) 더 넓게 깐다(물길이 맵 끝에서 뚝 끊겨 보이지 않게) */
+const MARGIN = 60
 
 const vertexShader = /* glsl */ `
   varying vec3 vWorld;
@@ -163,9 +162,10 @@ export function Water() {
     u.uOrbColor.value.copy(env.look.light).multiplyScalar(Math.max(strength, 0))
   })
 
+  const [west, east, north, south] = walkMeta.land
   return (
-    <mesh position={[(WEST + EAST) / 2, WATER_Y, (NORTH + SOUTH) / 2]} rotation-x={-Math.PI / 2} material={material}>
-      <planeGeometry args={[EAST - WEST, SOUTH - NORTH]} />
+    <mesh position={[(west + east) / 2, WATER_Y, (north + south) / 2]} rotation-x={-Math.PI / 2} material={material}>
+      <planeGeometry args={[east - west + MARGIN * 2, south - north + MARGIN * 2]} />
     </mesh>
   )
 }

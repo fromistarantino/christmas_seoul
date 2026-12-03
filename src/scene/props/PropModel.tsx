@@ -20,6 +20,7 @@ import {
   type MeshStandardMaterial,
 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { NearChunk, splitIntoChunks } from '../chunks'
 import { addSnow } from '../snowMaterial'
 
 export interface PropPlacement {
@@ -194,6 +195,9 @@ function PartInstances({ part, placements, castShadow }: { part: Part; placement
   )
 }
 
+/** 놓는 개수가 이보다 많으면 칸별로 나눠 그린다 */
+const CHUNK_ABOVE = 4
+
 interface PropModelProps extends PropModelOptions {
   /** public/models 아래의 경로. 예: 'holiday/wreath.glb' */
   file: string
@@ -206,7 +210,22 @@ export function PropModel({ file, placements, castShadow = false, ...options }: 
   const { scene } = useGLTF(url)
   const key = `${file}|${JSON.stringify(options)}`
   const parts = useMemo(() => buildParts(scene, options, key), [scene, key]) // eslint-disable-line react-hooks/exhaustive-deps
+  // 많이 놓는 것은 칸별로 나눠서, 먼 칸은 그리지 않는다(scene/chunks.tsx).
+  const chunks = useMemo(() => (placements.length > CHUNK_ABOVE ? splitIntoChunks(placements) : null), [placements])
   if (placements.length === 0) return null
+  if (chunks) {
+    return (
+      <>
+        {chunks.map((chunk) => (
+          <NearChunk key={chunk.key} x={chunk.x} z={chunk.z}>
+            {parts.map((part, i) => (
+              <PartInstances key={i} part={part} placements={chunk.items} castShadow={castShadow} />
+            ))}
+          </NearChunk>
+        ))}
+      </>
+    )
+  }
   return (
     <>
       {parts.map((part, i) => (

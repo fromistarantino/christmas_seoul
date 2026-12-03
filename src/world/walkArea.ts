@@ -32,9 +32,15 @@ export interface WalkMeta {
   districts: Record<string, [number, number, number, number][]>
   /** 청계천 물길의 네모 [minX, maxX, minZ, maxZ] */
   channel: [number, number, number, number]
+  /** 처음부터 받는 구역의 이름 (입장하는 자리가 있는 곳) */
+  home: string
+  /** 에셋의 땅이 있는 네모 [minX, maxX, minZ, maxZ] */
+  land: [number, number, number, number]
+  /** 모델 밑에 까는 눈밭 판의 네모들 [minX, maxX, minZ, maxZ]. 물길 자리만 비어 있다 */
+  under: [number, number, number, number][]
 }
 
-export const walkMeta: WalkMeta = { stairs: [], crosswalks: [], districts: {}, channel: [0, 0, 0, 0] }
+export const walkMeta: WalkMeta = { stairs: [], crosswalks: [], districts: {}, channel: [0, 0, 0, 0], home: '', land: [0, 0, 0, 0], under: [] }
 
 /** 움직이는 장애물(눈사람 등)과 나무 같은 둥근 장애물 하나 */
 export interface RoundObstacle {
@@ -52,7 +58,7 @@ interface WalkGrid {
   /** 칸마다: 1이면 걸을 수 있다 */
   mask: Uint8Array
   /** 칸마다: 바닥 높이를 적은 수. 높이(m) = heightBase + 수 x heightStep */
-  heightCode: Uint8Array
+  heightCode: Uint16Array
   heightBase: number
   heightStep: number
   /** 옆 칸과의 높이 차가 이보다 크면(m) 넘어갈 수 없다 */
@@ -94,16 +100,19 @@ export async function loadWalkArea(baseUrl: string): Promise<void> {
   const mask = new Uint8Array(cells)
   const solid = new Uint8Array(cells)
   const hasGround = new Uint8Array(cells)
-  const heightCode = new Uint8Array(cells)
-  const open: number[] = []
+  const heightCode = new Uint16Array(cells)
+  let openCount = 0
   for (let i = 0; i < cells; i++) {
-    heightCode[i] = pixels[i * 4]
+    // 높이는 빨강(아래 8비트)과 파랑(위 8비트)에 나뉘어 있다. 언덕이 있어서 255를 넘는다.
+    heightCode[i] = pixels[i * 4] | (pixels[i * 4 + 2] << 8)
     const flags = pixels[i * 4 + 1]
     mask[i] = flags & 1
     solid[i] = (flags >> 1) & 1
     hasGround[i] = (flags >> 2) & 1
-    if (mask[i]) open.push(i)
+    openCount += mask[i]
   }
+  const openCells = new Uint32Array(openCount)
+  for (let i = 0, n = 0; i < cells; i++) if (mask[i]) openCells[n++] = i
   grid = {
     minX: meta.minX,
     minZ: meta.minZ,
@@ -117,7 +126,7 @@ export async function loadWalkArea(baseUrl: string): Promise<void> {
     maxStep: meta.maxStep ?? 0.5,
     hasGround,
     solid,
-    openCells: Uint32Array.from(open),
+    openCells,
     clearance: new Uint8Array(cells),
   }
   rebuildClearance()
@@ -127,6 +136,9 @@ export async function loadWalkArea(baseUrl: string): Promise<void> {
   walkMeta.crosswalks = meta.crosswalks ?? []
   walkMeta.districts = meta.districts ?? {}
   walkMeta.channel = meta.channel ?? [0, 0, 0, 0]
+  walkMeta.home = meta.home ?? Object.keys(walkMeta.districts)[0] ?? ''
+  walkMeta.land = meta.land ?? walkBounds()
+  walkMeta.under = meta.under ?? []
 }
 
 /** 걷는 구역 지도가 덮는 네모 [minX, maxX, minZ, maxZ] */
@@ -454,6 +466,11 @@ export function forEachOpenCell(stride: number, visit: (x: number, z: number, he
   }
 }
 
+/** 걸을 수 있는 곳의 넓이(m2). 가로등이나 장식을 몇 개 놓을지 정할 때 쓴다 */
+export function walkableArea(): number {
+  return grid ? grid.openCells.length * grid.cell * grid.cell : 0
+}
+
 /** 그 자리에서 사방 radius 안이 모두 걸을 수 있는 칸인지 (격자만 본다) */
 export function isOpenAround(x: number, z: number, radius: number): boolean {
   return fitsGrid(x, z, radius)
@@ -469,6 +486,28 @@ export function randomWalkablePoint(radius: number): { x: number; z: number } {
     if (canStand(x, z, radius)) return { x, z }
   }
   return { x: SPAWN_POINT.x, z: SPAWN_POINT.z }
+}
+
+/**
+ * (cx, cz)에서 nearest~farthest(m) 떨어진 곳 가운데 걸을 수 있는 자리를 하나 고른다. 못 찾으면 null.
+ * 맵이 넓어서, 아무 자리나 고르면 너무 먼 곳이 뽑힌다. 사람 둘레에서 고를 때 쓴다.
+ */
+export function randomWalkablePointNear(
+  cx: number,
+  cz: number,
+  nearest: number,
+  farthest: number,
+  radius: number,
+): { x: number; z: number } | null {
+  for (let tries = 0; tries < 40; tries++) {
+    const angle = Math.random() * Math.PI * 2
+    // 넓이에 고르게 퍼지도록 거리의 제곱을 고르게 뽑는다
+    const distance = Math.sqrt(nearest * nearest + Math.random() * (farthest * farthest - nearest * nearest))
+    const x = cx + Math.cos(angle) * distance
+    const z = cz + Math.sin(angle) * distance
+    if (canStand(x, z, radius)) return { x, z }
+  }
+  return null
 }
 
 // ---------- 길 찾기 (클릭해서 갈 때) ----------

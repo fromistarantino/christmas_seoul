@@ -4,10 +4,11 @@
  * 눈 재질을 써서 가지 위에 눈이 얹힌다.
  */
 import { useLayoutEffect, useMemo, useRef } from 'react'
-import { MeshStandardMaterial, Object3D, type InstancedMesh } from 'three'
+import { CylinderGeometry, IcosahedronGeometry, MeshStandardMaterial, Object3D, type InstancedMesh } from 'three'
+import { NearChunk, splitIntoChunks } from '../chunks'
 import { walkBounds } from '../../world/walkArea'
 import { seededRandom } from '../layout'
-import { sceneData } from '../sceneData'
+import { sceneData, type TreeSpot } from '../sceneData'
 import { addSnow } from '../snowMaterial'
 import { GlowPoints, type GlowPoint } from './GlowPoints'
 
@@ -23,23 +24,23 @@ const BULB_COLORS: [number, number, number][] = [
   [1.0, 0.86, 0.66],
 ]
 
-export function CityTrees() {
-  const trees = sceneData.trees
+// 모든 칸이 같은 도형과 줄기 재질을 함께 쓴다.
+const TRUNK = new CylinderGeometry(0.7, 1, 1, 7)
+const CROWN = new IcosahedronGeometry(1, 1)
+const BARK = new MeshStandardMaterial({ color: '#4a3a30', roughness: 1 })
+
+/** 한 칸의 나무들 (맵이 넓어서 칸별로 나눠 가까운 칸만 그린다. scene/chunks.tsx) */
+function TreeChunk({ trees, leafMaterial }: { trees: TreeSpot[]; leafMaterial: MeshStandardMaterial }) {
   const trunks = useRef<InstancedMesh>(null)
   const lower = useRef<InstancedMesh>(null)
   const upper = useRef<InstancedMesh>(null)
 
-  const leafMaterial = useMemo(() => {
-    const material = new MeshStandardMaterial({ color: '#3a5d4a', roughness: 1, flatShading: true })
-    // 밤에 나무가 검은 덩어리로 보이지 않게, 전구 빛을 받은 것처럼 따뜻하게 떠오르게 한다.
-    addSnow(material, { warmth: 1.4 })
-    return material
-  }, [])
-
   useLayoutEffect(() => {
     const dummy = new Object3D()
-    const rand = seededRandom(404)
     trees.forEach((tree, i) => {
+      // 나무마다 자리에서 정해지는 난수(칸을 어떻게 나누든 같은 모양이 된다)
+      const rand = seededRandom(Math.round(tree.x * 31 + tree.z * 17) + 404)
+      rand()
       const height = Math.min(tree.height, 11)
       const crown = Math.min(Math.max(tree.radius, 1.3), 3.6)
       const turn = rand() * Math.PI
@@ -64,6 +65,26 @@ export function CityTrees() {
       mesh.computeBoundingSphere()
     }
   }, [trees])
+
+  return (
+    <>
+      <instancedMesh ref={trunks} args={[TRUNK, BARK, trees.length]} castShadow />
+      <instancedMesh ref={lower} args={[CROWN, leafMaterial, trees.length]} castShadow />
+      <instancedMesh ref={upper} args={[CROWN, leafMaterial, trees.length]} castShadow />
+    </>
+  )
+}
+
+export function CityTrees() {
+  const trees = sceneData.trees
+  const chunks = useMemo(() => splitIntoChunks(trees), [trees])
+
+  const leafMaterial = useMemo(() => {
+    const material = new MeshStandardMaterial({ color: '#3a5d4a', roughness: 1, flatShading: true })
+    // 밤에 나무가 검은 덩어리로 보이지 않게, 전구 빛을 받은 것처럼 따뜻하게 떠오르게 한다.
+    addSnow(material, { warmth: 1.4 })
+    return material
+  }, [])
 
   // 나무 전구: 잎 덩어리의 겉면에 점점이 박는다.
   const bulbs = useMemo<GlowPoint[]>(() => {
@@ -104,16 +125,11 @@ export function CityTrees() {
     <group>
       {/* 깜빡이지 않고, 나무마다 다른 박자로 숨 쉬듯 천천히 밝아졌다 어두워진다 */}
       <GlowPoints points={bulbs} intensity={1.5} twinkle={0.08} breathe={0.42} core={0.42} snowSpread={1.1} />
-      <instancedMesh ref={trunks} args={[undefined, undefined, trees.length]} castShadow>
-        <cylinderGeometry args={[0.7, 1, 1, 7]} />
-        <meshStandardMaterial color="#4a3a30" roughness={1} />
-      </instancedMesh>
-      <instancedMesh ref={lower} args={[undefined, undefined, trees.length]} material={leafMaterial} castShadow>
-        <icosahedronGeometry args={[1, 1]} />
-      </instancedMesh>
-      <instancedMesh ref={upper} args={[undefined, undefined, trees.length]} material={leafMaterial} castShadow>
-        <icosahedronGeometry args={[1, 1]} />
-      </instancedMesh>
+      {chunks.map((chunk) => (
+        <NearChunk key={chunk.key} x={chunk.x} z={chunk.z}>
+          <TreeChunk trees={chunk.items} leafMaterial={leafMaterial} />
+        </NearChunk>
+      ))}
     </group>
   )
 }

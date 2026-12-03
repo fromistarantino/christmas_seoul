@@ -14,13 +14,14 @@ import {
   setFixedObstacles,
   snapToWalkable,
   SPAWN_POINT,
+  walkableArea,
   walkMeta,
   type RoundObstacle,
 } from '../world/walkArea'
 import { BIG_TREES, bigTreeRadius, BONFIRES, HUB_DECOR, hubClearZones, hubObstacles, STAGES, STALLS, STOVES } from '../world/places'
 import { seededRandom } from './layout'
 import { snowUniforms } from './snowMaterial'
-import { LAMP_COLOR, refreshWarmMap, warmSources } from './warmLight'
+import { LAMP_COLOR, refreshWarmMap, setWarmMapArea, warmSources } from './warmLight'
 
 export interface TreeSpot {
   x: number
@@ -152,6 +153,9 @@ function pickSpaced<T extends { x: number; z: number }>(
   return picked
 }
 
+/** 놓는 개수의 배율: 맵의 넓이에 따라 loadSceneData가 정한다 */
+let placeScale = 1
+
 function shuffle<T>(list: T[], rand: () => number): T[] {
   for (let i = list.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1))
@@ -195,6 +199,12 @@ export async function loadSceneData(): Promise<void> {
   }
 
   const rand = seededRandom(1224)
+  // 따뜻한 빛 지도가 이 맵의 땅 전체를 덮게 한다.
+  setWarmMapArea(walkMeta.land)
+  // 놓는 개수는 걷는 곳의 넓이에 맞춘다. 처음 만든 구역(약 18,000m2)에서 고른 개수가 기준이다.
+  // 넓은 맵에서는 조금 성기게 놓아서(0.7배) 한 화면의 물건 수가 지나치게 늘지 않게 한다.
+  const areaScale = Math.max(1, (walkableArea() / 18000) * 0.7)
+  placeScale = areaScale
 
   // 가로등: 길 가장자리(벽이나 경계에서 1~2m 떨어진 곳)를 따라 13m쯤마다 하나씩 세운다.
   const lampCandidates: LampPost[] = []
@@ -209,7 +219,7 @@ export async function loadSceneData(): Promise<void> {
     ...BIG_TREES.map((t) => ({ x: t.x, z: t.z })),
     { x: SPAWN_POINT.x, z: SPAWN_POINT.z },
   ]
-  sceneData.lampPosts = pickSpaced(shuffle(lampCandidates, rand), 13, 150, lampTaken)
+  sceneData.lampPosts = pickSpaced(shuffle(lampCandidates, rand), 13, Math.round(150 * areaScale), lampTaken)
   for (const post of sceneData.lampPosts) {
     sceneData.lights.push({ x: post.x, y: post.y + LAMP_POST_HEIGHT, z: post.z })
   }
@@ -230,7 +240,7 @@ export async function loadSceneData(): Promise<void> {
       { x: t.x, z: t.z }, { x: t.x + 5, z: t.z }, { x: t.x - 5, z: t.z }, { x: t.x, z: t.z + 5 }, { x: t.x, z: t.z - 5 },
     ]),
   ]
-  sceneData.trees.push(...pickSpaced(shuffle(treeCandidates, rand), 9, 60, treeTaken))
+  sceneData.trees.push(...pickSpaced(shuffle(treeCandidates, rand), 9, Math.round(60 * areaScale), treeTaken))
 
   // 나무 줄기와 가로등 기둥은 통과할 수 없다. (큰 트리와 거점의 물건은 planHubs가 더한다)
   const obstacles = sceneData.obstacles
@@ -291,7 +301,7 @@ function planDoors(rand: () => number, keepClear: RoundObstacle[]) {
     candidates.push({ x, y, z, nx, nz })
   })
   const outside = candidates.filter((c) => !keepClear.some((k) => Math.hypot(k.x - c.x, k.z - c.z) < k.radius))
-  sceneData.doors = pickSpaced(shuffle(outside, rand), 6.5, 170, [])
+  sceneData.doors = pickSpaced(shuffle(outside, rand), 6.5, Math.round(170 * placeScale), [])
   for (const door of sceneData.doors) {
     warmSources.push({
       x: door.x + door.nx * 1.2,
@@ -337,7 +347,7 @@ function planStrings() {
   const used = new Array(posts.length).fill(0)
   sceneData.strings = []
   for (const pair of pairs) {
-    if (sceneData.strings.length >= 80) break
+    if (sceneData.strings.length >= Math.round(80 * placeScale)) break
     if (used[pair.a] >= 2 || used[pair.b] >= 2) continue
     used[pair.a]++
     used[pair.b]++
@@ -359,7 +369,7 @@ function planSteam(rand: () => number, keepClear: RoundObstacle[]) {
     manholes.push({ x, y, z })
   })
   const taken = [{ x: SPAWN_POINT.x, z: SPAWN_POINT.z }]
-  sceneData.steam = pickSpaced(shuffle(manholes, rand), 30, 16, taken).map((m) => ({
+  sceneData.steam = pickSpaced(shuffle(manholes, rand), 30, Math.round(16 * placeScale), taken).map((m) => ({
     x: m.x, y: m.y + 0.05, z: m.z, size: 1.5, rise: 3.2,
   }))
   // 환풍구: 가게 문 다섯 곳에 하나꼴로, 벽에 바짝 붙은 낮은 자리
