@@ -48,6 +48,17 @@ export function replaceSnowmen(next: Snowman[]) {
   setSnowmen(next)
 }
 
+/**
+ * 동시 접속: 서버가 달라진 것만 알려 왔다. 새 눈사람을 더하고, 일찍 사라지게 된 것들의 시각을 고친다.
+ * (다 사라진 것은 pruneSnowmen이 시각을 보고 스스로 지운다)
+ */
+export function changeSnowmen(added: Snowman | null, ends: readonly [number, number][]) {
+  const endAt = new Map(ends)
+  const next = snowmen.map((s) => (endAt.has(s.id) ? { ...s, removeAtMs: Math.min(s.removeAtMs, endAt.get(s.id)!) } : s))
+  if (added && !next.some((s) => s.id === added.id)) next.push(added)
+  setSnowmen(next)
+}
+
 export function listSnowmen(): readonly Snowman[] {
   return snowmen
 }

@@ -10,6 +10,8 @@ import { clearShown, getShown, pedalTurn, rearSeatOf, setShown } from '../world/
 import { groundHeight } from '../world/walkArea'
 import { world, type CharacterState } from '../world/worldState'
 import { Character, createMotion } from './Character'
+import { crowd } from './crowd'
+import { CrowdImpostors } from './CrowdImpostors'
 import { createFeel, syncMotion } from './motionFromState'
 import { worldNow } from '../world/time'
 
@@ -24,7 +26,11 @@ function OtherCharacter({ character }: { character: CharacterState }) {
   const motion = useMemo(createMotion, [])
   const feel = useMemo(createFeel, [])
   const lastStep = useRef(0)
-  const shown = useRef({ x: character.x, z: character.z, heading: character.heading, track: 0 })
+  const shown = useRef({ x: character.x, z: character.z, heading: character.heading, track: 0, sway: 0 })
+  // 사람이 많을 때는 가까운 캐릭터만 자세히 그린다. 나머지는 가벼운 판으로 한꺼번에 그려진다(CrowdImpostors).
+  const detailed = useSyncExternalStore(crowd.subscribe, () => crowd.isDetailed(character.id))
+  // 닉네임도 가까운 몇 명만 띄운다(몰려 있으면 이름표끼리 겹쳐서 읽을 수 없다).
+  const named = useSyncExternalStore(crowd.subscribe, () => crowd.isNamed(character.id))
   useEffect(() => () => clearShown(character.id), [character.id])
 
   useFrame((_, delta) => {
@@ -58,6 +64,13 @@ function OtherCharacter({ character }: { character: CharacterState }) {
 
     // 실제로 움직인 거리로 걷는 모습을 만든다.
     const moved = Math.hypot(s.x - beforeX, s.z - beforeZ)
+    if (!detailed) {
+      // 가벼운 판: 자리와 걸음 박자만 적어 둔다. (lean 자리에는 '걷고 있는 정도'를 넣어, 걸을 때만 뒤뚱거리게 한다)
+      motion.stride += (moved * Math.PI) / STEP_LENGTH
+      s.sway = MathUtils.damp(s.sway, moved / dt > 0.3 ? 1 : 0, 8, dt)
+      setShown(character.id, s.x, s.z, s.heading, motion.stride, motion.roll, s.sway)
+      return
+    }
     const riding = !!character.ride
     const walking = moved / dt > 0.3 && !riding
     if (riding) {
@@ -106,8 +119,12 @@ function OtherCharacter({ character }: { character: CharacterState }) {
 
   return (
     <group ref={group} position={[character.x, 0, character.z]} rotation-y={character.heading}>
-      <Character look={character.look} motion={motion} />
-      <RiddenBike character={() => character} drive={motion} />
+      {detailed && (
+        <>
+          <Character look={character.look} motion={motion} hideName={!named} />
+          <RiddenBike character={() => character} drive={motion} />
+        </>
+      )}
     </group>
   )
 }
@@ -121,6 +138,7 @@ export function OtherCharacters() {
         .map((c) => (
           <OtherCharacter key={c.id} character={c} />
         ))}
+      <CrowdImpostors />
     </>
   )
 }

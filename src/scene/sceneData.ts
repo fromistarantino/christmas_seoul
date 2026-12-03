@@ -4,6 +4,8 @@
  *  - 여기서 정하는 것: 더 세울 가로등과 나무의 자리 (걷는 구역 지도를 보고 고른다)
  */
 import {
+  canStand,
+  clearLine,
   forEachOpenCell,
   groundHeight,
   isOpenAround,
@@ -278,6 +280,27 @@ export async function loadSceneData(): Promise<void> {
 
   applyObstacles()
   refreshWarmMap()
+
+  // 여러 사람이 같은 한 점에 겹쳐 서지 않도록, 시작 자리의 둘레에 흩어 세운다.
+  // (가로등과 나무의 자리는 위에서 원래의 시작 자리를 기준으로 이미 정했으므로, 모든 사람의 화면에서 같다)
+  if (!spawnParam) scatterSpawn(arrivedByBus() ? 2.5 : 7)
+}
+
+/** 시작 자리를 반지름 radius(m) 안의 설 수 있는 곳으로 무작위로 옮긴다. 벽 너머나 높이가 다른 곳으로는 가지 않는다. */
+function scatterSpawn(radius: number) {
+  const baseX = SPAWN_POINT.x
+  const baseZ = SPAWN_POINT.z
+  const baseY = groundHeight(baseX, baseZ)
+  for (let i = 0; i < 24; i++) {
+    const angle = Math.random() * Math.PI * 2
+    const reach = radius * Math.sqrt(Math.random())
+    const x = baseX + Math.cos(angle) * reach
+    const z = baseZ + Math.sin(angle) * reach
+    if (!canStand(x, z, 0.5) || Math.abs(groundHeight(x, z) - baseY) > 0.3 || !clearLine(baseX, baseZ, x, z, 0.4)) continue
+    SPAWN_POINT.x = x
+    SPAWN_POINT.z = z
+    return
+  }
 }
 
 /** 가게 문 앞의 빛: 문에서 길 쪽으로 길게 쏟아지는 따뜻한 빛 */

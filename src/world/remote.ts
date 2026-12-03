@@ -6,7 +6,7 @@
  *
  * 주고받는 것
  *  - 보내기: 내 위치(1초에 10번, 바뀌었을 때만), 몸짓, 눈사람 짓기, 자리 쓰기, 음식 받기, 자전거 타기와 내리기
- *  - 받기: 같은 방 사람들의 위치(가까운 사람은 1초에 10번, 먼 사람은 드물게)와 몸짓, 눈사람 목록, 세계의 상태(시간, 날씨, 음악, 자정 이벤트)
+ *  - 받기: 같은 방 사람들(최대 300명)의 위치(가까운 사람들은 1초에 10번, 나머지는 드물게)와 가까운 사람의 몸짓, 눈사람 목록, 세계의 상태(시간, 날씨, 음악, 자정 이벤트)
  * 채팅과 계정이 없고 개인정보를 보내지 않는다. 서버가 붙여 주는 이름표는 접속 순서의 번호일 뿐이다.
  * 닉네임은 글자가 아니라 낱말의 번호 두 개로 오간다(nicknames.ts). 직접 지은 글자는 보낼 수 없다.
  */
@@ -43,6 +43,8 @@ export interface WorldSnapshot {
 
 interface NetCharacter {
   id: string
+  /** 방 안의 자리 번호. 짧은 위치 신호는 이름표 대신 이 번호로 사람을 가리킨다 */
+  slot?: number
   look: CharacterLook
   x: number
   z: number
@@ -61,6 +63,8 @@ export interface RemoteHandlers {
   /** 세계의 상태가 왔다 (처음 접속했을 때와 관리자가 바꿨을 때) */
   onWorld(snapshot: WorldSnapshot): void
   onSnowmen(list: Snowman[]): void
+  /** 눈사람이 하나 생겼고, 몇 개는 일찍 사라지게 되었다 (달라진 것만 온다) */
+  onSnowmanChange(added: Snowman | null, ends: [number, number][]): void
   /** 서버가 내 위치를 받아들이지 않았다: 이 자리로 돌아가야 한다 */
   onCorrection(x: number, z: number): void
   /** 앉으려던 자리가 이미 찼다 */
@@ -86,6 +90,12 @@ let full = false
 const FULL_RETRY_MS = 30000
 /** 짧은 위치 신호에서 위치 1m를 적는 정수 (server/server.js의 POSITION_SCALE과 같아야 한다) */
 const POSITION_SCALE = 50
+/** 방 안의 자리 번호 → 서버의 이름표 */
+const slotIds = new Map<number, string>()
+
+function rememberSlot(c: NetCharacter) {
+  if (Number.isInteger(c.slot)) slotIds.set(c.slot!, c.id)
+}
 /** 서버가 붙여 준 내 이름표와, 서버가 알려 준 판 번호(자전거를 아는 서버인지 가리는 데 쓴다) */
 let myId = ''
 let serverVersion = 0
@@ -150,14 +160,26 @@ function applyMove(id: string, x: number, z: number, heading: number) {
 
 /**
  * 짧은 위치 신호(숫자 묶음)를 읽는다. 첫 바이트는 종류(1 = 위치들), 그 뒤로 한 사람에 9바이트씩
- * [이름표의 번호 4][x 2][z 2][방향 1]. 서버의 packMoves와 짝이다.
+ * 사람을 가리키는 번호, 위치, 방향이 들어 있다. 서버의 packMoves와 짝이다.
  */
 function onBinary(data: ArrayBuffer) {
   const view = new DataView(data)
-  if (view.byteLength < 1 || view.getUint8(0) !== 1) return
-  for (let at = 1; at + 9 <= view.byteLength; at += 9) {
-    const id = `p${view.getUint32(at, true).toString(36)}`
-    applyMove(id, view.getInt16(at + 4, true) / POSITION_SCALE, view.getInt16(at + 6, true) / POSITION_SCALE, (view.getUint8(at + 8) / 256) * Math.PI * 2)
+  if (view.byteLength < 1) return
+  const kind = view.getUint8(0)
+  if (kind === 2) {
+    // 2판: 한 사람에 6바이트 [자리 번호 9비트 + 방향 7비트][x 2][z 2]
+    for (let at = 1; at + 6 <= view.byteLength; at += 6) {
+      const head = view.getUint16(at, true)
+      const id = slotIds.get(head & 511)
+      if (id === undefined) continue
+      applyMove(id, view.getInt16(at + 2, true) / POSITION_SCALE, view.getInt16(at + 4, true) / POSITION_SCALE, ((head >> 9) / 128) * Math.PI * 2)
+    }
+  } else if (kind === 1) {
+    // 1판(한 방에 300명이 되기 전의 서버): 한 사람에 9바이트 [이름표의 번호 4][x 2][z 2][방향 1]
+    for (let at = 1; at + 9 <= view.byteLength; at += 9) {
+      const id = `p${view.getUint32(at, true).toString(36)}`
+      applyMove(id, view.getInt16(at + 4, true) / POSITION_SCALE, view.getInt16(at + 6, true) / POSITION_SCALE, (view.getUint8(at + 8) / 256) * Math.PI * 2)
+    }
   }
 }
 
@@ -184,16 +206,22 @@ function onMessage(text: string) {
       full = false
       retryMs = 2000
       removeRemoteCharacters()
-      for (const c of message.characters as NetCharacter[]) addCharacter(toState(c))
+      slotIds.clear()
+      for (const c of message.characters as NetCharacter[]) {
+        rememberSlot(c)
+        addCharacter(toState(c))
+      }
       handlers?.onWorld(message.world)
       handlers?.onSnowmen(message.snowmen)
       handlers?.onStatus()
       break
     }
     case 'join':
+      rememberSlot(message.character)
       addCharacter(toState(message.character))
       break
     case 'leave':
+      for (const [slot, id] of slotIds) if (id === message.id) slotIds.delete(slot)
       forgetRider(PREFIX + message.id, worldNow())
       removeCharacter(PREFIX + message.id)
       break
@@ -241,6 +269,9 @@ function onMessage(text: string) {
     case 'snowmen':
       handlers?.onSnowmen(message.list)
       break
+    case 'snowman':
+      handlers?.onSnowmanChange(message.add ?? null, Array.isArray(message.ends) ? message.ends : [])
+      break
     case 'world':
       handlers?.onWorld(message.world)
       break
@@ -281,8 +312,8 @@ function open() {
   socket.addEventListener('open', () => {
     trace.opened = true
     // 첫 신호: 차림(색과 닉네임의 번호)과 지금 선 자리. 그 밖의 정보는 보내지 않는다.
-    // bin: 1 은 '짧은 위치 신호(숫자 묶음)를 읽을 줄 안다'는 뜻이다.
-    socket?.send(JSON.stringify({ type: 'hello', map: ACTIVE_MAP.id, bin: 1, look: local!.look, x: local!.x, z: local!.z, h: local!.heading }))
+    // bin: 2 는 '짧은 위치 신호(숫자 묶음)와, 눈사람의 달라진 것만 알리는 신호를 읽을 줄 안다'는 뜻이다.
+    socket?.send(JSON.stringify({ type: 'hello', map: ACTIVE_MAP.id, bin: 2, look: local!.look, x: local!.x, z: local!.z, h: local!.heading }))
     window.clearInterval(pingTimer)
     pingTimer = window.setInterval(() => send({ type: 'ping', t: Date.now() }), 20000)
     window.setTimeout(() => send({ type: 'ping', t: Date.now() }), 1500)

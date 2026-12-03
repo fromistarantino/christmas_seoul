@@ -57,6 +57,7 @@ import { remote, type WorldSnapshot } from './remote'
 import {
   listSnowmen,
   pruneSnowmen,
+  changeSnowmen,
   replaceSnowmen,
   snowmanObstacles,
   snowmanSpot,
@@ -287,6 +288,7 @@ export const world = {
     remote.connect(state, {
       onWorld: applySnapshot,
       onSnowmen: replaceSnowmen,
+      onSnowmanChange: changeSnowmen,
       onCorrection: (cx, cz) => {
         correction = { x: cx, z: cz }
       },

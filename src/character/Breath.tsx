@@ -10,6 +10,7 @@ import { env } from '../scene/env'
 import { cosinessAt } from '../world/activity'
 import { getSpot } from '../world/places'
 import { groundHeight } from '../world/walkArea'
+import { viewPoint } from '../world/viewPoint'
 import { world } from '../world/worldState'
 
 /** 한 번 내쉴 때 나오는 김 덩어리 수와, 동시에 떠 있을 수 있는 숨의 수 */
@@ -61,6 +62,9 @@ const fragmentShader = /* glsl */ `
     #include <colorspace_fragment>
   }
 `
+
+/** 이 거리(m) 안에 있는 캐릭터의 입김만 그린다 */
+const BREATH_WITHIN = 40
 
 export function Breath() {
   const count = BREATHS * PUFFS
@@ -116,6 +120,8 @@ export function Breath() {
       }
       if (now < due) continue
       nextBreath.current.set(c.id, now + 3 + Math.random() * 1.2)
+      // 멀리 있는 사람의 입김은 보이지 않으므로 그리지 않는다(사람이 많을 때 가까운 사람의 김이 밀려나지 않게).
+      if (Math.abs(c.x - viewPoint.x) > BREATH_WITHIN || Math.abs(c.z - viewPoint.z) > BREATH_WITHIN) continue
       // 따뜻한 곳에서는 입김이 나지 않는다.
       if (cosinessAt(c.x, c.z) > 0.3) continue
       // 입의 자리: 얼굴 앞, 앉아 있으면 그만큼 높다.

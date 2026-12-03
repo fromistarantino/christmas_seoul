@@ -2,9 +2,9 @@
  * 크리스마스 서울: 동시 접속용 방 서버.
  *
  * 하는 일
- *  - 접속자를 방에 넣는다. 방은 맵마다 따로 있고, 방 하나에 최대 30명, 넘치면 새 방을 만든다.
+ *  - 접속자를 방에 넣는다. 방은 맵마다 따로 있고, 방 하나에 최대 300명(모두가 한 공간에서 서로 보인다), 넘치면 새 방을 만든다.
  *  - 모두가 함께 보는 세계의 상태(시간, 날씨, 음악, 눈사람, 자정 이벤트)를 갖고 있다가 알려 준다.
- *  - 접속자의 위치(가까운 사람은 1초에 10번, 먼 사람은 드물게), 몸짓, 앉기·연주, 손에 든 음식, 자전거 타기를 같은 방의 다른 사람에게 전한다.
+ *  - 접속자의 위치(가장 가까운 사람들은 1초에 10번, 나머지는 드물게), 몸짓, 앉기·연주, 손에 든 음식, 자전거 타기를 같은 방의 다른 사람에게 전한다.
  *  - 이동 속도와 행동의 빈도를 검사해서 이상한 값은 버린다.
  *  - 관리자 비밀번호를 확인한다. 비밀번호는 서버의 환경 변수(ADMIN_PASSWORD)에만 있다.
  *
@@ -18,6 +18,7 @@
  *  ADMIN_PASSWORD   관리자 비밀번호. 정하지 않으면 관리자 기능이 잠긴다
  *  ALLOWED_ORIGINS  접속을 허락할 사이트 주소(쉼표로 구분). 정하지 않으면 모두 허락한다(테스트용)
  *  MAX_PEOPLE       서버 전체의 최대 인원 (기본 300)
+ *  ROOM_CAPACITY    방 하나의 최대 인원 (기본 300, 가장 많게는 500)
  *  MAX_PER_SOURCE   같은 인터넷 주소에서 동시에 접속할 수 있는 수 (기본 6)
  */
 import { createHash, timingSafeEqual } from 'node:crypto'
@@ -50,9 +51,15 @@ const MAX_PEOPLE = envCount('MAX_PEOPLE', 300)
  */
 const MAX_CONNECTIONS_PER_SOURCE = envCount('MAX_PER_SOURCE', 6)
 
+/**
+ * 방 하나의 최대 인원. 같은 방의 사람들은 모두 서로 보인다. 환경 변수 ROOM_CAPACITY로 바꿀 수 있다.
+ * 짧은 위치 신호가 방 안의 자리 번호를 9비트로 적기 때문에 500을 넘길 수 없다.
+ */
+const ROOM_CAPACITY = Math.min(envCount('ROOM_CAPACITY', 300), 500)
+/** 방 하나에 남겨 두는 눈사람의 수. 넘치면 가장 오래된 것부터 사라진다(300명이 저마다 하나씩 지으면 화면이 버겁다) */
+const MAX_SNOWMEN = 40
+
 // ---------- 정해 둔 값 (화면 쪽 코드와 같아야 한다) ----------
-/** 방 하나의 최대 인원 */
-const ROOM_CAPACITY = 30
 /** 하루의 길이(초). src/world/clock.ts의 CYCLE_SECONDS */
 const CYCLE_SECONDS = 1800
 /** 자정의 하루 안 시각(초). src/world/midnight.ts의 MIDNIGHT_CYCLE (밤 780초 시작 + 400초) */
@@ -63,8 +70,8 @@ const EVENT_SECONDS = 75
 const RUN_SPEED = 3.2
 /** 자전거를 탔을 때의 가장 빠른 속도(m/s). src/world/bikes.ts의 TANDEM_PAIR_SPEED */
 const BIKE_SPEED = 5.4
-/** 서버의 판 번호: 화면이 '무엇을 아는 서버인지' 가리는 데 쓴다 (2 = 자전거, 3 = 맵마다 다른 방, 4 = 관리자가 날다가 내려서기, 5 = 짧은 위치 신호와 전체 정원) */
-const SERVER_VERSION = 5
+/** 서버의 판 번호: 화면이 '무엇을 아는 서버인지' 가리는 데 쓴다 (2 = 자전거, 3 = 맵마다 다른 방, 4 = 관리자가 날다가 내려서기, 5 = 짧은 위치 신호와 전체 정원, 6 = 한 방에 300명) */
+const SERVER_VERSION = 6
 /** 웃기 키를 한 번 누르면 웃는 시간(초). src/world/characters.ts의 SMILE_SECONDS */
 const SMILE_SECONDS = 3
 /** 눈: src/world/worldState.ts와 같은 값 */
@@ -190,7 +197,19 @@ function pickRoom(mapId) {
     if (!best || room.clients.size > best.clients.size) best = room
   }
   if (best) return best
-  const room = { id: `room-${++roomSerial}`, map: mapId, clients: new Map(), snowmen: [], nextSnowmanId: 1 }
+  const room = {
+    id: `room-${++roomSerial}`,
+    map: mapId,
+    clients: new Map(),
+    snowmen: [],
+    nextSnowmanId: 1,
+    /** 방 안의 자리 번호 → 접속자 (빈 자리는 null). 위치를 전할 때 이름표 대신 이 번호를 쓴다 */
+    slots: new Array(ROOM_CAPACITY).fill(null),
+    /** [받는 사람의 자리 * 정원 + 보낸 사람의 자리] → 얼마나 자주 전할지의 단계, 마지막으로 전한 박자 */
+    tier: new Uint8Array(ROOM_CAPACITY * ROOM_CAPACITY),
+    sent: new Uint32Array(ROOM_CAPACITY * ROOM_CAPACITY),
+    movedTick: 0,
+  }
   rooms.set(room.id, room)
   return room
 }
@@ -206,6 +225,18 @@ function broadcast(room, message, except = null) {
   }
 }
 
+/**
+ * 잠깐 보이고 마는 것(몸짓, 웃기, 선물 상자 열기)은 그 사람을 가까이에서 보고 있는 사람들에게만 전한다.
+ * 멀리 있는 사람의 화면에서는 그 캐릭터가 작고 단순하게 그려져서, 전해도 보이지 않는다.
+ */
+function broadcastNear(room, from, message) {
+  const text = JSON.stringify(message)
+  for (const other of room.clients.values()) {
+    if (other === from || other.ws.readyState !== 1) continue
+    if (room.tier[other.slot * ROOM_CAPACITY + from.slot] <= NEAR_TIER) other.ws.send(text)
+  }
+}
+
 function broadcastAll(message) {
   for (const room of rooms.values()) broadcast(room, message)
 }
@@ -213,6 +244,7 @@ function broadcastAll(message) {
 function publicCharacter(client) {
   return {
     id: client.id,
+    slot: client.slot,
     look: client.look,
     x: client.x,
     z: client.z,
@@ -305,14 +337,14 @@ const handlers = {
     if (!allowEvery(client, 'gesture', 1200, now)) return
     client.gesture = message.kind
     client.gestureStartedMs = now
-    broadcast(client.room, { type: 'gesture', id: client.id, kind: message.kind, at: now }, client)
+    broadcastNear(client.room, client, { type: 'gesture', id: client.id, kind: message.kind, at: now })
   },
 
   /** 웃기: 3초 동안 웃는다. 0.4초에 한 번까지 */
   smile(client, message, now) {
     if (!allowEvery(client, 'smile', 400, now)) return
     client.smileUntilMs = now + SMILE_SECONDS * 1000
-    broadcast(client.room, { type: 'smile', id: client.id, until: client.smileUntilMs }, client)
+    broadcastNear(client.room, client, { type: 'smile', id: client.id, until: client.smileUntilMs })
   },
 
   /** 눈사람: 눈이 쌓여 있어야 하고, 3초에 한 번까지. 한 사람에 하나만 남는다 */
@@ -326,10 +358,18 @@ const handlers = {
     const room = client.room
     const buildMs = SNOWMAN_BUILD_SECONDS * 1000
     // 같은 사람이 전에 지은 눈사람은 새것이 완성되는 순간 사라지기 시작한다.
-    for (const snowman of room.snowmen) {
-      if (snowman.ownerId === client.id) snowman.removeAtMs = Math.min(snowman.removeAtMs, now + buildMs)
+    // 방에 눈사람이 너무 많으면 가장 오래된 것도 그때 함께 사라진다.
+    const ends = []
+    let standing = 0
+    for (let i = room.snowmen.length - 1; i >= 0; i--) {
+      const snowman = room.snowmen[i]
+      const lasting = snowman.removeAtMs > now + buildMs
+      if (lasting && (snowman.ownerId === client.id || ++standing >= MAX_SNOWMEN)) {
+        snowman.removeAtMs = now + buildMs
+        ends.push([snowman.id, snowman.removeAtMs])
+      }
     }
-    room.snowmen.push({
+    const added = {
       id: room.nextSnowmanId++,
       ownerId: client.id,
       x,
@@ -338,11 +378,19 @@ const handlers = {
       scarfColor: client.look.scarfColor,
       startedMs: now,
       removeAtMs: now + buildMs + SNOWMAN_LIFETIME_SECONDS * 1000,
-    })
+    }
+    room.snowmen.push(added)
     client.gesture = 'build'
     client.gestureStartedMs = now
-    broadcast(room, { type: 'gesture', id: client.id, kind: 'build', at: now }, client)
-    broadcast(room, { type: 'snowmen', list: room.snowmen })
+    broadcastNear(room, client, { type: 'gesture', id: client.id, kind: 'build', at: now })
+    // 새 화면에는 달라진 것만(새 눈사람과, 일찍 사라지게 된 것들) 알린다. 예전 화면에는 전처럼 목록을 통째로 보낸다.
+    const change = JSON.stringify({ type: 'snowman', add: added, ends })
+    let whole = null
+    for (const other of room.clients.values()) {
+      if (other.ws.readyState !== 1) continue
+      if (other.proto >= 2) other.ws.send(change)
+      else other.ws.send((whole ??= JSON.stringify({ type: 'snowmen', list: room.snowmen })))
+    }
   },
 
   /** 자리 쓰기(앉기, 손 쬐기, 연주)와 그만두기. 자리가 차 있으면 거절한다 */
@@ -387,7 +435,7 @@ const handlers = {
   gift(client, message, now) {
     if (!Number.isInteger(message.index) || message.index < 0 || message.index > 255) return
     if (!allowEvery(client, 'gift', 1500, now)) return
-    broadcast(client.room, { type: 'gift', index: message.index, at: now }, client)
+    broadcastNear(client.room, client, { type: 'gift', index: message.index, at: now })
   },
 
   /**
@@ -535,10 +583,17 @@ wss.on('connection', (ws, request) => {
       clearTimeout(helloTimer)
       const room = pickRoom(mapId)
       const serial = ++clientSerial
+      // 방 안의 빈 자리 번호를 하나 받는다. 전에 그 번호를 쓰던 사람의 기록은 지운다.
+      const slot = room.slots.indexOf(null)
+      for (let other = 0; other < ROOM_CAPACITY; other++) {
+        room.tier[slot * ROOM_CAPACITY + other] = room.tier[other * ROOM_CAPACITY + slot] = FAR_TIER
+        room.sent[slot * ROOM_CAPACITY + other] = room.sent[other * ROOM_CAPACITY + slot] = 0
+      }
       client = {
         // 이름표는 접속 순서로 붙인 번호일 뿐, 사람을 알아볼 수 있는 정보가 아니다.
         id: `p${serial.toString(36)}`,
         serial,
+        slot,
         ws,
         room,
         look: { scarfColor: look.scarfColor, hatColor: look.hatColor, ...(name && { name }) },
@@ -556,11 +611,10 @@ wss.on('connection', (ws, request) => {
         movedAt: now,
         jumpAllowedUntil: 0,
         dirty: false,
-        /** 마지막으로 움직인 박자와, 다른 사람의 위치를 이 사람에게 마지막으로 전한 박자(이름표 → 박자) */
+        /** 마지막으로 움직인 박자 */
         movedTick: 0,
-        sentTick: new Map(),
-        /** 짧은 위치 신호(숫자 묶음)를 읽을 줄 아는 화면인지. 예전 화면에는 글자로 보낸다 */
-        compact: message.bin === 1,
+        /** 화면이 읽을 줄 아는 신호의 판: 0 = 글자만(예전 화면), 1 = 짧은 위치 신호, 2 = 더 짧은 위치 신호와 눈사람의 달라진 것만 */
+        proto: message.bin === 2 ? 2 : message.bin === 1 ? 1 : 0,
         admin: false,
         loginTries: [],
         last: {},
@@ -578,7 +632,13 @@ wss.on('connection', (ws, request) => {
         snowmen: room.snowmen,
       })
       room.clients.set(client.id, client)
+      room.slots[slot] = client
       peopleCount++
+      // 들어오자마자 가까운 사람들과 서로 보이도록, 1초를 기다리지 않고 단계를 바로 매긴다.
+      rankFor(room, client)
+      for (const other of room.clients.values()) {
+        if (other !== client) room.tier[other.slot * ROOM_CAPACITY + slot] = room.tier[slot * ROOM_CAPACITY + other.slot]
+      }
       broadcast(room, { type: 'join', character: publicCharacter(client) }, client)
       return
     }
@@ -597,8 +657,8 @@ wss.on('connection', (ws, request) => {
     // 운전하던 사람이 나가면 뒷자리의 사람도 내리게 된다.
     endRide(client, false)
     room.clients.delete(client.id)
+    room.slots[client.slot] = null
     peopleCount--
-    for (const other of room.clients.values()) other.sentTick.delete(client.id)
     broadcast(room, { type: 'leave', id: client.id })
     if (room.clients.size === 0) rooms.delete(room.id)
   })
@@ -608,35 +668,70 @@ wss.on('connection', (ws, request) => {
 
 // ---------- 주기적으로 하는 일 ----------
 /**
- * 위치 전하기: 서버가 내보내는 데이터의 거의 전부가 이것이라, 두 가지로 양을 줄인다.
- *  1) 가까운 사람의 위치는 자주, 먼 사람의 위치는 드물게 전한다. 멀리 있는 사람은 작게 보여서 티가 나지 않는다.
- *  2) 글자 대신 숫자 묶음으로 보낸다(한 사람에 9바이트). 예전 화면에는 전처럼 글자로 보낸다.
+ * 위치 전하기: 서버가 내보내는 데이터의 거의 전부가 이것이다.
+ * 한 방에 300명이 있으면 한 사람에게 299명의 위치를 전해야 해서, 그대로 1초에 10번씩 보내면 감당할 수 없다.
+ * 그래서 세 가지로 양을 줄인다.
+ *  1) 받는 사람마다, 가까운 순서로 줄을 세워 앞쪽 사람들의 위치만 자주 전한다. 멀리 있거나 뒤쪽인 사람은 드물게 전한다.
+ *     화면도 가까운 사람만 자세히 그리고 나머지는 작고 단순하게 그려서, 드물게 와도 티가 나지 않는다.
+ *  2) 움직이지 않은 사람의 위치는 다시 보내지 않는다.
+ *  3) 글자 대신 숫자 묶음으로 보낸다(한 사람에 6바이트). 예전 화면에는 전처럼 글자로 보낸다.
  */
-/** [이 거리(m) 안이면, 박자 몇 번에 한 번 전할지]. 박자는 1초에 10번이다 */
-const MOVE_TIERS = [
-  [18, 1],
-  [50, 2],
-  [120, 4],
-]
-/** 그보다 먼 사람: 1초에 한 번 */
-const MOVE_FAR_EVERY = 10
+/** 단계별로 박자 몇 번에 한 번 전할지. 박자는 1초에 10번이다 (1초에 10번, 5번, 2번, 2초에 1번) */
+const TIER_EVERY = [1, 2, 5, 20]
+/** 가까운 순서로 이 번째까지가 그 단계다: 16번째까지 0단계, 48번째까지 1단계, 112번째까지 2단계, 나머지는 3단계 */
+const TIER_RANK = [16, 48, 112]
+/** 줄에서 앞쪽이어도 이 거리(m)보다 멀면 그 단계까지만 올라간다 */
+const TIER_DISTANCE = [18, 50, 120]
+const FAR_TIER = 3
+/** 몸짓 같은 잠깐의 일을 전해 받는 단계 (가까운 순서로 48번째까지, 50m 안) */
+const NEAR_TIER = 1
 /** 숫자 묶음에서 위치 1m를 이만큼의 정수로 적는다 (2cm 단위, ±655m까지) */
 const POSITION_SCALE = 50
 const TURN = Math.PI * 2
 let tick = 0
 
-function moveEvery(distanceSquared) {
-  for (const [within, every] of MOVE_TIERS) if (distanceSquared < within * within) return every
-  return MOVE_FAR_EVERY
+/** 받는 사람 한 명의 단계를 다시 매긴다: 방의 다른 사람들을 가까운 순서로 줄 세운다. 한 사람당 1초에 한 번 한다 */
+const ranking = []
+function rankFor(room, to) {
+  ranking.length = 0
+  for (const client of room.clients.values()) {
+    if (client === to) continue
+    const dx = client.x - to.x
+    const dz = client.z - to.z
+    ranking.push({ slot: client.slot, d2: dx * dx + dz * dz })
+  }
+  ranking.sort((a, b) => a.d2 - b.d2)
+  const row = to.slot * ROOM_CAPACITY
+  for (let i = 0; i < ranking.length; i++) {
+    const { slot, d2 } = ranking[i]
+    let tier = i < TIER_RANK[0] ? 0 : i < TIER_RANK[1] ? 1 : i < TIER_RANK[2] ? 2 : FAR_TIER
+    while (tier < FAR_TIER && d2 > TIER_DISTANCE[tier] * TIER_DISTANCE[tier]) tier++
+    room.tier[row + slot] = tier
+  }
 }
 
 const toShort = (meters) => Math.max(-32768, Math.min(32767, Math.round(meters * POSITION_SCALE)))
+const turnShare = (heading) => (((heading % TURN) + TURN) % TURN) / TURN
 
 /**
- * 숫자 묶음: 첫 바이트는 종류(1 = 위치들). 그 뒤로 한 사람에 9바이트씩
- * [이름표의 번호 4바이트][x 2바이트][z 2바이트][방향 1바이트(한 바퀴를 256으로 나눈 값)]
+ * 숫자 묶음 2판: 첫 바이트는 종류(2 = 위치들). 그 뒤로 한 사람에 6바이트씩
+ * [방 안의 자리 번호 9비트 + 방향 7비트(한 바퀴를 128로 나눈 값)][x 2바이트][z 2바이트]
  */
 function packMoves(list) {
+  const buffer = Buffer.allocUnsafe(1 + list.length * 6)
+  buffer[0] = 2
+  let at = 1
+  for (const c of list) {
+    buffer.writeUInt16LE(c.slot | ((Math.round(turnShare(c.heading) * 128) & 127) << 9), at)
+    buffer.writeInt16LE(toShort(c.x), at + 2)
+    buffer.writeInt16LE(toShort(c.z), at + 4)
+    at += 6
+  }
+  return buffer
+}
+
+/** 숫자 묶음 1판(잠깐 쓰였던 화면용): 한 사람에 9바이트 [이름표의 번호 4][x 2][z 2][방향 1] */
+function packMovesV1(list) {
   const buffer = Buffer.allocUnsafe(1 + list.length * 9)
   buffer[0] = 1
   let at = 1
@@ -644,43 +739,46 @@ function packMoves(list) {
     buffer.writeUInt32LE(c.serial, at)
     buffer.writeInt16LE(toShort(c.x), at + 4)
     buffer.writeInt16LE(toShort(c.z), at + 6)
-    buffer[at + 8] = Math.round(((((c.heading % TURN) + TURN) % TURN) / TURN) * 256) & 255
+    buffer[at + 8] = Math.round(turnShare(c.heading) * 256) & 255
     at += 9
   }
   return buffer
 }
 
 const round2 = (value) => Math.round(value * 100) / 100
+const moved = []
 
 // 1초에 10번: 움직인 사람들의 위치를 같은 방 사람들에게 전한다.
 setInterval(() => {
   tick++
   for (const room of rooms.values()) {
     for (const client of room.clients.values()) {
+      // 한 사람당 1초에 한 번, 누가 가까운지 다시 줄 세운다(방 전체를 한 박자에 몰아서 하지 않게 나눠 한다).
+      if ((client.slot + tick) % 10 === 0) rankFor(room, client)
       if (!client.dirty) continue
       client.dirty = false
       client.movedTick = tick
       room.movedTick = tick
     }
-    // 한동안 아무도 움직이지 않은 방은 건너뛴다(드물게 전하는 먼 사람의 마지막 위치까지 다 전한 뒤다).
-    if (tick - (room.movedTick ?? -Infinity) > MOVE_FAR_EVERY) continue
+    // 한동안 아무도 움직이지 않은 방은 건너뛴다(드물게 전하는 사람들의 마지막 위치까지 다 전한 뒤다).
+    if (tick - room.movedTick > TIER_EVERY[FAR_TIER]) continue
     for (const to of room.clients.values()) {
       if (to.ws.readyState !== 1) continue
-      const list = []
+      const row = to.slot * ROOM_CAPACITY
+      moved.length = 0
       for (const client of room.clients.values()) {
         if (client === to) continue
-        const last = to.sentTick.get(client.id) ?? 0
+        const last = room.sent[row + client.slot]
         // 마지막으로 전한 뒤로 움직이지 않았으면 다시 전하지 않는다.
         if (client.movedTick <= last) continue
-        const dx = client.x - to.x
-        const dz = client.z - to.z
-        if (tick - last < moveEvery(dx * dx + dz * dz)) continue
-        to.sentTick.set(client.id, tick)
-        list.push(client)
+        if (tick - last < TIER_EVERY[room.tier[row + client.slot]]) continue
+        room.sent[row + client.slot] = tick
+        moved.push(client)
       }
-      if (list.length === 0) continue
-      if (to.compact) to.ws.send(packMoves(list))
-      else to.ws.send(JSON.stringify({ type: 'moves', list: list.map((c) => [c.id, round2(c.x), round2(c.z), round2(c.heading)]) }))
+      if (moved.length === 0) continue
+      if (to.proto === 2) to.ws.send(packMoves(moved))
+      else if (to.proto === 1) to.ws.send(packMovesV1(moved))
+      else to.ws.send(JSON.stringify({ type: 'moves', list: moved.map((c) => [c.id, round2(c.x), round2(c.z), round2(c.heading)]) }))
     }
   }
 }, 100)
@@ -707,12 +805,16 @@ setInterval(() => {
     const alive = room.snowmen.filter((s) => now < s.removeAtMs + SNOWMAN_FADE_SECONDS * 1000)
     if (alive.length !== room.snowmen.length) {
       room.snowmen = alive
-      broadcast(room, { type: 'snowmen', list: alive })
+      // 새 화면은 사라질 시각을 이미 알고 있어 스스로 지운다. 예전 화면에만 목록을 다시 보낸다.
+      let whole = null
+      for (const other of room.clients.values()) {
+        if (other.proto < 2 && other.ws.readyState === 1) other.ws.send((whole ??= JSON.stringify({ type: 'snowmen', list: alive })))
+      }
     }
   }
 }, 250)
 
 http.listen(PORT, () => {
-  console.log(`방 서버가 ${PORT}번 포트에서 듣고 있습니다. (최대 ${MAX_PEOPLE}명, 같은 곳에서 ${MAX_CONNECTIONS_PER_SOURCE}명까지)`)
+  console.log(`방 서버가 ${PORT}번 포트에서 듣고 있습니다. (최대 ${MAX_PEOPLE}명, 방 하나에 ${ROOM_CAPACITY}명, 같은 곳에서 ${MAX_CONNECTIONS_PER_SOURCE}명까지)`)
   if (!ADMIN_PASSWORD) console.log('ADMIN_PASSWORD가 없어 관리자 기능은 잠겨 있습니다.')
 })

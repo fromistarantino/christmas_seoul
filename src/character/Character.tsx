@@ -99,9 +99,11 @@ const CHEEK_COLD = new Color('#f2705f') // 추울 때의 볼
 interface CharacterProps {
   look: CharacterLook
   motion: CharacterMotion
+  /** 닉네임을 띄우지 않는다 (사람이 몰려 있을 때, 멀리 있는 캐릭터) */
+  hideName?: boolean
 }
 
-export function Character({ look, motion }: CharacterProps) {
+export function Character({ look, motion, hideName = false }: CharacterProps) {
   const root = useRef<Group>(null)
   const upper = useRef<Group>(null)
   const head = useRef<Group>(null)
@@ -398,7 +400,7 @@ export function Character({ look, motion }: CharacterProps) {
     // 캐릭터는 +z 방향을 바라본다. 기준점은 발밑이다.
     <group ref={root}>
       {/* 머리 위의 닉네임 */}
-      {look.name && <NameTag text={nicknameText(look.name)} />}
+      {look.name && !hideName && <NameTag text={nicknameText(look.name)} />}
       {/* 발밑의 둥근 그림자: 진짜 그림자 계산 없이 가볍게 흉내 낸다 */}
       <mesh ref={shadow} position={[0, 0.03, 0]} rotation-x={-Math.PI / 2} renderOrder={1}>
         <circleGeometry args={[0.46, 20]} />
