@@ -47,8 +47,10 @@ function OtherCharacter({ character }: { character: CharacterState }) {
         s.x = character.x
         s.z = character.z
       } else {
-        s.x = MathUtils.damp(s.x, character.x, 12, dt)
-        s.z = MathUtils.damp(s.z, character.z, 12, dt)
+        // 멀리 있는 사람은 위치가 드물게 온다. 오는 간격이 길수록 천천히 따라가서, 가다 서다 하지 않고 고르게 움직인다.
+        const follow = MathUtils.clamp(1200 / (character.netGapMs ?? 100), 1.2, 12)
+        s.x = MathUtils.damp(s.x, character.x, follow, dt)
+        s.z = MathUtils.damp(s.z, character.z, follow, dt)
       }
       const turn = Math.atan2(Math.sin(character.heading - s.heading), Math.cos(character.heading - s.heading))
       s.heading += turn * Math.min(dt * 8, 1)

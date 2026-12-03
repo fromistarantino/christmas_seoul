@@ -52,6 +52,9 @@ export interface CharacterState {
   ride?: RideKind | null
   /** 2인용의 뒷자리에 탔을 때: 앞에서 운전하는 캐릭터의 이름표 */
   rideWith?: string | null
+  /** 동시 접속: 이 사람의 위치를 마지막으로 받은 시각과, 그 앞의 것과의 간격(ms). 먼 사람은 위치가 드물게 온다 */
+  netAtMs?: number
+  netGapMs?: number
 }
 
 /** 목도리와 모자에 쓰는 색 */

@@ -6,7 +6,7 @@
  *
  * 주고받는 것
  *  - 보내기: 내 위치(1초에 10번, 바뀌었을 때만), 몸짓, 눈사람 짓기, 자리 쓰기, 음식 받기, 자전거 타기와 내리기
- *  - 받기: 같은 방 사람들의 위치와 몸짓, 눈사람 목록, 세계의 상태(시간, 날씨, 음악, 자정 이벤트)
+ *  - 받기: 같은 방 사람들의 위치(가까운 사람은 1초에 10번, 먼 사람은 드물게)와 몸짓, 눈사람 목록, 세계의 상태(시간, 날씨, 음악, 자정 이벤트)
  * 채팅과 계정이 없고 개인정보를 보내지 않는다. 서버가 붙여 주는 이름표는 접속 순서의 번호일 뿐이다.
  * 닉네임은 글자가 아니라 낱말의 번호 두 개로 오간다(nicknames.ts). 직접 지은 글자는 보낼 수 없다.
  */
@@ -80,6 +80,12 @@ let local: CharacterState | null = null
 let welcomed = false
 /** 서버가 지금 맵을 모른다(예전 서버이거나, 아직 그 맵이 등록되지 않았다). 다시 잇지 않고 혼자 접속한 채로 둔다 */
 let wrongMap = false
+/** 서버의 정원이 다 찼다. 혼자 접속한 채로 있으면서 가끔 다시 물어본다 */
+let full = false
+/** 정원이 찼을 때 다시 물어보는 간격(ms) */
+const FULL_RETRY_MS = 30000
+/** 짧은 위치 신호에서 위치 1m를 적는 정수 (server/server.js의 POSITION_SCALE과 같아야 한다) */
+const POSITION_SCALE = 50
 /** 서버가 붙여 준 내 이름표와, 서버가 알려 준 판 번호(자전거를 아는 서버인지 가리는 데 쓴다) */
 let myId = ''
 let serverVersion = 0
@@ -128,6 +134,33 @@ function removeRemoteCharacters() {
   for (const c of listCharacters()) if (c.id.startsWith(PREFIX)) removeCharacter(c.id)
 }
 
+/** 다른 사람의 새 위치를 적어 둔다. 위치가 오는 간격도 함께 적어, 화면이 그 간격에 맞춰 부드럽게 따라가게 한다. */
+function applyMove(id: string, x: number, z: number, heading: number) {
+  const c = getCharacter(PREFIX + id)
+  if (!c) return
+  const now = performance.now()
+  const gap = now - (c.netAtMs ?? -Infinity)
+  // 한동안 서 있다가 다시 움직이기 시작한 것이면, 자주 오는 것으로 보고 바로 따라간다.
+  c.netGapMs = gap > 1500 ? 100 : Math.max(gap, 100)
+  c.netAtMs = now
+  c.x = x
+  c.z = z
+  c.heading = heading
+}
+
+/**
+ * 짧은 위치 신호(숫자 묶음)를 읽는다. 첫 바이트는 종류(1 = 위치들), 그 뒤로 한 사람에 9바이트씩
+ * [이름표의 번호 4][x 2][z 2][방향 1]. 서버의 packMoves와 짝이다.
+ */
+function onBinary(data: ArrayBuffer) {
+  const view = new DataView(data)
+  if (view.byteLength < 1 || view.getUint8(0) !== 1) return
+  for (let at = 1; at + 9 <= view.byteLength; at += 9) {
+    const id = `p${view.getUint32(at, true).toString(36)}`
+    applyMove(id, view.getInt16(at + 4, true) / POSITION_SCALE, view.getInt16(at + 6, true) / POSITION_SCALE, (view.getUint8(at + 8) / 256) * Math.PI * 2)
+  }
+}
+
 function onMessage(text: string) {
   let message: any // eslint-disable-line @typescript-eslint/no-explicit-any
   try {
@@ -148,6 +181,7 @@ function onMessage(text: string) {
       myId = typeof message.id === 'string' ? message.id : ''
       serverVersion = Number.isInteger(message.v) ? message.v : 0
       welcomed = true
+      full = false
       retryMs = 2000
       removeRemoteCharacters()
       for (const c of message.characters as NetCharacter[]) addCharacter(toState(c))
@@ -175,14 +209,8 @@ function onMessage(text: string) {
       handlers?.onRideDenied()
       break
     case 'moves':
-      // 위치는 1초에 10번 온다. 화면은 이 값을 부드럽게 따라가며 사이를 메운다.
-      for (const [id, x, z, h] of message.list as [string, number, number, number][]) {
-        const c = getCharacter(PREFIX + id)
-        if (!c) continue
-        c.x = x
-        c.z = z
-        c.heading = h
-      }
+      // 예전 서버는 위치를 글자로 보낸다(새 서버는 숫자 묶음으로 보낸다: onBinary).
+      for (const [id, x, z, h] of message.list as [string, number, number, number][]) applyMove(id, x, z, h)
       break
     case 'gesture':
       startGesture(PREFIX + message.id, message.kind, message.at)
@@ -245,6 +273,7 @@ function open() {
   trace.opened = false
   try {
     socket = new WebSocket(SERVER_URL)
+    socket.binaryType = 'arraybuffer'
   } catch {
     scheduleRetry()
     return
@@ -252,13 +281,15 @@ function open() {
   socket.addEventListener('open', () => {
     trace.opened = true
     // 첫 신호: 차림(색과 닉네임의 번호)과 지금 선 자리. 그 밖의 정보는 보내지 않는다.
-    socket?.send(JSON.stringify({ type: 'hello', map: ACTIVE_MAP.id, look: local!.look, x: local!.x, z: local!.z, h: local!.heading }))
+    // bin: 1 은 '짧은 위치 신호(숫자 묶음)를 읽을 줄 안다'는 뜻이다.
+    socket?.send(JSON.stringify({ type: 'hello', map: ACTIVE_MAP.id, bin: 1, look: local!.look, x: local!.x, z: local!.z, h: local!.heading }))
     window.clearInterval(pingTimer)
     pingTimer = window.setInterval(() => send({ type: 'ping', t: Date.now() }), 20000)
     window.setTimeout(() => send({ type: 'ping', t: Date.now() }), 1500)
   })
   socket.addEventListener('message', (event) => {
     if (typeof event.data === 'string') onMessage(event.data)
+    else if (event.data instanceof ArrayBuffer) onBinary(event.data)
   })
   socket.addEventListener('close', (event) => {
     trace.lastClose = { code: event.code, reason: event.reason, opened: trace.opened }
@@ -274,6 +305,9 @@ function open() {
     handlers?.onStatus()
     // 서버가 이 맵을 모른다고 알려 왔으면(4004) 다시 잇지 않는다.
     if (event.code === 4004) wrongMap = true
+    // 정원이 다 찼다고 알려 왔으면(4005) 서두르지 않고 30초마다 다시 물어본다.
+    full = event.code === 4005
+    if (full) retryMs = FULL_RETRY_MS
     if (!wrongMap) scheduleRetry()
   })
   socket.addEventListener('error', () => socket?.close())
@@ -309,7 +343,7 @@ export const remote = {
   getTrace() {
     let others = 0
     for (const c of listCharacters()) if (c.id.startsWith(PREFIX)) others++
-    return { enabled: SERVER_URL !== '', online: welcomed, others, attempts: trace.attempts, opened: trace.opened, lastClose: trace.lastClose, wrongMap }
+    return { enabled: SERVER_URL !== '', online: welcomed, others, attempts: trace.attempts, opened: trace.opened, lastClose: trace.lastClose, wrongMap, full }
   },
 
   getAdminAnswer() {

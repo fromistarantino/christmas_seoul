@@ -4,7 +4,7 @@
  * 하는 일
  *  - 접속자를 방에 넣는다. 방은 맵마다 따로 있고, 방 하나에 최대 30명, 넘치면 새 방을 만든다.
  *  - 모두가 함께 보는 세계의 상태(시간, 날씨, 음악, 눈사람, 자정 이벤트)를 갖고 있다가 알려 준다.
- *  - 접속자의 위치(1초에 10번), 몸짓, 앉기·연주, 손에 든 음식, 자전거 타기를 같은 방의 다른 사람에게 전한다.
+ *  - 접속자의 위치(가까운 사람은 1초에 10번, 먼 사람은 드물게), 몸짓, 앉기·연주, 손에 든 음식, 자전거 타기를 같은 방의 다른 사람에게 전한다.
  *  - 이동 속도와 행동의 빈도를 검사해서 이상한 값은 버린다.
  *  - 관리자 비밀번호를 확인한다. 비밀번호는 서버의 환경 변수(ADMIN_PASSWORD)에만 있다.
  *
@@ -17,6 +17,8 @@
  *  PORT             듣는 포트 (기본 8787)
  *  ADMIN_PASSWORD   관리자 비밀번호. 정하지 않으면 관리자 기능이 잠긴다
  *  ALLOWED_ORIGINS  접속을 허락할 사이트 주소(쉼표로 구분). 정하지 않으면 모두 허락한다(테스트용)
+ *  MAX_PEOPLE       서버 전체의 최대 인원 (기본 300)
+ *  MAX_PER_SOURCE   같은 인터넷 주소에서 동시에 접속할 수 있는 수 (기본 6)
  */
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -32,6 +34,22 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ?? '')
   .map((origin) => origin.trim().replace(/\/$/, ''))
   .filter(Boolean)
 
+/** 환경 변수에서 1 이상의 정수를 읽는다. 없거나 잘못된 값이면 기본값을 쓴다 */
+function envCount(name, fallback) {
+  const value = Number(process.env[name])
+  return Number.isInteger(value) && value >= 1 ? value : fallback
+}
+/**
+ * 서버 전체의 최대 인원(모든 방을 합쳐서). 다 차면 새로 온 사람은 혼자 접속한 채로 있다가, 자리가 나면 들어온다.
+ * 사람이 많을수록 서버가 내보내는 데이터(요금)가 늘어서 끝을 정해 둔다. 환경 변수 MAX_PEOPLE로 바꿀 수 있다.
+ */
+const MAX_PEOPLE = envCount('MAX_PEOPLE', 300)
+/**
+ * 한 곳(같은 인터넷 주소)에서 동시에 접속할 수 있는 수. 환경 변수 MAX_PER_SOURCE로 바꿀 수 있다.
+ * 한 행사장이나 학교처럼 여러 사람이 같은 인터넷을 쓰는 곳에서 모일 때는 이 값을 올려야 한다.
+ */
+const MAX_CONNECTIONS_PER_SOURCE = envCount('MAX_PER_SOURCE', 6)
+
 // ---------- 정해 둔 값 (화면 쪽 코드와 같아야 한다) ----------
 /** 방 하나의 최대 인원 */
 const ROOM_CAPACITY = 30
@@ -45,8 +63,8 @@ const EVENT_SECONDS = 75
 const RUN_SPEED = 3.2
 /** 자전거를 탔을 때의 가장 빠른 속도(m/s). src/world/bikes.ts의 TANDEM_PAIR_SPEED */
 const BIKE_SPEED = 5.4
-/** 서버의 판 번호: 화면이 '무엇을 아는 서버인지' 가리는 데 쓴다 (2 = 자전거, 3 = 맵마다 다른 방, 4 = 관리자가 날다가 내려서기) */
-const SERVER_VERSION = 4
+/** 서버의 판 번호: 화면이 '무엇을 아는 서버인지' 가리는 데 쓴다 (2 = 자전거, 3 = 맵마다 다른 방, 4 = 관리자가 날다가 내려서기, 5 = 짧은 위치 신호와 전체 정원) */
+const SERVER_VERSION = 5
 /** 웃기 키를 한 번 누르면 웃는 시간(초). src/world/characters.ts의 SMILE_SECONDS */
 const SMILE_SECONDS = 3
 /** 눈: src/world/worldState.ts와 같은 값 */
@@ -161,7 +179,8 @@ let roomSerial = 0
 let clientSerial = 0
 /** 한 곳에서 동시에 접속한 수 (주소 자체가 아니라 그 지문만 메모리에 둔다) */
 const connectionsPerSource = new Map()
-const MAX_CONNECTIONS_PER_SOURCE = 6
+/** 지금 방에 들어와 있는 사람의 수 (모든 방을 합쳐서) */
+let peopleCount = 0
 
 /** 그 맵의 방 가운데 사람이 가장 많으면서 자리가 남은 방을 고른다. 없으면 새 방을 만든다. */
 function pickRoom(mapId) {
@@ -451,7 +470,7 @@ const http = createServer((request, response) => {
   let people = 0
   for (const room of rooms.values()) people += room.clients.size
   response.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' })
-  response.end(JSON.stringify({ ok: true, v: SERVER_VERSION, maps: MAPS.map((map) => map.id), rooms: rooms.size, people }))
+  response.end(JSON.stringify({ ok: true, v: SERVER_VERSION, maps: MAPS.map((map) => map.id), rooms: rooms.size, people, max: MAX_PEOPLE }))
 })
 
 const wss = new WebSocketServer({ server: http, maxPayload: 2048 })
@@ -507,12 +526,19 @@ wss.on('connection', (ws, request) => {
         return
       }
       if (!isNumber(message.x) || !isNumber(message.z) || !nearWalkable(mapId, message.x, message.z)) return
+      // 정원이 다 찼으면 받지 않는다. 화면은 혼자 접속한 채로 있다가 30초마다 다시 물어본다.
+      if (peopleCount >= MAX_PEOPLE) {
+        ws.close(4005, 'full')
+        return
+      }
       const name = readName(look.name)
       clearTimeout(helloTimer)
       const room = pickRoom(mapId)
+      const serial = ++clientSerial
       client = {
         // 이름표는 접속 순서로 붙인 번호일 뿐, 사람을 알아볼 수 있는 정보가 아니다.
-        id: `p${(++clientSerial).toString(36)}`,
+        id: `p${serial.toString(36)}`,
+        serial,
         ws,
         room,
         look: { scarfColor: look.scarfColor, hatColor: look.hatColor, ...(name && { name }) },
@@ -530,6 +556,11 @@ wss.on('connection', (ws, request) => {
         movedAt: now,
         jumpAllowedUntil: 0,
         dirty: false,
+        /** 마지막으로 움직인 박자와, 다른 사람의 위치를 이 사람에게 마지막으로 전한 박자(이름표 → 박자) */
+        movedTick: 0,
+        sentTick: new Map(),
+        /** 짧은 위치 신호(숫자 묶음)를 읽을 줄 아는 화면인지. 예전 화면에는 글자로 보낸다 */
+        compact: message.bin === 1,
         admin: false,
         loginTries: [],
         last: {},
@@ -547,6 +578,7 @@ wss.on('connection', (ws, request) => {
         snowmen: room.snowmen,
       })
       room.clients.set(client.id, client)
+      peopleCount++
       broadcast(room, { type: 'join', character: publicCharacter(client) }, client)
       return
     }
@@ -565,6 +597,8 @@ wss.on('connection', (ws, request) => {
     // 운전하던 사람이 나가면 뒷자리의 사람도 내리게 된다.
     endRide(client, false)
     room.clients.delete(client.id)
+    peopleCount--
+    for (const other of room.clients.values()) other.sentTick.delete(client.id)
     broadcast(room, { type: 'leave', id: client.id })
     if (room.clients.size === 0) rooms.delete(room.id)
   })
@@ -573,16 +607,81 @@ wss.on('connection', (ws, request) => {
 })
 
 // ---------- 주기적으로 하는 일 ----------
-// 1초에 10번: 움직인 사람들의 위치를 같은 방에 한꺼번에 전한다.
+/**
+ * 위치 전하기: 서버가 내보내는 데이터의 거의 전부가 이것이라, 두 가지로 양을 줄인다.
+ *  1) 가까운 사람의 위치는 자주, 먼 사람의 위치는 드물게 전한다. 멀리 있는 사람은 작게 보여서 티가 나지 않는다.
+ *  2) 글자 대신 숫자 묶음으로 보낸다(한 사람에 9바이트). 예전 화면에는 전처럼 글자로 보낸다.
+ */
+/** [이 거리(m) 안이면, 박자 몇 번에 한 번 전할지]. 박자는 1초에 10번이다 */
+const MOVE_TIERS = [
+  [18, 1],
+  [50, 2],
+  [120, 4],
+]
+/** 그보다 먼 사람: 1초에 한 번 */
+const MOVE_FAR_EVERY = 10
+/** 숫자 묶음에서 위치 1m를 이만큼의 정수로 적는다 (2cm 단위, ±655m까지) */
+const POSITION_SCALE = 50
+const TURN = Math.PI * 2
+let tick = 0
+
+function moveEvery(distanceSquared) {
+  for (const [within, every] of MOVE_TIERS) if (distanceSquared < within * within) return every
+  return MOVE_FAR_EVERY
+}
+
+const toShort = (meters) => Math.max(-32768, Math.min(32767, Math.round(meters * POSITION_SCALE)))
+
+/**
+ * 숫자 묶음: 첫 바이트는 종류(1 = 위치들). 그 뒤로 한 사람에 9바이트씩
+ * [이름표의 번호 4바이트][x 2바이트][z 2바이트][방향 1바이트(한 바퀴를 256으로 나눈 값)]
+ */
+function packMoves(list) {
+  const buffer = Buffer.allocUnsafe(1 + list.length * 9)
+  buffer[0] = 1
+  let at = 1
+  for (const c of list) {
+    buffer.writeUInt32LE(c.serial, at)
+    buffer.writeInt16LE(toShort(c.x), at + 4)
+    buffer.writeInt16LE(toShort(c.z), at + 6)
+    buffer[at + 8] = Math.round(((((c.heading % TURN) + TURN) % TURN) / TURN) * 256) & 255
+    at += 9
+  }
+  return buffer
+}
+
+const round2 = (value) => Math.round(value * 100) / 100
+
+// 1초에 10번: 움직인 사람들의 위치를 같은 방 사람들에게 전한다.
 setInterval(() => {
+  tick++
   for (const room of rooms.values()) {
-    const moved = []
     for (const client of room.clients.values()) {
       if (!client.dirty) continue
       client.dirty = false
-      moved.push([client.id, Math.round(client.x * 100) / 100, Math.round(client.z * 100) / 100, Math.round(client.heading * 100) / 100])
+      client.movedTick = tick
+      room.movedTick = tick
     }
-    if (moved.length > 0) broadcast(room, { type: 'moves', list: moved })
+    // 한동안 아무도 움직이지 않은 방은 건너뛴다(드물게 전하는 먼 사람의 마지막 위치까지 다 전한 뒤다).
+    if (tick - (room.movedTick ?? -Infinity) > MOVE_FAR_EVERY) continue
+    for (const to of room.clients.values()) {
+      if (to.ws.readyState !== 1) continue
+      const list = []
+      for (const client of room.clients.values()) {
+        if (client === to) continue
+        const last = to.sentTick.get(client.id) ?? 0
+        // 마지막으로 전한 뒤로 움직이지 않았으면 다시 전하지 않는다.
+        if (client.movedTick <= last) continue
+        const dx = client.x - to.x
+        const dz = client.z - to.z
+        if (tick - last < moveEvery(dx * dx + dz * dz)) continue
+        to.sentTick.set(client.id, tick)
+        list.push(client)
+      }
+      if (list.length === 0) continue
+      if (to.compact) to.ws.send(packMoves(list))
+      else to.ws.send(JSON.stringify({ type: 'moves', list: list.map((c) => [c.id, round2(c.x), round2(c.z), round2(c.heading)]) }))
+    }
   }
 }, 100)
 
@@ -614,6 +713,6 @@ setInterval(() => {
 }, 250)
 
 http.listen(PORT, () => {
-  console.log(`방 서버가 ${PORT}번 포트에서 듣고 있습니다.`)
+  console.log(`방 서버가 ${PORT}번 포트에서 듣고 있습니다. (최대 ${MAX_PEOPLE}명, 같은 곳에서 ${MAX_CONNECTIONS_PER_SOURCE}명까지)`)
   if (!ADMIN_PASSWORD) console.log('ADMIN_PASSWORD가 없어 관리자 기능은 잠겨 있습니다.')
 })
