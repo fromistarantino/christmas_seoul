@@ -25,6 +25,7 @@ import {
 import { forgetRider, setRide } from './bikes'
 import { markGiftOpened } from './gifts'
 import { toNameCode } from './nicknames'
+import { ACTIVE_MAP, DEFAULT_MAP } from '../maps'
 import type { FoodKind } from './places'
 import type { Snowman } from './snowmen'
 import { setClockOffset, worldNow } from './time'
@@ -77,6 +78,8 @@ let socket: WebSocket | null = null
 let handlers: RemoteHandlers | null = null
 let local: CharacterState | null = null
 let welcomed = false
+/** 서버가 지금 맵을 모른다(예전 서버이거나, 아직 그 맵이 등록되지 않았다). 다시 잇지 않고 혼자 접속한 채로 둔다 */
+let wrongMap = false
 /** 서버가 붙여 준 내 이름표와, 서버가 알려 준 판 번호(자전거를 아는 서버인지 가리는 데 쓴다) */
 let myId = ''
 let serverVersion = 0
@@ -134,6 +137,13 @@ function onMessage(text: string) {
   }
   switch (message.type) {
     case 'welcome': {
+      // 서버가 넣어 준 방의 맵이 내가 있는 맵과 다르면(맵을 모르는 예전 서버는 늘 첫 맵이다) 들어가지 않는다.
+      // 그대로 두면 다른 맵의 사람들이 엉뚱한 자리에 보이고, 걷는 구역 검사도 맞지 않는다.
+      if ((typeof message.map === 'string' ? message.map : DEFAULT_MAP.id) !== ACTIVE_MAP.id) {
+        wrongMap = true
+        socket?.close()
+        break
+      }
       setClockOffset(message.now - Date.now())
       myId = typeof message.id === 'string' ? message.id : ''
       serverVersion = Number.isInteger(message.v) ? message.v : 0
@@ -242,7 +252,7 @@ function open() {
   socket.addEventListener('open', () => {
     trace.opened = true
     // 첫 신호: 차림(색과 닉네임의 번호)과 지금 선 자리. 그 밖의 정보는 보내지 않는다.
-    socket?.send(JSON.stringify({ type: 'hello', look: local!.look, x: local!.x, z: local!.z, h: local!.heading }))
+    socket?.send(JSON.stringify({ type: 'hello', map: ACTIVE_MAP.id, look: local!.look, x: local!.x, z: local!.z, h: local!.heading }))
     window.clearInterval(pingTimer)
     pingTimer = window.setInterval(() => send({ type: 'ping', t: Date.now() }), 20000)
     window.setTimeout(() => send({ type: 'ping', t: Date.now() }), 1500)
@@ -262,7 +272,9 @@ function open() {
     removeRemoteCharacters()
     if (wasOnline) setClockOffset(0)
     handlers?.onStatus()
-    scheduleRetry()
+    // 서버가 이 맵을 모른다고 알려 왔으면(4004) 다시 잇지 않는다.
+    if (event.code === 4004) wrongMap = true
+    if (!wrongMap) scheduleRetry()
   })
   socket.addEventListener('error', () => socket?.close())
 }
@@ -297,7 +309,7 @@ export const remote = {
   getTrace() {
     let others = 0
     for (const c of listCharacters()) if (c.id.startsWith(PREFIX)) others++
-    return { enabled: SERVER_URL !== '', online: welcomed, others, attempts: trace.attempts, opened: trace.opened, lastClose: trace.lastClose }
+    return { enabled: SERVER_URL !== '', online: welcomed, others, attempts: trace.attempts, opened: trace.opened, lastClose: trace.lastClose, wrongMap }
   },
 
   getAdminAnswer() {

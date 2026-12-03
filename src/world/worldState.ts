@@ -37,7 +37,7 @@ import {
 } from './activity'
 import { initCats, listCats, tickCats } from './cats'
 import { CYCLE_SECONDS, phaseAt, wrapCycle, type PhaseInfo } from './clock'
-import type { Spot } from './places'
+import { BUS_STOP, type Spot } from './places'
 import {
   fireworksOn,
   midnightElapsed,
@@ -48,6 +48,7 @@ import {
   tickMidnight,
 } from './midnight'
 import { initNpcs, setNpcsPresent, tickNpcs } from './npcSim'
+import { closeMapSelect, isMapSelectOpen, openMapSelect, subscribeMapSelect } from './mapTravel'
 import { closeLetter, drawLetter, getLetter, GIFT_OPEN_SECONDS, giftOpenedAt, markGiftOpened, subscribeLetter } from './gifts'
 import { interactableOnRay, nearestInteractable, type Interactable } from './interact'
 import { forgetRider, getShown, passengerOf, rearSeatOf, setRide, tickRiders } from './bikes'
@@ -400,6 +401,12 @@ export const world = {
       remote.sendGift(item.index)
       return true
     }
+    if (item.kind === 'bus') {
+      // 버스 정류장: 맵을 고르는 판을 연다. 버스 쪽을 돌아본다.
+      me.heading = Math.atan2(BUS_STOP.x - me.x, BUS_STOP.z - me.z)
+      openMapSelect()
+      return true
+    }
     // 자전거: 이미 타고 있거나, 자리에 앉아 있거나, 몸짓을 하는 중이면 탈 수 없다.
     if (me.ride || me.spotId || activeGesture(me, now) === 'build') return false
     if (item.kind === 'bike' || item.kind === 'tandem') {
@@ -452,6 +459,11 @@ export const world = {
   getLetter,
   closeLetter,
   subscribeLetter,
+
+  // ---------- 버스 정류장 (맵 고르기) ----------
+  isMapSelectOpen,
+  closeMapSelect,
+  subscribeMapSelect,
   getGiftOpenedAt: giftOpenedAt,
 
   /** 내 캐릭터가 지금 쓰고 있는 자리 (없으면 null) */

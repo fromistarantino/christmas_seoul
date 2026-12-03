@@ -52,6 +52,9 @@ npx @gltf-transform/cli meshopt step1.glb public/models/city-base.glb --level me
 
 (나머지 폴더도 같은 방법으로 `city-district-r2c3.glb` 같은 이름으로 만든다. 폴더가 많으니 반복문으로 돌리면 편하다.)
 
+이 파일들은 첫 번째 맵의 것이라 `public/models/`에 둔다. 맵을 더할 때는 맵마다의 폴더(`public/maps/<이름표>/`)에 두고,
+이 스크립트의 설정도 맵마다 따로 두도록 고쳐야 한다(`docs/맵-추가-안내.md`).
+
 모델 파일은 합쳐서 97MB쯤이다. 다시 만들 때마다 저장소의 기록이 그만큼 커지므로, 꼭 필요할 때만 다시 만들어 올린다.
 
 그다음 작업 폴더의 walk.png, walk.json, trees.json, lights.json을 `public/models/`로,

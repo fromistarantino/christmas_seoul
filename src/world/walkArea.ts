@@ -9,6 +9,7 @@
  * 그림으로 담으면 잘 줄어들어서, 넓은 구역도 100KB 남짓이면 된다.
  * 청계천 물가처럼 길보다 낮은 곳도 있어서, 옆 칸과 높이 차가 크면(축대) 넘어갈 수 없고 계단으로만 오르내린다.
  */
+import { ACTIVE_MAP, mapFile } from '../maps'
 
 /** 걷는 구역 지도에 함께 적혀 있는 자리들 (모델을 만들 때 정한 것) */
 export interface WalkMeta {
@@ -81,14 +82,14 @@ let grid: WalkGrid | null = null
 /** 항상 그 자리에 있는 둥근 장애물(나무, 큰 트리) */
 let fixedObstacles: RoundObstacle[] = []
 
-/** 처음 들어오는 자리. 지도를 읽으면 실제 값으로 바뀐다. */
-export const SPAWN_POINT = { x: 0, z: 0 }
+/** 처음 들어오는 자리와 그때 바라보는 방향. 자리는 지도를 읽으면 실제 값으로 바뀐다. */
+export const SPAWN_POINT = { x: 0, z: 0, heading: ACTIVE_MAP.startHeading }
 
 /** 격자 지도를 읽어 들인다. 3D 화면을 띄우기 전에 한 번 부른다. */
-export async function loadWalkArea(baseUrl: string): Promise<void> {
-  const meta = await (await fetch(`${baseUrl}models/walk.json`)).json()
+export async function loadWalkArea(): Promise<void> {
+  const meta = await (await fetch(mapFile('walk.json'))).json()
   // 그림의 색 값을 숫자 그대로 읽어야 하므로, 색 보정과 투명도 처리를 끄고 푼다.
-  const blob = await (await fetch(`${baseUrl}models/walk.png`)).blob()
+  const blob = await (await fetch(mapFile('walk.png'))).blob()
   const bitmap = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
   const canvas = document.createElement('canvas')
   canvas.width = meta.width

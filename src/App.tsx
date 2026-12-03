@@ -30,6 +30,7 @@ import { Hubs } from './scene/props/Hubs'
 import { LampPosts } from './scene/props/LampPosts'
 import { PhotoZones } from './scene/props/PhotoZones'
 import { Bikes } from './scene/props/Bikes'
+import { BusStop } from './scene/props/BusStop'
 import { Stairs } from './scene/props/Stairs'
 import { Steam } from './scene/props/Steam'
 import { Water } from './scene/props/Water'
@@ -40,6 +41,7 @@ import { uiState } from './ui/uiState'
 import { KeyHints } from './ui/KeyHints'
 import { Letter } from './ui/Letter'
 import { LoadingScreen } from './ui/LoadingScreen'
+import { MapSelect } from './ui/MapSelect'
 import { MusicCredits } from './ui/MusicCredits'
 import { SoundControl } from './ui/SoundControl'
 import { TimeIcon } from './ui/TimeIcon'
@@ -125,6 +127,8 @@ export default function App() {
           <GiftBoxes />
           <PhotoZones />
           <Bikes />
+          {/* 서 있는 버스와 정류장: 다른 맵으로 가는 곳 */}
+          <BusStop />
           <Buses />
           <Suspense fallback={null}>
             <Cars />
@@ -157,6 +161,7 @@ export default function App() {
       </div>
       <HelpPanel />
       <Letter />
+      <MapSelect />
 
       {/* 확인용: 주소 뒤에 ?debug=1 을 붙이면 서버 연결 상태를 알려 준다 */}
       {isDebugMode() && <ConnectionStatus />}

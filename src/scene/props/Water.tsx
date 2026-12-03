@@ -14,12 +14,13 @@
 import { useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Color, ShaderMaterial, UniformsLib, UniformsUtils, Vector3 } from 'three'
+import { ACTIVE_MAP } from '../../maps'
 import { env } from '../env'
 import { walkMeta } from '../../world/walkArea'
 import { SPOT_COUNT, warmUniforms } from '../warmLight'
 
-/** 물의 높이(m). 에셋의 물 높이(-6.9)보다 살짝 위, 물가의 아랫단(-6.5)보다 아래 */
-const WATER_Y = -6.84
+/** 물의 높이(m). 맵 묶음에 적혀 있다(첫 맵은 에셋의 물 높이 -6.9보다 살짝 위, 물가의 아랫단 -6.5보다 아래). 물이 없는 맵은 null */
+const WATER_Y = ACTIVE_MAP.waterHeight
 /** 판을 땅의 네모보다 이만큼(m) 더 넓게 깐다(물길이 맵 끝에서 뚝 끊겨 보이지 않게) */
 const MARGIN = 60
 
@@ -163,6 +164,7 @@ export function Water() {
   })
 
   const [west, east, north, south] = walkMeta.land
+  if (WATER_Y === null) return null
   return (
     <mesh position={[(west + east) / 2, WATER_Y, (north + south) / 2]} rotation-x={-Math.PI / 2} material={material}>
       <planeGeometry args={[east - west + MARGIN * 2, south - north + MARGIN * 2]} />

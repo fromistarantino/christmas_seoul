@@ -91,8 +91,6 @@ function shortestAngle(from: number, to: number): number {
   return Math.atan2(Math.sin(to - from), Math.cos(to - from))
 }
 
-/** 처음에 바라보는 방향: 서쪽의 흥인지문 */
-const START_HEADING = -Math.PI / 2
 
 /**
  * 테스트용: 주소에 ?look=방위,기울기 를 붙이면 카메라가 그 쪽을 보며 시작한다.
@@ -102,7 +100,8 @@ function startView(): { yaw: number; pitch: number } {
   const param = new URLSearchParams(window.location.search).get('look')
   const [compass, tilt] = param ? param.split(',').map(Number) : [NaN, NaN]
   return {
-    yaw: Number.isFinite(compass) ? (-compass * Math.PI) / 180 : Math.PI / 2,
+    // 따로 정하지 않으면 캐릭터의 등 뒤에서 본다(첫 맵에서는 동쪽에 서서 서쪽의 흥인지문을 본다).
+    yaw: Number.isFinite(compass) ? (-compass * Math.PI) / 180 : SPAWN_POINT.heading + Math.PI,
     pitch: Number.isFinite(tilt) ? (tilt * Math.PI) / 180 : 0.17,
   }
 }
@@ -120,7 +119,7 @@ export function Player() {
   const state = useRef({
     position: new Vector3(SPAWN_POINT.x, 0, SPAWN_POINT.z),
     /** 캐릭터가 바라보는 방향. 0이면 +z(남쪽), -파이/2면 -x(서쪽, 흥인지문 쪽) */
-    heading: START_HEADING,
+    heading: SPAWN_POINT.heading,
     /** 카메라가 캐릭터 둘레의 어느 쪽에 있는지. 파이/2면 동쪽에 서서 서쪽(흥인지문)을 본다. */
     cameraYaw: startView().yaw,
     cameraPitch: startView().pitch,
@@ -172,7 +171,7 @@ export function Player() {
 
   // 세계에 내 캐릭터를 들여보낸다.
   useEffect(() => {
-    world.enterLocalCharacter(look, SPAWN_POINT.x, SPAWN_POINT.z, START_HEADING)
+    world.enterLocalCharacter(look, SPAWN_POINT.x, SPAWN_POINT.z, SPAWN_POINT.heading)
     return () => world.leaveLocalCharacter()
   }, [look])
 
@@ -557,7 +556,7 @@ export function Player() {
 
   return (
     <>
-      <group ref={group} position={[SPAWN_POINT.x, 0, SPAWN_POINT.z]} rotation-y={START_HEADING}>
+      <group ref={group} position={[SPAWN_POINT.x, 0, SPAWN_POINT.z]} rotation-y={SPAWN_POINT.heading}>
         <Character look={look} motion={motion} />
         <RiddenBike character={world.getLocalCharacter} drive={motion} />
       </group>

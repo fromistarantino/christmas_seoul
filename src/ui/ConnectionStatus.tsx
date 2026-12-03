@@ -24,6 +24,7 @@ function describe(): string {
   const t = world.getConnectionTrace()
   if (!t.enabled) return '혼자 접속하는 버전이에요 (이 화면에는 서버 주소가 들어 있지 않아요. Ctrl+F5로 새로 받아 보세요)'
   if (t.online) return `서버에 연결됨 · 같은 방의 다른 사람 ${t.others}명`
+  if (t.wrongMap) return '서버가 아직 이 맵을 몰라요. 이 맵에서는 혼자 접속한 채로 있어요 (서버가 새 판으로 바뀌면 함께 보여요)'
   const tries = `${t.attempts}번째 시도`
   if (!t.lastClose) return `서버에 연결하는 중… (${tries})`
   if (!t.lastClose.opened) {

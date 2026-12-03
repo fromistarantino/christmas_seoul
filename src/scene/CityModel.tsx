@@ -22,12 +22,12 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { walkMeta } from '../world/walkArea'
 import { world } from '../world/worldState'
 import { env } from './env'
-import { GATE_POSITION } from './layout'
+import { mapFile } from '../maps'
+import { LANDMARK_POSITION } from './layout'
 import { addSnow } from './snowMaterial'
 
-const MODEL_BASE = `${import.meta.env.BASE_URL}models/`
-const BASE_URL = `${MODEL_BASE}city-base.glb`
-const districtUrl = (name: string) => `${MODEL_BASE}city-district-${name}.glb`
+const BASE_URL = mapFile('city-base.glb')
+const districtUrl = (name: string) => mapFile(`city-district-${name}.glb`)
 
 /** 구역의 정밀한 판을 받기 시작하는 거리, 가벼운 판과 바꿔 끼우는 거리, 내려놓는 거리 (m) */
 const LOAD_WITHIN = 95
@@ -197,7 +197,7 @@ export function CityModel() {
     }
 
     // 흥인지문: 멀리(청계천 동쪽 끝)에서는 가벼운 판으로 바꿔 그린다.
-    const gateNear = Math.hypot(me.x - GATE_POSITION[0], me.z - GATE_POSITION[1]) < GATE_DETAIL_WITHIN
+    const gateNear = LANDMARK_POSITION !== null && Math.hypot(me.x - LANDMARK_POSITION[0], me.z - LANDMARK_POSITION[1]) < GATE_DETAIL_WITHIN
     for (const mesh of gateDetail) mesh.visible = gateNear
     for (const mesh of gateLight) mesh.visible = !gateNear
   })

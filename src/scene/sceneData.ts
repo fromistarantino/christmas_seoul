@@ -18,7 +18,8 @@ import {
   walkMeta,
   type RoundObstacle,
 } from '../world/walkArea'
-import { BIG_TREES, bigTreeRadius, BONFIRES, HUB_DECOR, hubClearZones, hubObstacles, STAGES, STALLS, STOVES } from '../world/places'
+import { BIG_TREES, bigTreeRadius, BONFIRES, busArrival, HUB_DECOR, hubClearZones, hubObstacles, STAGES, STALLS, STOVES } from '../world/places'
+import { ACTIVE_MAP, arrivedByBus, mapFile } from '../maps'
 import { seededRandom } from './layout'
 import { snowUniforms } from './snowMaterial'
 import { LAMP_COLOR, refreshWarmMap, setWarmMapArea, warmSources } from './warmLight'
@@ -166,15 +167,14 @@ function shuffle<T>(list: T[], rand: () => number): T[] {
 
 /** 걷는 다리 위인지: 폭이 좁아서 가로등이나 장식을 세우면 길이 막힌다 */
 function onFootbridge(x: number, z: number): boolean {
-  return x > 180 && x < 197 && z > 139.5 && z < 168.5
+  return (ACTIVE_MAP.keepClear ?? []).some(([west, east, north, south]) => x > west && x < east && z > north && z < south)
 }
 
 export async function loadSceneData(): Promise<void> {
-  const base = import.meta.env.BASE_URL
   const [trees, lights] = await Promise.all([
-    fetch(`${base}models/trees.json`).then((r) => r.json()) as Promise<number[][]>,
-    fetch(`${base}models/lights.json`).then((r) => r.json()) as Promise<number[][]>,
-    loadWalkArea(base),
+    fetch(mapFile('trees.json')).then((r) => r.json()) as Promise<number[][]>,
+    fetch(mapFile('lights.json')).then((r) => r.json()) as Promise<number[][]>,
+    loadWalkArea(),
   ])
   // 머무는 자리(모닥불, 포장마차 등)의 둘레에는 나무도 가로등도 장식도 세우지 않는다.
   const keepClear = hubClearZones()
@@ -195,6 +195,17 @@ export async function loadSceneData(): Promise<void> {
     if (Number.isFinite(sx) && Number.isFinite(sz) && snapToWalkable(spot, 0.5)) {
       SPAWN_POINT.x = spot.x
       SPAWN_POINT.z = spot.z
+    }
+  }
+
+  // 다른 맵에서 버스를 타고 왔으면 버스 정류장의 문 앞에서 시작한다.
+  if (arrivedByBus() && !spawnParam) {
+    const arrival = busArrival()
+    const spot = { x: arrival.x, z: arrival.z }
+    if (snapToWalkable(spot, 0.5)) {
+      SPAWN_POINT.x = spot.x
+      SPAWN_POINT.z = spot.z
+      SPAWN_POINT.heading = arrival.heading
     }
   }
 

@@ -2,7 +2,7 @@
  * 크리스마스 서울: 동시 접속용 방 서버.
  *
  * 하는 일
- *  - 접속자를 방에 넣는다. 방 하나에 최대 30명, 넘치면 새 방을 만든다.
+ *  - 접속자를 방에 넣는다. 방은 맵마다 따로 있고, 방 하나에 최대 30명, 넘치면 새 방을 만든다.
  *  - 모두가 함께 보는 세계의 상태(시간, 날씨, 음악, 눈사람, 자정 이벤트)를 갖고 있다가 알려 준다.
  *  - 접속자의 위치(1초에 10번), 몸짓, 앉기·연주, 손에 든 음식, 자전거 타기를 같은 방의 다른 사람에게 전한다.
  *  - 이동 속도와 행동의 빈도를 검사해서 이상한 값은 버린다.
@@ -45,8 +45,8 @@ const EVENT_SECONDS = 75
 const RUN_SPEED = 3.2
 /** 자전거를 탔을 때의 가장 빠른 속도(m/s). src/world/bikes.ts의 TANDEM_PAIR_SPEED */
 const BIKE_SPEED = 5.4
-/** 서버의 판 번호: 화면이 '자전거를 아는 서버인지' 가리는 데 쓴다 (2 = 자전거) */
-const SERVER_VERSION = 2
+/** 서버의 판 번호: 화면이 '무엇을 아는 서버인지' 가리는 데 쓴다 (2 = 자전거, 3 = 맵마다 다른 방) */
+const SERVER_VERSION = 3
 /** 웃기 키를 한 번 누르면 웃는 시간(초). src/world/characters.ts의 SMILE_SECONDS */
 const SMILE_SECONDS = 3
 /** 눈: src/world/worldState.ts와 같은 값 */
@@ -62,20 +62,38 @@ const FOOD_SECONDS = 50
 /** 자리의 종류별 정원: 벤치와 악기는 한 자리에 한 명, 불가는 여럿 */
 const SPOT_CAPACITY = { seat: 1, play: 1, warm: 12 }
 
+// ---------- 맵 (방은 맵마다 따로 둔다) ----------
+/**
+ * 서버가 아는 맵. 이름표는 화면 쪽의 src/maps/index.ts와 같아야 한다.
+ *  dir:  그 맵의 walk.json이 든 폴더 (public 안)
+ *  mask: 걸을 수 있는 칸을 적은 파일 (server 안). 모델을 만들 때 scripts/build_model.py가 함께 만든다
+ * 첫 번째가 기본 맵이다: 맵을 알리지 않는 예전 화면은 여기로 들어온다.
+ */
+const MAPS = [
+  { id: 'dongdaemun', dir: 'models', mask: 'walk-mask.bin' },
+  // 시험용: 같은 맵의 다른 방 (src/maps/index.ts의 설명을 볼 것)
+  { id: 'dongdaemun-test', dir: 'models', mask: 'walk-mask.bin' },
+]
+const DEFAULT_MAP = MAPS[0].id
+
 // ---------- 걷는 구역 지도 (이동 검사에 쓴다) ----------
 const here = dirname(fileURLToPath(import.meta.url))
-let walk = null
-try {
-  // 지도의 크기는 사이트와 같은 파일(public/models/walk.json)에서, 걸을 수 있는지는 server/walk-mask.bin에서 읽는다.
-  // walk-mask.bin은 칸 하나에 1비트다(모델을 만들 때 scripts/build_model.py가 함께 만든다).
-  const meta = JSON.parse(readFileSync(join(here, '../public/models/walk.json'), 'utf8'))
-  walk = { ...meta, bits: readFileSync(join(here, 'walk-mask.bin')) }
-} catch {
-  console.warn('걷는 구역 지도를 읽지 못했습니다. 위치는 속도만 검사합니다.')
+/** 맵의 이름표 → 걷는 구역 지도. 지도를 못 읽은 맵은 null(위치는 속도만 검사한다) */
+const walks = new Map()
+for (const map of MAPS) {
+  try {
+    // 지도의 크기는 사이트와 같은 파일(walk.json)에서, 걸을 수 있는지는 칸 하나에 1비트인 파일에서 읽는다.
+    const meta = JSON.parse(readFileSync(join(here, '../public', map.dir, 'walk.json'), 'utf8'))
+    walks.set(map.id, { ...meta, bits: readFileSync(join(here, map.mask)) })
+  } catch {
+    walks.set(map.id, null)
+    console.warn(`걷는 구역 지도를 읽지 못했습니다(${map.id}). 위치는 속도만 검사합니다.`)
+  }
 }
 
-/** 그 자리(와 그 둘레 반 미터)가 걸을 수 있는 곳인지. 지도를 못 읽었으면 늘 true */
-function nearWalkable(x, z) {
+/** 그 맵의 그 자리(와 그 둘레 반 미터)가 걸을 수 있는 곳인지. 지도를 못 읽었으면 늘 true */
+function nearWalkable(mapId, x, z) {
+  const walk = walks.get(mapId)
   if (!walk) return true
   const ix = Math.floor((x - walk.minX) / walk.cell)
   const iz = Math.floor((z - walk.minZ) / walk.cell)
@@ -137,7 +155,7 @@ function worldSnapshot() {
 }
 
 // ---------- 방 ----------
-/** @type {Map<string, { id: string, clients: Map<string, any>, snowmen: any[], nextSnowmanId: number }>} */
+/** @type {Map<string, { id: string, map: string, clients: Map<string, any>, snowmen: any[], nextSnowmanId: number }>} */
 const rooms = new Map()
 let roomSerial = 0
 let clientSerial = 0
@@ -145,15 +163,15 @@ let clientSerial = 0
 const connectionsPerSource = new Map()
 const MAX_CONNECTIONS_PER_SOURCE = 6
 
-/** 사람이 가장 많으면서 자리가 남은 방을 고른다. 없으면 새 방을 만든다. */
-function pickRoom() {
+/** 그 맵의 방 가운데 사람이 가장 많으면서 자리가 남은 방을 고른다. 없으면 새 방을 만든다. */
+function pickRoom(mapId) {
   let best = null
   for (const room of rooms.values()) {
-    if (room.clients.size >= ROOM_CAPACITY) continue
+    if (room.map !== mapId || room.clients.size >= ROOM_CAPACITY) continue
     if (!best || room.clients.size > best.clients.size) best = room
   }
   if (best) return best
-  const room = { id: `room-${++roomSerial}`, clients: new Map(), snowmen: [], nextSnowmanId: 1 }
+  const room = { id: `room-${++roomSerial}`, map: mapId, clients: new Map(), snowmen: [], nextSnowmanId: 1 }
   rooms.set(room.id, room)
   return room
 }
@@ -249,7 +267,7 @@ const handlers = {
     const jump = now < client.jumpAllowedUntil ? 4 : 0
     // 자전거를 타고 있으면 그만큼 더 빨리 갈 수 있다.
     const reach = (client.ride ? BIKE_SPEED : RUN_SPEED) * 1.4 * dt + 0.6 + jump
-    if (Math.hypot(x - client.x, z - client.z) > reach || !nearWalkable(x, z)) {
+    if (Math.hypot(x - client.x, z - client.z) > reach || !nearWalkable(client.room.map, x, z)) {
       if (allowEvery(client, 'correct', 500, now)) send(client, { type: 'correct', x: client.x, z: client.z })
       return
     }
@@ -282,7 +300,7 @@ const handlers = {
     if (!isNumber(x) || !isNumber(z) || !isNumber(h)) return
     updateSnowCover(now)
     if (world.snowCover.amount <= 0.12) return
-    if (Math.hypot(x - client.x, z - client.z) > 2.5 || !nearWalkable(x, z)) return
+    if (Math.hypot(x - client.x, z - client.z) > 2.5 || !nearWalkable(client.room.map, x, z)) return
     if (!allowEvery(client, 'build', SNOWMAN_BUILD_SECONDS * 1000, now)) return
     const room = client.room
     const buildMs = SNOWMAN_BUILD_SECONDS * 1000
@@ -326,7 +344,7 @@ const handlers = {
       client.spotId = spotId
     }
     client.jumpAllowedUntil = now + 1500
-    if (isNumber(x) && isNumber(z) && isNumber(h) && Math.hypot(x - client.x, z - client.z) < 4 && nearWalkable(x, z)) {
+    if (isNumber(x) && isNumber(z) && isNumber(h) && Math.hypot(x - client.x, z - client.z) < 4 && nearWalkable(client.room.map, x, z)) {
       client.x = x
       client.z = z
       client.heading = h
@@ -431,7 +449,7 @@ const http = createServer((request, response) => {
   let people = 0
   for (const room of rooms.values()) people += room.clients.size
   response.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' })
-  response.end(JSON.stringify({ ok: true, v: SERVER_VERSION, rooms: rooms.size, people }))
+  response.end(JSON.stringify({ ok: true, v: SERVER_VERSION, maps: MAPS.map((map) => map.id), rooms: rooms.size, people }))
 })
 
 const wss = new WebSocketServer({ server: http, maxPayload: 2048 })
@@ -480,10 +498,16 @@ wss.on('connection', (ws, request) => {
       if (message.type !== 'hello') return
       const look = message.look ?? {}
       if (!COLOR.test(look.scarfColor) || !COLOR.test(look.hatColor)) return
-      if (!isNumber(message.x) || !isNumber(message.z) || !nearWalkable(message.x, message.z)) return
+      // 어느 맵에 있는지. 알리지 않으면(예전 화면) 기본 맵이다. 서버가 모르는 맵이면 받지 않는다(화면은 혼자 접속한 채로 남는다).
+      const mapId = message.map === undefined ? DEFAULT_MAP : message.map
+      if (typeof mapId !== 'string' || !walks.has(mapId)) {
+        ws.close(4004, 'unknown map')
+        return
+      }
+      if (!isNumber(message.x) || !isNumber(message.z) || !nearWalkable(mapId, message.x, message.z)) return
       const name = readName(look.name)
       clearTimeout(helloTimer)
-      const room = pickRoom()
+      const room = pickRoom(mapId)
       client = {
         // 이름표는 접속 순서로 붙인 번호일 뿐, 사람을 알아볼 수 있는 정보가 아니다.
         id: `p${(++clientSerial).toString(36)}`,
@@ -514,6 +538,7 @@ wss.on('connection', (ws, request) => {
         id: client.id,
         v: SERVER_VERSION,
         room: room.id,
+        map: room.map,
         now,
         world: worldSnapshot(),
         characters: [...room.clients.values()].map(publicCharacter),
