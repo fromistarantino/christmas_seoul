@@ -9,7 +9,8 @@
  *  - 관리자 비밀번호를 확인한다. 비밀번호는 서버의 환경 변수(ADMIN_PASSWORD)에만 있다.
  *
  * 하지 않는 일
- *  - 채팅, 닉네임, 로그인이 없다. 개인정보를 받지도 저장하지도 않는다.
+ *  - 채팅과 로그인이 없다. 개인정보를 받지도 저장하지도 않는다.
+ *  - 닉네임은 화면이 무작위로 고른 '낱말의 번호 두 개'로만 받는다. 글자는 받지 않으므로 직접 지은 이름이 오갈 수 없다.
  *  - 접속 주소(IP)는 한 곳에서 너무 많이 접속하는 것을 막는 데만 잠깐 쓰고, 기록하지 않는다.
  *
  * 환경 변수
@@ -183,6 +184,14 @@ function publicCharacter(client) {
 
 // ---------- 들어온 값 검사 ----------
 const COLOR = /^#[0-9a-fA-F]{6}$/
+/** 닉네임의 번호가 가질 수 있는 범위 (src/world/nicknames.ts의 NAME_LIMIT과 같아야 한다) */
+const NAME_LIMIT = 100
+const isNamePart = (v) => Number.isInteger(v) && v >= 0 && v < NAME_LIMIT
+/** 닉네임의 번호 두 개를 꺼낸다. 맞는 값이 아니면 null (예전 화면은 닉네임을 보내지 않는다) */
+function readName(value) {
+  if (!Array.isArray(value) || value.length !== 2 || !value.every(isNamePart)) return null
+  return [value[0], value[1]]
+}
 const SPOT_ID = /^(seat|play|warm)-[a-z0-9-]{1,24}$/
 const isNumber = (v) => typeof v === 'number' && Number.isFinite(v)
 
@@ -386,11 +395,12 @@ wss.on('connection', (ws, request) => {
     if (!message || typeof message.type !== 'string') return
 
     if (!client) {
-      // 첫 신호: 차림(목도리와 모자 색)과 처음 선 자리를 알린다.
+      // 첫 신호: 차림(목도리와 모자 색, 닉네임의 번호)과 처음 선 자리를 알린다.
       if (message.type !== 'hello') return
       const look = message.look ?? {}
       if (!COLOR.test(look.scarfColor) || !COLOR.test(look.hatColor)) return
       if (!isNumber(message.x) || !isNumber(message.z) || !nearWalkable(message.x, message.z)) return
+      const name = readName(look.name)
       clearTimeout(helloTimer)
       const room = pickRoom()
       client = {
@@ -398,7 +408,7 @@ wss.on('connection', (ws, request) => {
         id: `p${(++clientSerial).toString(36)}`,
         ws,
         room,
-        look: { scarfColor: look.scarfColor, hatColor: look.hatColor },
+        look: { scarfColor: look.scarfColor, hatColor: look.hatColor, ...(name && { name }) },
         x: message.x,
         z: message.z,
         heading: isNumber(message.h) ? message.h : 0,

@@ -7,7 +7,8 @@
  * 주고받는 것
  *  - 보내기: 내 위치(1초에 10번, 바뀌었을 때만), 몸짓, 눈사람 짓기, 자리 쓰기, 음식 받기
  *  - 받기: 같은 방 사람들의 위치와 몸짓, 눈사람 목록, 세계의 상태(시간, 날씨, 음악, 자정 이벤트)
- * 닉네임, 채팅, 계정이 없고 개인정보를 보내지 않는다. 서버가 붙여 주는 이름표는 접속 순서의 번호일 뿐이다.
+ * 채팅과 계정이 없고 개인정보를 보내지 않는다. 서버가 붙여 주는 이름표는 접속 순서의 번호일 뿐이다.
+ * 닉네임은 글자가 아니라 낱말의 번호 두 개로 오간다(nicknames.ts). 직접 지은 글자는 보낼 수 없다.
  */
 import {
   addCharacter,
@@ -19,6 +20,7 @@ import {
   type CharacterState,
   type GestureType,
 } from './characters'
+import { toNameCode } from './nicknames'
 import type { FoodKind } from './places'
 import type { Snowman } from './snowmen'
 import { setClockOffset, worldNow } from './time'
@@ -89,7 +91,10 @@ function send(message: Record<string, unknown>) {
 }
 
 function toState(c: NetCharacter): CharacterState {
-  return { ...c, id: PREFIX + c.id, isLocal: false }
+  // 받은 차림은 그대로 믿지 않고, 닉네임의 번호가 맞는 값인지 한 번 더 본다.
+  const name = toNameCode(c.look?.name)
+  const look: CharacterLook = { scarfColor: c.look.scarfColor, hatColor: c.look.hatColor, ...(name && { name }) }
+  return { ...c, look, id: PREFIX + c.id, isLocal: false }
 }
 
 function removeRemoteCharacters() {
@@ -191,7 +196,7 @@ function open() {
   }
   socket.addEventListener('open', () => {
     trace.opened = true
-    // 첫 신호: 차림과 지금 선 자리. 그 밖의 정보는 보내지 않는다.
+    // 첫 신호: 차림(색과 닉네임의 번호)과 지금 선 자리. 그 밖의 정보는 보내지 않는다.
     socket?.send(JSON.stringify({ type: 'hello', look: local!.look, x: local!.x, z: local!.z, h: local!.heading }))
     window.clearInterval(pingTimer)
     pingTimer = window.setInterval(() => send({ type: 'ping', t: Date.now() }), 20000)

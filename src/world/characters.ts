@@ -3,12 +3,15 @@
  * 내 캐릭터와 다른 캐릭터(지금은 NPC, 나중에는 다른 접속자)가 같은 형태로 들어 있다.
  */
 
+import { randomNameCode, type NameCode } from './nicknames'
 import type { FoodKind } from './places'
 
 /** 캐릭터의 차림 */
 export interface CharacterLook {
   scarfColor: string
   hatColor: string
+  /** 머리 위에 보이는 닉네임의 번호 (nicknames.ts). 없으면 닉네임 표를 그리지 않는다 */
+  name?: NameCode
 }
 
 /** 몸짓의 종류: 손 흔들기, 인사(꾸벅), 눈사람 만들기 */
@@ -51,12 +54,12 @@ export const OUTFIT_COLORS = [
   '#ef8a3c', // 주황
 ]
 
-/** 목도리와 모자 색을 무작위로 고른다. 둘은 서로 다른 색이 된다. */
+/** 목도리와 모자 색, 닉네임을 무작위로 고른다. 목도리와 모자는 서로 다른 색이 된다. */
 export function randomLook(random: () => number = Math.random): CharacterLook {
   const scarf = Math.floor(random() * OUTFIT_COLORS.length)
   let hat = Math.floor(random() * (OUTFIT_COLORS.length - 1))
   if (hat >= scarf) hat++
-  return { scarfColor: OUTFIT_COLORS[scarf], hatColor: OUTFIT_COLORS[hat] }
+  return { scarfColor: OUTFIT_COLORS[scarf], hatColor: OUTFIT_COLORS[hat], name: randomNameCode(random) }
 }
 
 const characters = new Map<string, CharacterState>()

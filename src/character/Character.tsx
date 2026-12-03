@@ -11,7 +11,9 @@ import { BoxGeometry, Color, MathUtils, MeshStandardMaterial, type Group, type M
 import { env } from '../scene/env'
 import { addSnow } from '../scene/snowMaterial'
 import { GESTURE_SECONDS, type CharacterLook, type GestureType } from '../world/characters'
+import { nicknameText } from '../world/nicknames'
 import type { FoodKind, InstrumentKind } from '../world/places'
+import { NameTag } from './NameTag'
 
 /** 머무는 자리에서의 자세 */
 export type Pose = 'none' | 'sit' | 'warm' | 'play'
@@ -343,6 +345,8 @@ export function Character({ look, motion }: CharacterProps) {
   return (
     // 캐릭터는 +z 방향을 바라본다. 기준점은 발밑이다.
     <group ref={root}>
+      {/* 머리 위의 닉네임 */}
+      {look.name && <NameTag text={nicknameText(look.name)} />}
       {/* 발밑의 둥근 그림자: 진짜 그림자 계산 없이 가볍게 흉내 낸다 */}
       <mesh ref={shadow} position={[0, 0.03, 0]} rotation-x={-Math.PI / 2} renderOrder={1}>
         <circleGeometry args={[0.46, 20]} />
