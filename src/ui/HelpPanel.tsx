@@ -1,0 +1,111 @@
+/**
+ * 도움말과 화면 숨기기.
+ *  - ? 키(또는 아래쪽 안내 줄의 ? 버튼): 조작법을 모두 적은 작은 판을 연다.
+ *  - H 키: 화면의 글자와 버튼, 머리 위 닉네임을 모두 숨긴다(사진 찍을 때). 다시 누르면 돌아온다.
+ */
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { input, type WheelMode } from '../input/input'
+import { uiState } from './uiState'
+
+const CONTROLS: { keys: string[]; label: string }[] = [
+  { keys: ['W', 'A', 'S', 'D'], label: '걷기' },
+  { keys: ['Shift'], label: '누른 채 움직이면 달리기' },
+  { keys: ['클릭'], label: '그곳으로 걸어가기 (두 번 클릭하면 달려가기)' },
+  { keys: ['←', '→', '↑', '↓'], label: '둘러보기 (마우스로 끌어도 돼요)' },
+  { keys: ['휠'], label: '가까이, 멀리 보기 (키보드는 + 와 -)' },
+  { keys: ['트랙패드'], label: '두 손가락으로 쓸면 둘러보기, 벌리고 오므리면 가까이·멀리' },
+  { keys: ['Q'], label: '손 흔들기' },
+  { keys: ['E'], label: '인사' },
+  { keys: ['R'], label: '웃기' },
+  { keys: ['F'], label: '눈사람 만들기 (눈이 쌓였을 때)' },
+  { keys: ['스페이스'], label: '가까운 것 쓰기: 앉기, 손 쬐기, 음식 받기, 연주, 선물 상자, 자전거, 버스' },
+  { keys: ['H'], label: '화면의 글자 숨기기 (사진 찍을 때)' },
+  { keys: ['?'], label: '이 도움말 열고 닫기' },
+]
+
+const WHEEL_MODES: { mode: WheelMode; label: string }[] = [
+  { mode: 'auto', label: '알아서' },
+  { mode: 'zoom', label: '항상 가까이·멀리' },
+  { mode: 'look', label: '항상 둘러보기' },
+]
+
+/** 글자를 치는 칸에 초점이 있을 때는 단축키를 듣지 않는다. */
+function isTyping(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
+}
+
+export function HelpPanel() {
+  const hidden = useSyncExternalStore(uiState.subscribe, uiState.isHidden)
+  const open = useSyncExternalStore(uiState.subscribe, uiState.isHelpOpen)
+  const [wheelMode, setWheelMode] = useState<WheelMode>(input.getWheelMode)
+  /** 화면을 숨긴 직후 잠깐 보여 주는 안내 */
+  const [notice, setNotice] = useState(false)
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || isTyping(e.target)) return
+      if (e.code === 'KeyH') uiState.toggleHidden()
+      else if (e.code === 'Slash') uiState.setHelpOpen(!uiState.isHelpOpen())
+      else if (e.code === 'Escape') uiState.setHelpOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  // 숨긴 직후 2초 동안만 "다시 보려면" 안내를 띄운다.
+  useEffect(() => {
+    if (!hidden) {
+      setNotice(false)
+      return
+    }
+    setNotice(true)
+    const timer = window.setTimeout(() => setNotice(false), 2000)
+    return () => window.clearTimeout(timer)
+  }, [hidden])
+
+  return (
+    <>
+      {notice && (
+        <div className="hide-notice" role="status">
+          <kbd>H</kbd>를 누르면 다시 보여요
+        </div>
+      )}
+      {open && !hidden && (
+        <div className="help-panel" role="dialog" aria-label="도움말">
+          <h2>조작법</h2>
+          <ul>
+            {CONTROLS.map((item) => (
+              <li key={item.label}>
+                <span className="help-keys">
+                  {item.keys.map((key) => (
+                    <kbd key={key}>{key}</kbd>
+                  ))}
+                </span>
+                {item.label}
+              </li>
+            ))}
+          </ul>
+          <h2>마우스 휠과 트랙패드의 쓸기</h2>
+          <p>둘은 같은 신호로 들어와서 알아서 가려 쓰고 있어요. 다르게 동작하면 직접 골라 주세요.</p>
+          <div className="help-choices">
+            {WHEEL_MODES.map((item) => (
+              <button
+                key={item.mode}
+                className={item.mode === wheelMode ? 'help-choice help-choice-on' : 'help-choice'}
+                onClick={() => {
+                  input.setWheelMode(item.mode)
+                  setWheelMode(item.mode)
+                }}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <button className="help-close" onClick={() => uiState.setHelpOpen(false)}>
+            닫기
+          </button>
+        </div>
+      )}
+    </>
+  )
+}

@@ -12,13 +12,15 @@ interface Hint {
 }
 
 const HINTS: Hint[] = [
+  // 자주 쓰는 것만 둔다. 나머지(클릭 이동, 둘러보기, 줌)는 ? 도움말에 있다.
   { keys: ['W', 'A', 'S', 'D'], label: '걷기' },
   { keys: ['Shift'], label: '달리기' },
-  { keys: ['클릭'], label: '그곳으로 가기' },
-  { keys: ['←', '→', '↑', '↓'], label: '둘러보기' },
   { keys: ['Q'], label: '손 흔들기' },
   { keys: ['E'], label: '인사' },
+  { keys: ['R'], label: '웃기' },
   { keys: ['F'], label: '눈사람', needsSnow: true },
+  { keys: ['H'], label: '숨기기' },
+  { keys: ['?'], label: '도움말' },
 ]
 
 /** 자리를 쓰고 있을 때, 다시 누르면 무엇을 하게 되는지 */

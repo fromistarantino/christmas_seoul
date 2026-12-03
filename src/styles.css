@@ -561,3 +561,129 @@ body,
   opacity: 0.85;
   font-size: 13px;
 }
+
+/* ---------- 화면 글자 숨기기 (H)와 도움말 (?) ---------- */
+.ui-layer {
+  transition: opacity 0.25s ease;
+}
+
+.ui-layer-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ui-layer-hidden * {
+  pointer-events: none !important;
+}
+
+.hide-notice {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  padding: 9px 16px;
+  border-radius: 16px;
+  background: rgba(22, 30, 62, 0.55);
+  backdrop-filter: blur(6px);
+  color: rgba(255, 255, 255, 0.92);
+  font: 500 13px/1 system-ui, 'Malgun Gothic', sans-serif;
+  pointer-events: none;
+  animation: hide-notice 2s ease forwards;
+}
+
+.hide-notice kbd,
+.help-panel kbd {
+  min-width: 18px;
+  margin-right: 4px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.16);
+  font: inherit;
+  text-align: center;
+}
+
+@keyframes hide-notice {
+  0%, 70% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.help-panel {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(92vw, 460px);
+  max-height: 84vh;
+  overflow-y: auto;
+  padding: 18px 20px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
+  background: rgba(16, 22, 48, 0.86);
+  backdrop-filter: blur(10px);
+  color: rgba(255, 255, 255, 0.9);
+  font: 400 13px/1.5 system-ui, 'Malgun Gothic', sans-serif;
+}
+
+.help-panel h2 {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.help-panel ul + h2 {
+  margin-top: 18px;
+}
+
+.help-panel ul {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.help-panel li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.help-keys {
+  flex: 0 0 auto;
+  min-width: 112px;
+  white-space: nowrap;
+}
+
+.help-panel p {
+  margin: 0 0 10px;
+  color: rgba(255, 255, 255, 0.68);
+}
+
+.help-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.help-choice,
+.help-close {
+  padding: 7px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.help-choice-on {
+  border-color: rgba(255, 208, 138, 0.8);
+  background: rgba(255, 208, 138, 0.22);
+  color: #ffe9c8;
+}
+
+.help-close {
+  display: block;
+  margin: 18px 0 0 auto;
+}

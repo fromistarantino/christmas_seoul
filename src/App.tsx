@@ -31,6 +31,8 @@ import { Steam } from './scene/props/Steam'
 import { Water } from './scene/props/Water'
 import { StringLights } from './scene/props/StringLights'
 import { ConnectionStatus, isDebugMode } from './ui/ConnectionStatus'
+import { HelpPanel } from './ui/HelpPanel'
+import { uiState } from './ui/uiState'
 import { KeyHints } from './ui/KeyHints'
 import { LoadingScreen } from './ui/LoadingScreen'
 import { MusicCredits } from './ui/MusicCredits'
@@ -55,6 +57,7 @@ const OUTER_GROUND: [number, number, number, number][] = [
 ]
 
 export default function App() {
+  const uiHidden = useSyncExternalStore(uiState.subscribe, uiState.isHidden)
   // 걷는 구역 지도와 나무·불빛 자리를 먼저 읽은 뒤에 3D 화면을 띄운다.
   const [ready, setReady] = useState(false)
   // 화질 단계: 컴퓨터가 버거워하면 스스로 낮아진다(scene/quality.ts).
@@ -153,10 +156,14 @@ export default function App() {
       )}
 
       {/* 3D 화면 위에 얹는 작은 안내 요소들 */}
-      <SoundControl />
-      <TimeIcon />
-      <KeyHints />
-      <MusicCredits />
+      {/* H 키를 누르면 이 안의 것들이 모두 사라진다(사진 찍을 때). */}
+      <div className={uiHidden ? 'ui-layer ui-layer-hidden' : 'ui-layer'}>
+        <SoundControl />
+        <TimeIcon />
+        <KeyHints />
+        <MusicCredits />
+      </div>
+      <HelpPanel />
 
       {/* 확인용: 주소 뒤에 ?debug=1 을 붙이면 서버 연결 상태를 알려 준다 */}
       {isDebugMode() && <ConnectionStatus />}

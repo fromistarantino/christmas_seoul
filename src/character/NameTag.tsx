@@ -7,6 +7,7 @@
  */
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
+import { uiState } from '../ui/uiState'
 import { CanvasTexture, LinearFilter, MathUtils, SRGBColorSpace, Vector3, type Sprite } from 'three'
 
 /** 표의 높이(m)와, 발밑에서 표 가운데까지의 높이(m) */
@@ -64,7 +65,8 @@ export function NameTag({ text }: { text: string }) {
     const distance = s.getWorldPosition(position).distanceTo(camera.position)
     // 카메라가 바짝 다가오면(줌) 화면을 가리지 않게 흐려진다.
     const opacity = OPACITY * (1 - MathUtils.smoothstep(distance, FADE_START, FADE_END)) * MathUtils.smoothstep(distance, NEAR_HIDE, NEAR_SHOW)
-    s.visible = opacity > 0.01
+    // H 키로 화면 글자를 숨기면 닉네임도 함께 숨는다.
+    s.visible = opacity > 0.01 && !uiState.isHidden()
     s.material.opacity = opacity
     // 조금 떨어져도 읽히도록, 멀어질수록 표를 살짝 키운다.
     const grow = MathUtils.clamp(distance / 9, 1, 1.6)
