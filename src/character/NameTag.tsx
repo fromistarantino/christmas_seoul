@@ -15,6 +15,9 @@ const TAG_Y = 1.98
 /** 이 거리(m)부터 흐려지기 시작해서, 끝 거리에서 완전히 사라진다 */
 const FADE_START = 16
 const FADE_END = 26
+/** 카메라가 이 거리(m)보다 가까우면 보이지 않고, 둘째 거리부터 다 보인다 */
+const NEAR_HIDE = 2.3
+const NEAR_SHOW = 3.8
 /** 가장 진할 때의 불투명도 */
 const OPACITY = 0.92
 
@@ -59,7 +62,8 @@ export function NameTag({ text }: { text: string }) {
     const s = sprite.current
     if (!s) return
     const distance = s.getWorldPosition(position).distanceTo(camera.position)
-    const opacity = OPACITY * (1 - MathUtils.smoothstep(distance, FADE_START, FADE_END))
+    // 카메라가 바짝 다가오면(줌) 화면을 가리지 않게 흐려진다.
+    const opacity = OPACITY * (1 - MathUtils.smoothstep(distance, FADE_START, FADE_END)) * MathUtils.smoothstep(distance, NEAR_HIDE, NEAR_SHOW)
     s.visible = opacity > 0.01
     s.material.opacity = opacity
     // 조금 떨어져도 읽히도록, 멀어질수록 표를 살짝 키운다.

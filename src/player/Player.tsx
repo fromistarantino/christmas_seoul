@@ -49,8 +49,12 @@ const RUN_STEP_LENGTH = 0.85
 /** 이 시간(ms) 안에 다시 클릭하면 '두 번 클릭'으로 본다 */
 const DOUBLE_CLICK_MS = 450
 
-/** 카메라가 캐릭터에서 떨어진 거리(m) */
+/** 카메라가 캐릭터에서 떨어진 거리(m): 처음 값과, 줌으로 바꿀 수 있는 범위 */
 const CAMERA_DISTANCE = 6.5
+const CAMERA_DISTANCE_MIN = 2.5
+const CAMERA_DISTANCE_MAX = 14
+/** 키보드(+, -)로 줌 하는 빠르기 */
+const KEY_ZOOM_SPEED = 1.1
 /** 카메라가 바라보는 높이: 캐릭터 머리보다 조금 위를 봐서 하늘이 넉넉히 보이게 한다. */
 const CAMERA_TARGET_HEIGHT = 1.7
 /** 마우스 1픽셀당 시점이 도는 각도 */
@@ -118,6 +122,9 @@ export function Player() {
     markerShown: 0,
     /** 지금 카메라가 떨어져 있는 거리. 건물에 막히면 줄어든다. */
     cameraDistance: CAMERA_DISTANCE,
+    /** 줌으로 고른 거리와, 그 값을 부드럽게 따라가는 거리 */
+    zoomGoal: CAMERA_DISTANCE,
+    zoomShown: CAMERA_DISTANCE,
     /** 불꽃놀이가 시작될 때 시점을 들어 올리는 연출에 쓰는 값 */
     fireworksSeen: false,
     liftPitchUntil: 0,
@@ -170,6 +177,10 @@ export function Player() {
       PITCH_MIN,
       PITCH_MAX,
     )
+    // 줌: 휠, 두 손가락 벌리기, + 와 - 키. 한 번에 일정한 비율로 가까워지고 멀어진다.
+    const zoomBy = input.consumeZoom() + input.getZoomHeld() * KEY_ZOOM_SPEED * dt
+    if (zoomBy !== 0) s.zoomGoal = MathUtils.clamp(s.zoomGoal * Math.exp(zoomBy), CAMERA_DISTANCE_MIN, CAMERA_DISTANCE_MAX)
+    s.zoomShown = MathUtils.damp(s.zoomShown, s.zoomGoal, 9, dt)
     // 불꽃놀이가 시작되면 시점을 한 번 살짝 들어 하늘이 보이게 한다(그 뒤로는 마음대로 움직일 수 있다).
     const fireworks = world.isFireworksOn(now)
     if (fireworks && !s.fireworksSeen) s.liftPitchUntil = now + 2500
@@ -348,7 +359,7 @@ export function Player() {
     const flatPerMeter = Math.cos(s.cameraPitch)
     // 첫 접속 연출: 조금 멀고 높은 곳에서 시작해 캐릭터 뒤로 다가온다.
     const pull = introCameraPull()
-    const wanted = CAMERA_DISTANCE + pull * 4.5
+    const wanted = s.zoomShown + pull * 4.5
     const pitch = s.cameraPitch + pull * 0.16
     let allowed = wanted
     for (let dist = 0.5; dist <= wanted; dist += 0.25) {

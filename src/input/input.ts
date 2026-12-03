@@ -8,7 +8,8 @@
  * 조작:
  *   W A S D      걷기 (Shift를 함께 누르면 달리기)
  *   땅 클릭       그 자리로 걸어가기
- *   방향키        시점 돌리기 (마우스 드래그로도 된다)
+ *   방향키        시점 돌리기 (마우스 드래그, 트랙패드의 두 손가락 쓸기로도 된다)
+ *   마우스 휠     줌 (트랙패드는 두 손가락을 벌리고 오므리기, 키보드는 + 와 -)
  *   Q / E / F    손 흔들기 / 인사 / 눈사람 만들기
  *   스페이스      가까운 자리 쓰기 (앉기, 손 쬐기, 음식 받기, 연주하기) / 일어나기
  */
@@ -36,6 +37,79 @@ let downAtMs = 0
 /** 아직 가져가지 않은 클릭 (화면 가운데가 0, 가장자리가 ±1인 좌표) */
 let click: { x: number; y: number } | null = null
 
+/** 아직 가져가지 않은 줌의 양. 양수면 멀어지고 음수면 가까워진다 (1이면 거리가 약 2.7배) */
+let zoom = 0
+
+/**
+ * 휠 신호를 어떻게 쓸지.
+ *  - auto: 마우스 휠은 줌, 트랙패드의 두 손가락 쓸기는 둘러보기로 알아서 가린다
+ *  - zoom: 항상 줌
+ *  - look: 항상 둘러보기
+ * 마우스 휠과 트랙패드의 쓸기는 브라우저에 같은 신호로 들어와서, 알아서 가리는 것이 틀릴 수 있다.
+ * 그럴 때 도움말에서 직접 고를 수 있게 한다. 고른 값은 이 브라우저에만 기억한다.
+ */
+export type WheelMode = 'auto' | 'zoom' | 'look'
+const WHEEL_MODE_KEY = 'christmas-seoul-wheel'
+let wheelMode: WheelMode = 'auto'
+try {
+  const saved = window.localStorage.getItem(WHEEL_MODE_KEY)
+  if (saved === 'zoom' || saved === 'look') wheelMode = saved
+} catch {
+  // 저장 공간을 못 쓰는 브라우저에서는 기본값으로 둔다.
+}
+/** 마지막으로 '트랙패드의 쓸기'로 보인 휠 신호의 시각 */
+let trackpadAtMs = -Infinity
+/** 휠 줌의 세기: 마우스 휠 한 칸(100)에 거리가 약 16% 바뀐다 */
+const WHEEL_ZOOM = 0.0015
+/** 두 손가락 벌리기의 세기 */
+const PINCH_ZOOM = 0.012
+/** 두 손가락 쓸기로 둘러볼 때, 휠 신호 1을 마우스 몇 픽셀로 칠지 */
+const SWIPE_LOOK = 0.7
+
+/** 이 휠 신호가 트랙패드의 두 손가락 쓸기인지 짐작한다. */
+function looksLikeTrackpad(e: WheelEvent): boolean {
+  // 줄 단위로 오는 신호(일부 브라우저의 마우스 휠)는 마우스다.
+  if (e.deltaMode !== 0) return false
+  // 좌우 값이 섞여 있거나, 값이 작고 잘게 오면 트랙패드다. 마우스 휠은 한 칸에 100 안팎의 값이 세로로만 온다.
+  const small = Math.abs(e.deltaY) < 40 || !Number.isInteger(e.deltaY)
+  if (e.deltaX !== 0 || small) return true
+  // 트랙패드를 세게 쓸면 큰 값도 온다. 방금 전까지 트랙패드였다면 이어서 트랙패드로 본다.
+  return performance.now() - trackpadAtMs < 400
+}
+
+function onWheel(e: WheelEvent) {
+  // 페이지가 스크롤되거나, 두 손가락을 벌릴 때 브라우저가 페이지를 확대하지 않게 한다.
+  e.preventDefault()
+  if (e.ctrlKey) {
+    // 트랙패드에서 두 손가락을 벌리고 오므리면 브라우저는 'Ctrl + 휠'로 알려 준다.
+    zoom += e.deltaY * PINCH_ZOOM
+    return
+  }
+  const unit = e.deltaMode === 1 ? 33 : 1
+  const trackpad = wheelMode === 'look' || (wheelMode === 'auto' && looksLikeTrackpad(e))
+  if (trackpad) {
+    trackpadAtMs = performance.now()
+    // 손가락을 따라 화면이 끌려오듯 돈다(마우스로 끄는 것과 같은 방향).
+    lookX -= e.deltaX * unit * SWIPE_LOOK
+    lookY -= e.deltaY * unit * SWIPE_LOOK
+  } else {
+    zoom += e.deltaY * unit * WHEEL_ZOOM
+  }
+}
+
+/** 사파리는 두 손가락 벌리기를 따로 알려 준다(다른 브라우저에는 없는 신호다). */
+let gestureScale = 1
+function onGestureStart(e: Event) {
+  e.preventDefault()
+  gestureScale = 1
+}
+function onGestureChange(e: Event) {
+  e.preventDefault()
+  const scale = (e as Event & { scale?: number }).scale ?? 1
+  if (scale > 0 && gestureScale > 0) zoom -= Math.log(scale / gestureScale)
+  gestureScale = scale
+}
+
 /** 이만큼(픽셀) 넘게 움직이면 클릭이 아니라 드래그로 본다 */
 const DRAG_THRESHOLD = 6
 /** 이 시간(밀리초)보다 오래 누르면 클릭으로 치지 않는다 */
@@ -46,6 +120,7 @@ const HANDLED_KEYS = new Set([
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   'KeyQ', 'KeyE', 'KeyF', 'Space',
   'ShiftLeft', 'ShiftRight',
+  'Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract',
 ])
 
 /** 음량 막대처럼 키보드를 직접 쓰는 칸에 초점이 있는지 */
@@ -125,6 +200,9 @@ export const input = {
     element.addEventListener('pointermove', onPointerMove)
     element.addEventListener('pointerup', onPointerUp)
     element.addEventListener('pointercancel', onPointerCancel)
+    element.addEventListener('wheel', onWheel, { passive: false })
+    element.addEventListener('gesturestart', onGestureStart)
+    element.addEventListener('gesturechange', onGestureChange)
 
     return () => {
       window.removeEventListener('keydown', onKeyDown)
@@ -134,6 +212,9 @@ export const input = {
       element.removeEventListener('pointermove', onPointerMove)
       element.removeEventListener('pointerup', onPointerUp)
       element.removeEventListener('pointercancel', onPointerCancel)
+      element.removeEventListener('wheel', onWheel)
+      element.removeEventListener('gesturestart', onGestureStart)
+      element.removeEventListener('gesturechange', onGestureChange)
       releaseAll()
     }
   },
@@ -153,6 +234,38 @@ export const input = {
     out.x = length > 0 ? x / length : 0
     out.y = length > 0 ? y / length : 0
     return out
+  },
+
+  /**
+   * 지난번에 가져간 뒤로 쌓인 줌의 양을 돌려주고 0으로 되돌린다.
+   * 양수면 멀어지고 음수면 가까워진다. 카메라 거리에 exp(값)을 곱해 쓴다.
+   */
+  consumeZoom(): number {
+    const taken = zoom
+    zoom = 0
+    return taken
+  },
+
+  /** 키보드로 줌 하려는 방향: 멀어지기(+1, - 키) / 가까워지기(-1, + 키) */
+  getZoomHeld(): number {
+    const out = pressed.has('Minus') || pressed.has('NumpadSubtract') ? 1 : 0
+    const inward = pressed.has('Equal') || pressed.has('NumpadAdd') ? 1 : 0
+    return out - inward
+  },
+
+  getWheelMode(): WheelMode {
+    return wheelMode
+  },
+
+  /** 휠 신호를 어떻게 쓸지 고른다. 이 브라우저에만 기억한다. */
+  setWheelMode(mode: WheelMode) {
+    wheelMode = mode
+    try {
+      if (mode === 'auto') window.localStorage.removeItem(WHEEL_MODE_KEY)
+      else window.localStorage.setItem(WHEEL_MODE_KEY, mode)
+    } catch {
+      // 기억하지 못해도 이번 방문 동안은 고른 대로 동작한다.
+    }
   },
 
   /** 달리기 키(Shift)를 누르고 있는지 */
