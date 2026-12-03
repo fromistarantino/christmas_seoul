@@ -15,7 +15,9 @@ import {
   listCharacters,
   onSparkle,
   removeCharacter,
+  SMILE_SECONDS,
   startGesture,
+  startSmile,
   subscribeCharacters,
   type CharacterLook,
   type CharacterState,
@@ -320,6 +322,13 @@ export const world = {
     if (!startGesture(LOCAL_ID, type, worldNow())) return false
     remote.sendGesture(type)
     return true
+  },
+
+  /** 내 캐릭터가 3초 동안 웃는다. 누를 때마다 3초가 다시 시작된다. */
+  smileLocalCharacter() {
+    const now = worldNow()
+    startSmile(LOCAL_ID, now, now + SMILE_SECONDS * 1000)
+    remote.sendSmile()
   },
 
   /** 지금 이 공간에 있는 모든 캐릭터 */

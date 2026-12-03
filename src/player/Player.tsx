@@ -215,6 +215,8 @@ export function Player() {
       } else if (action === 'build') {
         // 앉은 채로는 눈사람을 지을 수 없다.
         if (!spot && world.buildSnowman()) s.goal = null
+      } else if (action === 'smile') {
+        world.smileLocalCharacter()
       } else {
         world.gestureLocalCharacter(action)
       }

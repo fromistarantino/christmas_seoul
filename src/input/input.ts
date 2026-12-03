@@ -11,13 +11,14 @@
  *   방향키        시점 돌리기 (마우스 드래그, 트랙패드의 두 손가락 쓸기로도 된다)
  *   마우스 휠     줌 (트랙패드는 두 손가락을 벌리고 오므리기, 키보드는 + 와 -)
  *   Q / E / F    손 흔들기 / 인사 / 눈사람 만들기
+ *   R            3초 동안 웃기
  *   스페이스      가까운 자리 쓰기 (앉기, 손 쬐기, 음식 받기, 연주하기) / 일어나기
  */
 
 /** 키 하나로 하는 행동 */
-export type Action = 'wave' | 'bow' | 'build' | 'use'
+export type Action = 'wave' | 'bow' | 'smile' | 'build' | 'use'
 
-const ACTION_KEYS: Record<string, Action> = { KeyQ: 'wave', KeyE: 'bow', KeyF: 'build', Space: 'use' }
+const ACTION_KEYS: Record<string, Action> = { KeyQ: 'wave', KeyE: 'bow', KeyR: 'smile', KeyF: 'build', Space: 'use' }
 
 /** 지금 눌려 있는 키. 한글 입력 상태에서도 동작하도록 글자가 아닌 '키의 자리'로 구분한다. */
 const pressed = new Set<string>()
@@ -118,7 +119,7 @@ const CLICK_MAX_MS = 500
 const HANDLED_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-  'KeyQ', 'KeyE', 'KeyF', 'Space',
+  'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'Space',
   'ShiftLeft', 'ShiftRight',
   'Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract',
 ])

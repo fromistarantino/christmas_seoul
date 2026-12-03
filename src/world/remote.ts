@@ -16,6 +16,7 @@ import {
   listCharacters,
   removeCharacter,
   startGesture,
+  startSmile,
   type CharacterLook,
   type CharacterState,
   type GestureType,
@@ -47,6 +48,7 @@ interface NetCharacter {
   spotId: string | null
   holding: FoodKind | null
   holdingUntilMs: number
+  smileUntilMs?: number
 }
 
 export interface RemoteHandlers {
@@ -138,6 +140,9 @@ function onMessage(text: string) {
       break
     case 'gesture':
       startGesture(PREFIX + message.id, message.kind, message.at)
+      break
+    case 'smile':
+      startSmile(PREFIX + message.id, worldNow(), message.until)
       break
     case 'spot': {
       const c = getCharacter(PREFIX + message.id)
@@ -288,6 +293,10 @@ export const remote = {
 
   sendGesture(kind: 'wave' | 'bow') {
     send({ type: 'gesture', kind })
+  },
+
+  sendSmile() {
+    send({ type: 'smile' })
   },
 
   sendBuild(x: number, z: number, h: number) {

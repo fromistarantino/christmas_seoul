@@ -5,6 +5,7 @@
 import { MathUtils } from 'three'
 import { env } from '../scene/env'
 import { cosinessAt } from '../world/activity'
+import { isSmiling } from '../world/characters'
 import { ensembleTimeAt } from '../world/ensemble'
 import { getSpot } from '../world/places'
 import { world, type CharacterState } from '../world/worldState'
@@ -42,6 +43,7 @@ export function syncMotion(
 ) {
   motion.gesture = world.getActiveGesture(character, nowMs)
   motion.gestureTime = motion.gesture ? (nowMs - character.gestureStartedMs) / 1000 : 0
+  motion.smile = isSmiling(character, nowMs) ? 1 : 0
 
   const spot = getSpot(character.spotId)
   motion.pose = !spot ? 'none' : spot.kind === 'seat' ? 'sit' : spot.kind === 'warm' ? 'warm' : 'play'

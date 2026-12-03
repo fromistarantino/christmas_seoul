@@ -20,6 +20,9 @@ export type GestureType = 'wave' | 'bow' | 'build'
 /** 각 몸짓이 이어지는 시간(초) */
 export const GESTURE_SECONDS: Record<GestureType, number> = { wave: 1.8, bow: 1.5, build: 3 }
 
+/** 웃기 키를 한 번 누르면 웃는 시간(초) */
+export const SMILE_SECONDS = 3
+
 /** 같은 몸짓을 한 캐릭터가 이 거리(m) 안에 있으면 반짝임이 생긴다 */
 const SPARKLE_DISTANCE = 4.5
 
@@ -40,6 +43,8 @@ export interface CharacterState {
   /** 손에 든 음식과, 그것을 다 먹는 시각 */
   holding: FoodKind | null
   holdingUntilMs: number
+  /** 이 시각까지 웃는다 (R 키). 없거나 지났으면 웃지 않는다. 손을 흔드는 동안에도 웃는다 */
+  smileUntilMs?: number
 }
 
 /** 목도리와 모자에 쓰는 색 */
@@ -128,6 +133,29 @@ export function startGesture(id: string, type: GestureType, nowMs: number): bool
   }
   for (const fn of gestureListeners) fn(c, type)
   return true
+}
+
+/** 캐릭터가 지금 웃고 있는지: 웃기 키를 눌렀거나, 손을 흔드는 중이다 */
+export function isSmiling(c: CharacterState, nowMs: number): boolean {
+  return nowMs < (c.smileUntilMs ?? 0) || activeGesture(c, nowMs) === 'wave'
+}
+
+/**
+ * 웃기 시작한다(untilMs까지). 가까운 캐릭터가 이미 웃고 있으면 둘 사이에 반짝임이 생긴다.
+ * 웃는 중에 다시 부르면 시간만 늘어난다(반짝임은 새로 웃기 시작할 때만).
+ */
+export function startSmile(id: string, nowMs: number, untilMs: number) {
+  const c = characters.get(id)
+  if (!c) return
+  const wasSmiling = nowMs < (c.smileUntilMs ?? 0)
+  c.smileUntilMs = untilMs
+  if (wasSmiling) return
+  for (const other of characters.values()) {
+    if (other === c || nowMs >= (other.smileUntilMs ?? 0)) continue
+    if (Math.hypot(other.x - c.x, other.z - c.z) > SPARKLE_DISTANCE) continue
+    const event = { x: (c.x + other.x) / 2, y: 1.5, z: (c.z + other.z) / 2 }
+    for (const fn of sparkleListeners) fn(event)
+  }
 }
 
 /** 어떤 자리를 지금 몇 명이 쓰고 있는지 */

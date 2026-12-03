@@ -43,6 +43,8 @@ const MIDNIGHT_CYCLE = 1180
 const EVENT_SECONDS = 75
 /** 가장 빠른 이동 속도(m/s): 달리기. src/player/Player.tsx의 RUN_SPEED */
 const RUN_SPEED = 3.2
+/** 웃기 키를 한 번 누르면 웃는 시간(초). src/world/characters.ts의 SMILE_SECONDS */
+const SMILE_SECONDS = 3
 /** 눈: src/world/worldState.ts와 같은 값 */
 const SNOW_AMOUNT = { none: 0, light: 0.35, heavy: 1 }
 const SNOW_TRANSITION_SECONDS = 10
@@ -179,6 +181,7 @@ function publicCharacter(client) {
     spotId: client.spotId,
     holding: client.holding,
     holdingUntilMs: client.holdingUntilMs,
+    smileUntilMs: client.smileUntilMs,
   }
 }
 
@@ -237,6 +240,13 @@ const handlers = {
     client.gesture = message.kind
     client.gestureStartedMs = now
     broadcast(client.room, { type: 'gesture', id: client.id, kind: message.kind, at: now }, client)
+  },
+
+  /** 웃기: 3초 동안 웃는다. 0.4초에 한 번까지 */
+  smile(client, message, now) {
+    if (!allowEvery(client, 'smile', 400, now)) return
+    client.smileUntilMs = now + SMILE_SECONDS * 1000
+    broadcast(client.room, { type: 'smile', id: client.id, until: client.smileUntilMs }, client)
   },
 
   /** 눈사람: 눈이 쌓여 있어야 하고, 3초에 한 번까지. 한 사람에 하나만 남는다 */
@@ -417,6 +427,7 @@ wss.on('connection', (ws, request) => {
         spotId: null,
         holding: null,
         holdingUntilMs: 0,
+        smileUntilMs: 0,
         movedAt: now,
         jumpAllowedUntil: 0,
         dirty: false,

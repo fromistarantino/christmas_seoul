@@ -48,6 +48,8 @@ export interface CharacterMotion {
   snowy: number
   /** 하늘을 올려다보는 정도 (0~1): 불꽃놀이 때 */
   lookUp: number
+  /** 웃는 정도 (0 또는 1): 손을 흔들 때와 웃기 키를 눌렀을 때 */
+  smile: number
 }
 
 export function createMotion(): CharacterMotion {
@@ -66,6 +68,7 @@ export function createMotion(): CharacterMotion {
     cozy: 0,
     snowy: 0,
     lookUp: 0,
+    smile: 0,
   }
 }
 
@@ -98,6 +101,7 @@ export function Character({ look, motion }: CharacterProps) {
   const eyeL = useRef<Mesh>(null)
   const eyeR = useRef<Mesh>(null)
   const mouth = useRef<Mesh>(null)
+  const grin = useRef<Mesh>(null)
   const cheekL = useRef<Mesh>(null)
   const cheekR = useRef<Mesh>(null)
   const pom = useRef<Mesh>(null)
@@ -113,7 +117,7 @@ export function Character({ look, motion }: CharacterProps) {
   // 캐릭터마다 조금씩 다른 박자(눈 깜빡임, 숨)를 갖게 하는 값
   const seed = useMemo(() => Math.random() * 100, [])
   // 자세가 바뀔 때 뚝 끊기지 않도록 서서히 따라가는 값들
-  const blend = useRef({ sit: 0, warm: 0, play: 0, hold: 0, seat: 0, cozy: 0, lookUp: 0 })
+  const blend = useRef({ sit: 0, warm: 0, play: 0, hold: 0, seat: 0, cozy: 0, lookUp: 0, smile: 0 })
 
   // 재질: 밤에도 캐릭터가 묻히지 않게, 주변 조명을 받은 것처럼 제 색으로 살짝 빛나게 한다.
   const materials = useMemo(() => {
@@ -131,6 +135,7 @@ export function Character({ look, motion }: CharacterProps) {
       boots: make(BOOTS),
       face: make(FACE, 0.5, 0),
       shine: make('#ffffff', 0.3, 0),
+      grin: make('#7a2f2a', 0.6, 0),
       cheek: make('#ffb3a6', 1, 0),
       scarf: make(look.scarfColor),
       hat: make(look.hatColor),
@@ -158,6 +163,7 @@ export function Character({ look, motion }: CharacterProps) {
     b.hold = MathUtils.damp(b.hold, motion.holding ? 1 : 0, 8, dt)
     b.cozy = MathUtils.damp(b.cozy, motion.cozy, 2.5, dt)
     b.lookUp = MathUtils.damp(b.lookUp, motion.lookUp, 3, dt)
+    b.smile = MathUtils.damp(b.smile, motion.smile, 12, dt)
     if (motion.seatHeight > 0) b.seat = motion.seatHeight
     // 앉으면 엉덩이가 의자 높이에 오도록 몸 전체가 올라간다.
     const lift = b.sit * Math.max(b.seat - 0.1, 0)
@@ -271,15 +277,22 @@ export function Character({ look, motion }: CharacterProps) {
     const blinkPhase = (t * 0.27 + seed) % 1
     const blink = blinkPhase > 0.965 ? 0.12 : 1
     // 불가에서는 눈을 가늘게 떠 웃는 눈이 된다.
-    const eyeOpen = blink * MathUtils.lerp(1.25, 0.5, b.cozy)
+    // 웃을 때는 눈이 초승달처럼 가늘고 넓어지며 살짝 올라간다.
+    const eyeOpen = blink * MathUtils.lerp(MathUtils.lerp(1.25, 0.5, b.cozy), 0.3, b.smile)
     if (eyeL.current && eyeR.current) {
-      eyeL.current.scale.set(1, eyeOpen, 0.6)
-      eyeR.current.scale.set(1, eyeOpen, 0.6)
+      eyeL.current.scale.set(1 + 0.35 * b.smile, eyeOpen, 0.6)
+      eyeR.current.scale.set(1 + 0.35 * b.smile, eyeOpen, 0.6)
+      eyeL.current.position.y = eyeR.current.position.y = -0.06 + 0.015 * b.smile
     }
-    if (mouth.current) mouth.current.scale.set(1 + b.cozy * 1.3, 1 - b.cozy * 0.35, 0.5)
-    materials.cheek.color.copy(CHEEK_WARM).lerp(CHEEK_COLD, motion.cold)
+    // 웃는 입: 작은 점 같던 입이 사라지고, 벌어진 반달 모양의 입이 나타난다.
+    if (mouth.current) mouth.current.scale.set(1 + b.cozy * 1.3, 1 - b.cozy * 0.35, 0.5).multiplyScalar(1 - b.smile)
+    if (grin.current) {
+      grin.current.visible = b.smile > 0.03
+      grin.current.scale.set(b.smile, b.smile, 1)
+    }
+    materials.cheek.color.copy(CHEEK_WARM).lerp(CHEEK_COLD, Math.max(motion.cold, b.smile * 0.6))
     if (cheekL.current && cheekR.current) {
-      const cheek = 1 + motion.cold * 0.25
+      const cheek = 1 + motion.cold * 0.25 + b.smile * 0.22
       cheekL.current.scale.set(cheek, 0.7 * cheek, 0.4)
       cheekR.current.scale.set(cheek, 0.7 * cheek, 0.4)
     }
@@ -457,6 +470,10 @@ export function Character({ look, motion }: CharacterProps) {
           {/* 작은 입 */}
           <mesh ref={mouth} position={[0, -0.15, 0.335]} scale={[1, 1, 0.5]} material={materials.face}>
             <sphereGeometry args={[0.018, 8, 6]} />
+          </mesh>
+          {/* 웃는 입: 아래로 둥근 반달. 평소에는 보이지 않는다 */}
+          <mesh ref={grin} position={[0, -0.125, 0.336]} rotation-x={0.42} visible={false} material={materials.grin}>
+            <circleGeometry args={[0.075, 18, Math.PI, Math.PI]} />
           </mesh>
           {/* 발그레한 볼 */}
           <mesh ref={cheekL} position={[-0.24, -0.14, 0.258]} scale={[1, 0.7, 0.4]} material={materials.cheek}>
