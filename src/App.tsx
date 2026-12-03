@@ -28,6 +28,7 @@ import { Hubs } from './scene/props/Hubs'
 import { LampPosts } from './scene/props/LampPosts'
 import { Stairs } from './scene/props/Stairs'
 import { Steam } from './scene/props/Steam'
+import { Water } from './scene/props/Water'
 import { StringLights } from './scene/props/StringLights'
 import { KeyHints } from './ui/KeyHints'
 import { LoadingScreen } from './ui/LoadingScreen'
@@ -61,8 +62,8 @@ export default function App() {
     let cancelled = false
     loadSceneData().then(() => {
       if (cancelled) return
-      // 테스트 버전: 다른 사람이 있는 느낌을 보기 위해 NPC 5명을 돌아다니게 한다.
-      world.startNpcs(5)
+      // 테스트 버전: 다른 사람이 있는 느낌을 보기 위해 NPC 8명을 돌아다니게 한다.
+      world.startNpcs(8)
       world.startCats()
       setReady(true)
     })
@@ -118,8 +119,9 @@ export default function App() {
           <CityTrees />
           <ChristmasTree />
           <StringLights />
-          {/* 청계천 물가로 내려가는 새 계단 */}
+          {/* 청계천 물가로 내려가는 새 계단과, 불빛이 비치는 물 */}
           <Stairs />
+          <Water />
           <Steam sources={sceneData.steam} strength={0.5} />
           {/* 받은 에셋으로 놓는 장식. 모델을 읽는 동안에는 비어 있다 */}
           <Suspense fallback={null}>

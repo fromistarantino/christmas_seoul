@@ -6,7 +6,7 @@
  * 화면이 보는 방향을 기준으로 왼쪽·오른쪽 스피커에 나뉘어 들린다.
  */
 import { createMood, sampleMood } from '../scene/mood'
-import { BONFIRE, STALLS, STOVE } from '../world/places'
+import { BONFIRES, STALL_GROUPS, STOVES } from '../world/places'
 import { world } from '../world/worldState'
 import { movingSounds } from './soundField'
 
@@ -70,6 +70,20 @@ function loopBuffer(ctx: AudioContext, seconds: number, fill: (i: number, n: num
   return source
 }
 
+/** 여러 자리 가운데 듣는 사람에게 가장 가까운 것. 같은 소리가 나는 거점이 여러 곳이라, 가까운 한 곳의 소리만 낸다 */
+function nearestOf<T extends { x: number; z: number }>(places: T[], listener: Listener): T {
+  let best = places[0]
+  let bestDistance = Infinity
+  for (const place of places) {
+    const d = Math.hypot(place.x - listener.x, place.z - listener.z)
+    if (d < bestDistance) {
+      bestDistance = d
+      best = place
+    }
+  }
+  return best
+}
+
 export interface SpatialSounds {
   /** 0.1초쯤마다 부른다 */
   update(listener: Listener): void
@@ -105,15 +119,17 @@ export function createSpatialSounds(ctx: AudioContext, output: AudioNode): Spati
   const vehicles = [createVoice(ctx, engine(), output), createVoice(ctx, engine(), output)]
 
   const mood = createMood()
-  const stallCenter = STALLS[Math.floor(STALLS.length / 2)]
 
   return {
     update(listener) {
       sampleMood(world.getCycleSeconds(), mood)
-      place(ctx, bonfire, listener, BONFIRE.x, BONFIRE.z, 0.5, 24)
+      const fire = nearestOf(BONFIRES, listener)
+      place(ctx, bonfire, listener, fire.x, fire.z, 0.5, 24)
       // 난로와 포장마차는 영업을 쉬는 심야에 조용해진다.
-      place(ctx, stove, listener, STOVE.x, STOVE.z, 0.26 * (0.3 + 0.7 * mood.stall), 14)
-      place(ctx, stalls, listener, stallCenter.x, stallCenter.z, 0.07 * mood.stall, 20)
+      const nearStove = nearestOf(STOVES, listener)
+      place(ctx, stove, listener, nearStove.x, nearStove.z, 0.26 * (0.3 + 0.7 * mood.stall), 14)
+      const nearStalls = nearestOf(STALL_GROUPS, listener)
+      place(ctx, stalls, listener, nearStalls.x, nearStalls.z, 0.07 * mood.stall, 20)
 
       // 지나가는 차: 듣는 자리에서 가장 가까운 둘을 골라 소리를 붙인다.
       const nearest: { x: number; z: number; level: number; d: number }[] = []

@@ -1,6 +1,6 @@
 /**
  * 머무는 자리(거점): 모닥불 자리, 포장마차 골목, 드럼통 난로, 거리 합주 자리, 벤치.
- * 어디에 놓을지는 world/places.ts에 있고, 여기서는 그 자리에 모습을 만든다.
+ * 어디에 몇 개를 놓을지는 world/places.ts에 있고, 여기서는 그 자리마다 모습을 만든다.
  * 받은 에셋에 있는 것(모닥불, 벤치, 눈사람, 탁자)은 모델을 쓰고,
  * 없는 것(포장마차, 드럼통 난로, 악기)은 코드로 만든 도형이다.
  */
@@ -10,21 +10,23 @@ import { Color, DoubleSide, MeshBasicMaterial, MeshStandardMaterial, type Group 
 import { groundHeight } from '../../world/walkArea'
 import {
   BENCHES,
-  BONFIRE,
-  BONFIRE_SNOWMAN,
-  INSTRUMENTS,
-  STAGE,
+  BONFIRES,
+  spotId,
+  spotIdsOfHub,
+  STAGES,
   STALLS,
-  STOVE,
-  TABLE,
+  STOVES,
+  TABLES,
+  type BonfirePlace,
   type InstrumentPlace,
+  type StagePlace,
   type StallPlace,
 } from '../../world/places'
 import { world } from '../../world/worldState'
 import { env } from '../env'
 import { sceneData } from '../sceneData'
 import { addSnow } from '../snowMaterial'
-import { setSpot, SPOT } from '../warmLight'
+import { requestSpot } from '../warmLight'
 import { Fire } from './Fire'
 import { GlowPoints, type GlowPoint } from './GlowPoints'
 import { PropModel } from './PropModel'
@@ -42,6 +44,27 @@ function flicker(time: number, seed: number): number {
   return 0.95 + Math.sin(time * 2.3 + seed) * 0.08 + Math.sin(time * 5.7 + seed * 2.1) * 0.06 + Math.sin(time * 13.1 + seed * 3.7) * 0.05
 }
 
+/** 이 거리(m) 안으로 다가오면 거점의 물건을 그리고, HIDE_BEYOND보다 멀어지면 그리지 않는다 */
+const SHOW_WITHIN = 130
+const HIDE_BEYOND = 145
+
+/**
+ * 멀리 있는 거점의 물건은 그리지 않는다.
+ * 포장마차 하나가 도형 서른 개쯤이라, 아홉 곳을 늘 다 그리면 느린 컴퓨터에 부담이 된다.
+ * 멀리서는 전구와 바닥의 불빛(따로 그린다)만 보여도 충분하다.
+ */
+function NearOnly({ x, z, children }: { x: number; z: number; children: ReactNode }) {
+  const group = useRef<Group>(null)
+  useFrame(() => {
+    const me = world.getLocalCharacter()
+    if (!group.current || !me) return
+    const distance = Math.hypot(me.x - x, me.z - z)
+    // 경계에서 깜빡이지 않게, 나타나는 거리와 사라지는 거리를 다르게 둔다.
+    if (group.current.visible ? distance > HIDE_BEYOND : distance < SHOW_WITHIN) group.current.visible = !group.current.visible
+  })
+  return <group ref={group}>{children}</group>
+}
+
 /** 포장마차가 불을 밝힌 정도: 어두울 때만 켜고, 심야에는 줄인다 */
 function stallGlow(): number {
   return env.lampLevel * (0.12 + 0.88 * env.mood.stall)
@@ -50,29 +73,49 @@ function stallGlow(): number {
 // ---------------------------------------------------------------- 모닥불
 const FIRE_COLOR = new Color('#ff9440')
 
-function Bonfire() {
-  const { x, z } = BONFIRE
+/** 한 거점에 모인 사람 수를 세는 함수를 만든다 (최대 4명까지 센다) */
+function crowdCounter(hub: string): () => number {
+  const ids = spotIdsOfHub(hub)
+  return () => {
+    let count = 0
+    for (const id of ids) count += world.countAtSpot(id)
+    return Math.min(count, 4)
+  }
+}
+
+function Bonfire({ place, index }: { place: BonfirePlace; index: number }) {
+  const { x, z } = place
   const y = groundHeight(x, z)
-  // 불가에 사람이 많을수록 불이 조금 커진다(최대 4명까지 센다).
-  const crowd = () => Math.min(world.countAtSpot('warm-bonfire') + world.countAtSpot('seat-0-a') + world.countAtSpot('seat-0-b')
-    + world.countAtSpot('seat-1-a') + world.countAtSpot('seat-1-b'), 4)
+  // 불가에 사람이 많을수록 불이 조금 커진다.
+  const crowd = useMemo(() => crowdCounter(`bonfire-${index}`), [index])
   // 낮에는 불빛이 약하고, 밤에는 환하다.
   const strength = () => (0.62 + 0.38 * env.lampLevel) * (1 + crowd() * 0.09)
   const smoke = useMemo(() => [{ x, y: y + 0.9, z, size: 1.3, rise: 4.2 }], [x, y, z])
 
   useFrame((state) => {
-    const f = flicker(state.clock.elapsedTime, 1.3)
+    const f = flicker(state.clock.elapsedTime, 1.3 + index * 2.7)
     // 낮의 햇빛 아래에서는 불빛이 거의 묻히고, 어두워질수록 둘레를 넓게 물들인다.
     const power = (0.22 + 0.95 * env.lampLevel) * f * (1 + crowd() * 0.08)
-    setSpot(SPOT.bonfire, x, y + 0.7, z, 11 + crowd() * 0.6, FIRE_COLOR, power)
+    requestSpot(x, y + 0.7, z, 11 + crowd() * 0.6, FIRE_COLOR, power)
   })
 
   return (
-    <group>
-      <PropModel file="props/bonfire.glb" width={1.7} placements={[{ x, y, z }]} snowAmount={0.25} saturation={1} warmth={1.6} />
+    <NearOnly x={x} z={z}>
       <Fire position={[x, y + 0.22, z]} size={0.95} power={strength} sparks={16} />
       {/* 낮에는 장작 연기가 보인다. 밤에는 어둠에 묻힌다 */}
       <Steam sources={smoke} strength={() => 0.34 - env.lampLevel * 0.2} tint={0.62} />
+    </NearOnly>
+  )
+}
+
+function Bonfires() {
+  const logs = useMemo(() => BONFIRES.map((fire) => ({ x: fire.x, y: groundHeight(fire.x, fire.z), z: fire.z })), [])
+  return (
+    <group>
+      <PropModel file="props/bonfire.glb" width={1.7} placements={logs} snowAmount={0.25} saturation={1} warmth={1.6} />
+      {BONFIRES.map((place, i) => (
+        <Bonfire key={i} place={place} index={i} />
+      ))}
     </group>
   )
 }
@@ -236,7 +279,9 @@ function Stalls() {
   return (
     <group>
       {STALLS.map((stall, i) => (
-        <Stall key={i} stall={stall} index={i} tent={tent} glowPanel={glowPanel} />
+        <NearOnly key={i} x={stall.x} z={stall.z}>
+          <Stall stall={stall} index={i} tent={tent} glowPanel={glowPanel} />
+        </NearOnly>
       ))}
       <GlowPoints points={bulbs} intensity={1.25} twinkle={0.05} breathe={0.25} core={0.4} snowSpread={0.8} gain={() => 0.15 + 0.85 * env.mood.stall} />
       {/* 솥과 불판의 김: 영업 중일 때 넉넉히 오르고, 쉬는 심야에는 가늘어진다 */}
@@ -248,19 +293,19 @@ function Stalls() {
 // ---------------------------------------------------------------- 드럼통 난로
 const STOVE_COLOR = new Color('#ff8a3c')
 
-function DrumStove() {
-  const { x, z } = STOVE
+function DrumStove({ place, index }: { place: { x: number; z: number }; index: number }) {
+  const { x, z } = place
   const y = groundHeight(x, z)
   const barrel = useMemo(() => sceneMaterial('#4b3d36', { snow: false, warmth: 0.8 }, 0.75), [])
   const ember = useMemo(() => new MeshBasicMaterial(), [])
-  const crowd = () => Math.min(world.countAtSpot('warm-stove'), 4)
+  const crowd = useMemo(() => crowdCounter(`stove-${index}`), [index])
   // 난로는 포장마차와 함께 움직인다: 영업을 쉬는 심야에는 불씨만 남는다.
   const level = () => 0.25 + 0.75 * env.mood.stall
 
   useFrame((state) => {
-    const f = flicker(state.clock.elapsedTime, 4.1)
+    const f = flicker(state.clock.elapsedTime, 4.1 + index * 1.9)
     const power = (0.2 + 0.8 * env.lampLevel) * level() * f * (1 + crowd() * 0.08)
-    setSpot(SPOT.stove, x, y + 1.0, z, 7.5 + crowd() * 0.4, STOVE_COLOR, power * 0.9)
+    requestSpot(x, y + 1.0, z, 7.5 + crowd() * 0.4, STOVE_COLOR, power * 0.9)
     // 구멍으로 보이는 불빛 (1보다 큰 값은 블룸으로 번진다)
     ember.color.setRGB(1.0, 0.42, 0.12).multiplyScalar((0.5 + 1.9 * level()) * f)
   })
@@ -301,15 +346,16 @@ function DrumStove() {
 const STAGE_COLOR = new Color('#ffc37a')
 
 /** 거치대 위의 기타: 누군가 연주하는 동안에는 보이지 않는다(연주자가 안고 있다) */
-function GuitarOnStand({ children }: { children: ReactNode }) {
+function GuitarOnStand({ stage, children }: { stage: number; children: ReactNode }) {
   const group = useRef<Group>(null)
+  const id = spotId.instrument(stage, 'guitar')
   useFrame(() => {
-    if (group.current) group.current.visible = world.countAtSpot('play-guitar') === 0
+    if (group.current) group.current.visible = world.countAtSpot(id) === 0
   })
   return <group ref={group}>{children}</group>
 }
 
-function Instrument({ place }: { place: InstrumentPlace }) {
+function Instrument({ place, stage }: { place: InstrumentPlace; stage: number }) {
   const y = groundHeight(place.x, place.z)
   const darkWood = useMemo(() => sceneMaterial('#3b2620', { snowAmount: 0.5 }, 0.6), [])
   const lightWood = useMemo(() => sceneMaterial('#c58a4c', { snowAmount: 0.3, warmth: 1.2 }, 0.6), [])
@@ -351,7 +397,7 @@ function Instrument({ place }: { place: InstrumentPlace }) {
       {place.kind === 'guitar' && (
         // 거치대에 세워 둔 통기타. 누가 들고 연주하는 동안에는 거치대가 비어 있다(GuitarOnStand).
         <group position={[0, 0, 0.72]}>
-          <GuitarOnStand>
+          <GuitarOnStand stage={stage}>
           <mesh position={[0, 0.42, 0]} scale={[1, 1.15, 0.36]} material={lightWood} castShadow>
             <sphereGeometry args={[0.2, 14, 10]} />
           </mesh>
@@ -439,25 +485,29 @@ function Instrument({ place }: { place: InstrumentPlace }) {
   )
 }
 
-function Stage() {
-  const fx = Math.sin(STAGE.heading)
-  const fz = Math.cos(STAGE.heading)
+function Stage({ stage, index }: { stage: StagePlace; index: number }) {
+  const fx = Math.sin(stage.heading)
+  const fz = Math.cos(stage.heading)
   // 조명 기둥은 연주자들 뒤에 선다.
-  const poleX = STAGE.x - fx * 2.6
-  const poleZ = STAGE.z - fz * 2.6
+  const poleX = stage.pole.x
+  const poleZ = stage.pole.z
   const poleY = groundHeight(poleX, poleZ)
   const metal = useMemo(() => sceneMaterial('#262a36', {}, 0.7), [])
   const head = useMemo(() => new MeshBasicMaterial(), [])
+  const playerIds = useMemo(() => stage.instruments.map((instrument) => spotId.instrument(index, instrument.kind)), [stage, index])
 
   // 기둥 꼭대기에서 양옆으로 늘어뜨린 전구 줄
   const { bulbs, stakes } = useMemo(() => {
     const bulbs: GlowPoint[] = []
     const stakes: [number, number, number][] = []
-    const sideX = Math.cos(STAGE.heading)
-    const sideZ = -Math.sin(STAGE.heading)
+    const sideX = Math.cos(stage.heading)
+    const sideZ = -Math.sin(stage.heading)
+    // 한 줄로 선 자리는 옆으로 길어서 말뚝도 더 벌려 세운다.
+    const spread = stage.layout === 'row' ? 4.6 : 4.2
+    const forward = stage.layout === 'row' ? 0.2 : 0.6
     for (const side of [-1, 1]) {
-      const ex = STAGE.x + sideX * side * 4.2 + fx * 0.6
-      const ez = STAGE.z + sideZ * side * 4.2 + fz * 0.6
+      const ex = stage.x + sideX * side * spread + fx * forward
+      const ez = stage.z + sideZ * side * spread + fz * forward
       const ey = groundHeight(ex, ez)
       stakes.push([ex, ey, ez])
       for (let i = 1; i < 12; i++) {
@@ -473,21 +523,21 @@ function Stage() {
     }
     bulbs.push({ position: [poleX, poleY + 3.6, poleZ], color: [1.0, 0.72, 0.42], size: 3.2, order: 0.25 })
     return { bulbs, stakes }
-  }, [fx, fz, poleX, poleY, poleZ])
+  }, [stage, fx, fz, poleX, poleY, poleZ])
 
   useFrame(() => {
     // 누군가 연주하고 있으면 조명이 조금 더 밝아진다.
     let playing = 0
-    for (const instrument of INSTRUMENTS) playing += world.countAtSpot(`play-${instrument.kind}`)
+    for (const id of playerIds) playing += world.countAtSpot(id)
     const power = env.lampLevel * (0.6 + Math.min(playing, 4) * 0.12)
-    setSpot(SPOT.stage, STAGE.x - fx * 0.8, groundHeight(STAGE.x, STAGE.z) + 2.6, STAGE.z - fz * 0.8, 9.5, STAGE_COLOR, power)
+    requestSpot(stage.x - fx * 0.8, groundHeight(stage.x, stage.z) + 2.6, stage.z - fz * 0.8, 9.5, STAGE_COLOR, power)
     head.color.setRGB(1.0, 0.74, 0.45).multiplyScalar(0.25 + env.lampLevel * 3.0)
   })
 
   return (
     <group>
-      {INSTRUMENTS.map((place) => (
-        <Instrument key={place.kind} place={place} />
+      {stage.instruments.map((place) => (
+        <Instrument key={place.kind} place={place} stage={index} />
       ))}
       <mesh position={[poleX, poleY + 1.8, poleZ]} material={metal} castShadow>
         <cylinderGeometry args={[0.05, 0.08, 3.6, 8]} />
@@ -515,15 +565,14 @@ function Furniture() {
     () => BENCHES.filter((b) => b.model === 'kenney').map((b) => ({ x: b.x, y: groundHeight(b.x, b.z), z: b.z, turn: b.heading, scale: 1.3 })),
     [],
   )
-  const table = useMemo(() => [{ x: TABLE.x, y: groundHeight(TABLE.x, TABLE.z), z: TABLE.z, turn: TABLE.heading }], [])
-  const snowman = useMemo(
-    () => [{
-      x: BONFIRE_SNOWMAN.x,
-      y: groundHeight(BONFIRE_SNOWMAN.x, BONFIRE_SNOWMAN.z),
-      z: BONFIRE_SNOWMAN.z,
-      // 불을 바라보게 세운다
-      turn: Math.atan2(BONFIRE.x - BONFIRE_SNOWMAN.x, BONFIRE.z - BONFIRE_SNOWMAN.z),
-    }],
+  const tables = useMemo(() => TABLES.map((t) => ({ x: t.x, y: groundHeight(t.x, t.z), z: t.z, turn: t.heading })), [])
+  const snowmen = useMemo(
+    () =>
+      BONFIRES.filter((fire) => fire.snowman).map((fire) => {
+        const at = fire.snowman!
+        // 불을 바라보게 세운다
+        return { x: at.x, y: groundHeight(at.x, at.z), z: at.z, turn: Math.atan2(fire.x - at.x, fire.z - at.z) }
+      }),
     [],
   )
   return (
@@ -531,9 +580,9 @@ function Furniture() {
       {/* 나무 벤치(Ev Amitay): 원래 -x를 보고 있어서 앞이 +z가 되게 돌려 쓴다 */}
       <PropModel file="props/bench.glb" width={1.55} preTurn={Math.PI / 2} placements={wood} snowAmount={0.55} castShadow />
       <PropModel file="holiday/bench.glb" placements={kenney} snowAmount={0.55} castShadow />
-      <PropModel file="props/park-bench.glb" width={1.9} placements={table} snowAmount={0.6} castShadow />
+      <PropModel file="props/park-bench.glb" width={1.9} placements={tables} snowAmount={0.6} castShadow />
       {/* 눈사람(FloopBadModels123): 원래 +x를 보고 있다 */}
-      <PropModel file="props/snowman.glb" height={1.55} preTurn={-Math.PI / 2} placements={snowman} snowAmount={0} saturation={1} castShadow />
+      <PropModel file="props/snowman.glb" height={1.55} preTurn={-Math.PI / 2} placements={snowmen} snowAmount={0} saturation={1} castShadow />
     </>
   )
 }
@@ -542,10 +591,18 @@ export function Hubs() {
   return (
     <group>
       <Stalls />
-      <DrumStove />
-      <Stage />
+      {STOVES.map((place, i) => (
+        <NearOnly key={i} x={place.x} z={place.z}>
+          <DrumStove place={place} index={i} />
+        </NearOnly>
+      ))}
+      {STAGES.map((stage, i) => (
+        <NearOnly key={i} x={stage.x} z={stage.z}>
+          <Stage stage={stage} index={i} />
+        </NearOnly>
+      ))}
       <Suspense fallback={null}>
-        <Bonfire />
+        <Bonfires />
         <Furniture />
       </Suspense>
     </group>

@@ -13,8 +13,8 @@ import { createMood, sampleMood } from './mood'
 import { stepTraffic } from './props/traffic'
 import { createSkyLook, sampleSky } from './skyPalette'
 import { snowUniforms } from './snowMaterial'
-import { updateTreeLight } from './treeLight'
-import { flushWarmMap, setWarmGroupLevel } from './warmLight'
+import { assignSpots, flushWarmMap, setWarmGroupLevel } from './warmLight'
+import { treeLight, updateTreeLight } from './treeLight'
 import { worldNow } from '../world/time'
 
 export const env = {
@@ -95,6 +95,8 @@ function updateEnv() {
   setWarmGroupLevel('shop', MathUtils.clamp(0.18 + env.mood.windows * 1.0, 0, 1))
   // 포장마차의 불빛: 어두울 때 켜고, 영업을 쉬는 심야에는 줄인다.
   setWarmGroupLevel('stall', 0.12 + 0.88 * env.mood.stall)
+  // 큰 트리 둘레의 옅은 빛(멀리서 볼 때용)은 트리의 불과 함께 켜지고 꺼진다.
+  setWarmGroupLevel('tree', treeLight.level)
   flushWarmMap()
 }
 
@@ -107,6 +109,9 @@ export function EnvDriver() {
     // 세계(NPC, 눈사람)를 먼저 한 걸음 진행시킨 뒤 환경 값을 계산한다.
     world.tick(Math.min(delta, 0.1))
     updateEnv()
+    // 밝기가 바뀌는 빛(트리, 모닥불 등) 가운데 내 캐릭터에게 가까운 것을 골라 켠다.
+    const me = world.getLocalCharacter()
+    assignSpots(me?.x ?? 0, me?.z ?? 0)
     updateTreeLight(env.t, Math.min(delta, 0.1), env.lampLevel)
     // 길고양이: 심야에 더 활발하고, 모닥불이 환한 밤에는 불가로 모인다.
     world.tickCats(Math.min(delta, 0.1), env.mood.cats, env.lampLevel)

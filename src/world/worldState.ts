@@ -324,6 +324,10 @@ export const world = {
 
   /** 지금 이 공간에 있는 모든 캐릭터 */
   getCharacters: listCharacters,
+  /** 내 캐릭터 (아직 없으면 undefined) */
+  getLocalCharacter(): CharacterState | undefined {
+    return getCharacter(LOCAL_ID)
+  },
   subscribeCharacters,
 
   /** 캐릭터가 지금 하고 있는 몸짓 (없으면 null) */

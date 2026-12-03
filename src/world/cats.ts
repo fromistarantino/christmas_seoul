@@ -7,7 +7,7 @@
  * 모두가 같은 고양이를 보게 된다(docs/배포-안내.md 참고).
  */
 import { listCharacters } from './characters'
-import { BONFIRE } from './places'
+import { BONFIRES } from './places'
 import { moveWithCollision, snapToWalkable } from './walkArea'
 import { worldNow } from './time'
 
@@ -58,6 +58,15 @@ function setMood(cat: Cat, mood: CatMood, nowMs: number, seconds: number) {
   cat.untilMs = nowMs + seconds * 1000
 }
 
+/** (x, z)에서 가장 가까운 모닥불 */
+function nearestFire(x: number, z: number): { x: number; z: number } {
+  let best = BONFIRES[0]
+  for (const fire of BONFIRES) {
+    if (Math.hypot(fire.x - x, fire.z - z) < Math.hypot(best.x - x, best.z - z)) best = fire
+  }
+  return best
+}
+
 function pickTarget(cat: Cat) {
   for (let tries = 0; tries < 6; tries++) {
     const angle = Math.random() * Math.PI * 2
@@ -76,9 +85,12 @@ export function initCats() {
   if (cats.length > 0) return
   const homes: [CatState['coat'], number, number, number][] = [
     // [무늬, 구역 가운데 x, z, 반지름]: 광장과 모닥불 / 포장마차 골목 / 가게 골목
-    ['cheese', BONFIRE.x - 2, BONFIRE.z + 2, 11],
+    ['cheese', BONFIRES[0].x - 2, BONFIRES[0].z + 2, 11],
     ['mackerel', -19, 19, 10],
     ['tuxedo', -4, 14, 12],
+    // 상가 골목의 동쪽 마당(모닥불) / 청계천 물가
+    ['cheese', 100, 88, 12],
+    ['tuxedo', 8, 145, 10],
   ]
   homes.forEach(([coat, x, z, radius], i) => {
     const start = { x: x + 3, z: z + 3 }
@@ -139,7 +151,8 @@ export function tickCats(nowMs: number, dt: number, activity: number, fireOn: nu
       if (dist < 0.25 || cat.stuckSeconds > 0.8 || nowMs > cat.untilMs + 12000 || (s.mood === 'flee' && nowMs > cat.untilMs)) {
         // 도착했다: 앉아서 쉬거나 털을 고른다. 모닥불이 가까우면 웅크려 잔다.
         cat.stuckSeconds = 0
-        const nearFire = Math.hypot(s.x - BONFIRE.x, s.z - BONFIRE.z) < 3.2 && fireOn > 0.4
+        const fire = nearestFire(s.x, s.z)
+        const nearFire = Math.hypot(s.x - fire.x, s.z - fire.z) < 3.2 && fireOn > 0.4
         const rest = (4 + Math.random() * 14) * (1.7 - activity)
         if (nearFire) setMood(cat, 'curl', nowMs, rest * 2.5)
         else setMood(cat, Math.random() < 0.4 ? 'groom' : 'sit', nowMs, rest)
@@ -161,11 +174,12 @@ export function tickCats(nowMs: number, dt: number, activity: number, fireOn: nu
 
     // 쉬는 중: 때가 되면 다시 걷는다. 추운 밤에 모닥불이 타고 있으면 가끔 불가로 간다.
     if (nowMs >= cat.untilMs) {
-      const fireDistance = Math.hypot(cat.home.x - BONFIRE.x, cat.home.z - BONFIRE.z)
+      const fire = nearestFire(cat.home.x, cat.home.z)
+      const fireDistance = Math.hypot(cat.home.x - fire.x, cat.home.z - fire.z)
       if (fireOn > 0.4 && fireDistance < 14 && Math.random() < 0.45 && s.mood !== 'curl') {
         const angle = Math.random() * Math.PI * 2
-        cat.targetX = BONFIRE.x + Math.cos(angle) * 2.1
-        cat.targetZ = BONFIRE.z + Math.sin(angle) * 2.1
+        cat.targetX = fire.x + Math.cos(angle) * 2.1
+        cat.targetZ = fire.z + Math.sin(angle) * 2.1
       } else {
         pickTarget(cat)
       }

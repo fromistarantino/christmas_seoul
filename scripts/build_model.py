@@ -78,6 +78,9 @@ CHANNEL = {"x0": 399.0, "x1": 610.0, "y0": 307.4, "y1": 333.9}
 WATER_BELOW = -6.7
 # 옆 칸과의 높이 차가 이보다 크면(m) 넘어갈 수 없다: 계단은 오르내리고, 축대는 못 넘는다
 MAX_STEP = 0.5
+# 카메라가 못 들어가는 '높은 건물': 지붕이 바닥보다 이만큼(m) 넘게 높은 곳. 웹 좌표 x가 TALL_WEST_LIMIT보다 큰 곳만 본다
+TALL_M = 12.0
+TALL_WEST_LIMIT = -60.0
 # 6) 계단. 에셋에는 물가로 내려가는 계단이 서쪽(오간수교 옆)에 하나만 있다. 산책로 끝에서 되돌아오지 않도록
 #    동쪽 끝에 계단을 하나 더 놓는다(모양은 사이트의 코드가 만든다). 북쪽 벽에 붙어 서쪽으로 내려가 화단 길에 닿는다.
 #    top_x에서 길 높이, bottom_x에서 화단 길 높이. landing은 꼭대기에서 난간의 틈을 지나 보도로 나오는 디딤 자리의 길이.
@@ -219,6 +222,28 @@ def load_scan():
     sy = int((PLAZA_SEED[1] - grid["y0"]) / grid["cell"])
     island = labels == labels[sy, sx]
     return grid, island, floor
+
+
+def tall_building_mask(min_x, min_z, width, height):
+    """걷는 구역 격자(웹 좌표, [z, x])에서 높은 건물이 선 칸. 지붕이 바닥보다 TALL_M 넘게 높은 곳이다."""
+    scan = json.load(open(os.path.join(SCAN_DIR, "scan.json"), encoding="utf-8"))
+    grid = scan["grid"]
+    data = np.load(os.path.join(SCAN_DIR, "scan.npz"))
+    nodata = grid["nodata"]
+    top = data["top_z"].astype(np.float32)
+    walk_z = data["walk_z"].astype(np.float32)
+    low_z = data["low_z"].astype(np.float32)
+    base = np.where(walk_z != nodata, walk_z, np.where(low_z != nodata, low_z, np.nan))
+    tall_scan = (top != nodata) & np.isfinite(base) & ((top - base) / 100.0 >= TALL_M)
+    zz, xx = np.mgrid[0:height, 0:width]
+    web_x = min_x + (xx + 0.5) * WALK_CELL
+    web_z = min_z + (zz + 0.5) * WALK_CELL
+    ix = np.clip(((web_x + ORIGIN[0] - grid["x0"]) / grid["cell"]).astype(int), 0, grid["width"] - 1)
+    iy = np.clip(((ORIGIN[1] - web_z - grid["y0"]) / grid["cell"]).astype(int), 0, grid["height"] - 1)
+    tall = tall_scan[iy, ix]
+    # 구멍을 메우고, 가는 것(가로등, 전봇대)은 뺀다
+    tall = ndimage.binary_opening(ndimage.binary_closing(tall, iterations=4), iterations=4)
+    return tall & (web_x > TALL_WEST_LIMIT)
 
 
 def scan_polygon(points):
@@ -1031,6 +1056,9 @@ def build_walk_grid():
     sz = int((spawn[2] - min_z) / WALK_CELL)
     # 카메라가 뚫고 들어가면 안 되는 덩어리: 건물 안과 두꺼운 벽 (가는 기둥이나 울타리는 뺀다)
     solid = indoors | ndimage.binary_opening(blocked, iterations=2)
+    # 지붕 면이 커서 표본이 드문드문 찍힌 높은 건물은 위에서 '건물 안'으로 잡히지 않는다.
+    # 스캔 자료에서 지붕이 바닥보다 12m 넘게 높은 곳을 찾아 덩어리에 더한다(흥인지문 서쪽 끝은 그대로 둔다).
+    solid |= tall_building_mask(min_x, min_z, width, height) & ~walkable
     # 걷는 다리의 난간과 아치는 덩어리가 아니다(카메라가 다리 위에서 캐릭터 코앞까지 당겨지지 않게 한다).
     solid &= ~web_mask(rect(*FOOTBRIDGE))
     # 뒤에 카메라가 설 자리가 있도록, 건물과 벽에서 9m 넘게 떨어진 칸 중에서 고른다

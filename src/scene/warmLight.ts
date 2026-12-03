@@ -37,14 +37,14 @@ export interface WarmSource {
   group?: WarmGroup
 }
 
-/** 빛의 무리: 가로등 / 가게 문과 진열창 / 포장마차 */
-export type WarmGroup = 'lamp' | 'shop' | 'stall'
+/** 빛의 무리: 가로등 / 가게 문과 진열창 / 포장마차 / 큰 트리 */
+export type WarmGroup = 'lamp' | 'shop' | 'stall' | 'tree'
 
 /** 지도에 그릴 빛의 자리 전체. 거점(포장마차, 가게 문 등)이 생기면 여기에 더하고 refreshWarmMap()을 부른다 */
 export const warmSources: WarmSource[] = []
 
 /** 무리별로 켜진 정도 (0~1). setWarmGroupLevel로 바꾼다 */
-const groupLevel: Record<WarmGroup, number> = { lamp: 1, shop: 1, stall: 1 }
+const groupLevel: Record<WarmGroup, number> = { lamp: 1, shop: 1, stall: 1, tree: 1 }
 let dirty = false
 
 /** 기본 조명색: 2700K대의 따뜻한 전구색 */
@@ -161,22 +161,72 @@ function drawWarmMap(sources: WarmSource[]) {
   texture.needsUpdate = true
 }
 
-/**
- * 따로 계산하는 빛 하나를 정한다. 매 프레임 불러도 된다.
- * @param power 0이면 꺼진 것. 1보다 크면 그만큼 더 밝다.
- */
-export function setSpot(index: number, x: number, y: number, z: number, radius: number, color: Color, power: number) {
-  if (index < 0 || index >= SPOT_COUNT) return
-  warmUniforms.uSpotPos.value[index].set(x, y, z, radius)
-  warmUniforms.uSpotColor.value[index].set(color.r * power, color.g * power, color.b * power)
+/** 따로 계산하는 빛을 하나 달라는 요청 */
+interface SpotRequest {
+  x: number
+  y: number
+  z: number
+  radius: number
+  r: number
+  g: number
+  b: number
+  power: number
+  /** 보는 자리에서 빛의 가장자리까지의 거리 (고를 때 쓴다) */
+  gap: number
 }
 
-/** 따로 계산하는 빛의 번호표. 부품들이 서로 겹치지 않게 여기서 정해 둔다. */
-export const SPOT = {
-  tree: 0,
-  bonfire: 1,
-  stall: 2,
-  stove: 3,
-  stage: 4,
-  spare: 5,
-} as const
+const requests: SpotRequest[] = []
+let requestCount = 0
+const chosen: SpotRequest[] = []
+
+/** 이 거리(m)보다 가까운 빛은 온전히 켜고, FADE_END보다 먼 빛은 끈다. 사이에서는 서서히 줄인다 */
+const FADE_START = 55
+const FADE_END = 90
+
+/**
+ * 따로 계산하는 빛을 하나 요청한다. 큰 트리, 모닥불, 난로, 합주 조명이 매 프레임 부른다.
+ * 요청은 몇 개든 할 수 있지만 셰이더가 계산하는 것은 SPOT_COUNT개뿐이라,
+ * 보는 사람에게 가까운 것부터 골라 쓴다(assignSpots). 먼 거점은 빛 지도에 그려 둔 옅은 빛만 남는다.
+ * @param power 0이면 꺼진 것. 1보다 크면 그만큼 더 밝다.
+ */
+export function requestSpot(x: number, y: number, z: number, radius: number, color: Color, power: number) {
+  if (power <= 0.001) return
+  const request = (requests[requestCount] ??= { x: 0, y: 0, z: 0, radius: 1, r: 0, g: 0, b: 0, power: 0, gap: 0 })
+  requestCount++
+  request.x = x
+  request.y = y
+  request.z = z
+  request.radius = radius
+  request.r = color.r
+  request.g = color.g
+  request.b = color.b
+  request.power = power
+}
+
+/**
+ * 지난 프레임에 모인 요청 가운데 보는 자리(viewX, viewZ)에 가까운 것을 골라 셰이더에 넘긴다.
+ * env가 프레임마다 한 번 부른다.
+ */
+export function assignSpots(viewX: number, viewZ: number) {
+  chosen.length = 0
+  for (let i = 0; i < requestCount; i++) {
+    const request = requests[i]
+    request.gap = Math.hypot(request.x - viewX, request.z - viewZ) - request.radius
+    if (request.gap < FADE_END) chosen.push(request)
+  }
+  requestCount = 0
+  chosen.sort((a, b) => a.gap - b.gap)
+  for (let i = 0; i < SPOT_COUNT; i++) {
+    const request = chosen[i]
+    if (!request) {
+      warmUniforms.uSpotPos.value[i].set(0, -1000, 0, 1)
+      warmUniforms.uSpotColor.value[i].set(0, 0, 0)
+      continue
+    }
+    // 멀어질수록 서서히 줄여서, 골라 쓰는 빛이 바뀌는 순간이 눈에 띄지 않게 한다.
+    const fade = 1 - Math.min(Math.max((request.gap - FADE_START) / (FADE_END - FADE_START), 0), 1)
+    const power = request.power * fade * fade * (3 - 2 * fade)
+    warmUniforms.uSpotPos.value[i].set(request.x, request.y, request.z, request.radius)
+    warmUniforms.uSpotColor.value[i].set(request.r * power, request.g * power, request.b * power)
+  }
+}

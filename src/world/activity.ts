@@ -4,6 +4,7 @@
  */
 import { countAtSpot, listCharacters, type CharacterState } from './characters'
 import { getSpot, SPOTS, type Spot } from './places'
+import { groundHeight } from './walkArea'
 
 /** 받은 음식을 들고 있는 시간(초) */
 export const FOOD_SECONDS = 50
@@ -20,6 +21,8 @@ export function nearestSpot(c: CharacterState, nowMs: number): Spot | null {
   for (const spot of SPOTS) {
     const distance = Math.hypot(spot.x - c.x, spot.z - c.z)
     if (distance > spot.reach || !hasRoom(spot)) continue
+    // 청계천의 물가처럼 높이가 다른 단에 있는 자리는 쓸 수 없다.
+    if (Math.abs(groundHeight(spot.x, spot.z) - groundHeight(c.x, c.z)) > 1) continue
     // 이미 같은 음식을 들고 있으면 그 포장마차는 건너뛴다.
     if (spot.kind === 'stall' && c.holding === spot.food && nowMs < c.holdingUntilMs - 5000) continue
     // 벤치와 악기처럼 딱 한 자리인 것을, 둘레가 넓은 불가보다 먼저 고른다.

@@ -1,37 +1,125 @@
 /**
  * 머무는 자리(거점)의 배치.
  *
- * 걷다가 30~40걸음(20m 남짓)마다 하나씩 만나도록 놓았다:
- *   큰 트리 → 모닥불 자리 → 포장마차 골목(드럼통 난로) → 거리 합주 자리
- * 좌표는 걷는 구역 지도에서 넓게 트인 곳을 골라 손으로 정한 것이다(docs/거점-배치도.png).
- * 맵을 넓히면 이 파일에 거점을 더하면 된다. 화면(scene/props/Hubs.tsx), 상호작용(worldState),
- * NPC가 모두 이 파일을 본다.
+ * 걷다가 30~40걸음(20m 남짓)마다 하나씩 만나도록 놓았다. 좌표는 걷는 구역 지도에서 넓게 트인 곳을 골라
+ * 손으로 정한 것이다(docs/거점-배치도.png). 같은 종류의 거점이 여러 곳에 있다:
+ *
+ *   흥인지문 광장: 큰 트리 → 모닥불 자리 → 포장마차 골목(드럼통 난로) → 거리 합주 자리
+ *   상가 골목:     둘째 큰 트리(1) → 포장마차 셋(2) → 동쪽 마당 모닥불(3) → 골목 쉼터(4)
+ *   청계천:        오간수교 전망 자리(5) → 물가 모닥불(6) → 물가 합주 자리(7) → 시장 앞 포장마차(8)
+ *                  → 물가 쉼터(9) → 걷는 다리 앞 트리(10) → 남쪽 길 포장마차(11)
+ *
+ * 거점을 더하려면 아래 목록에 한 줄을 더하면 된다. 화면(scene/props/Hubs.tsx), 상호작용(worldState),
+ * 소리(audio), NPC가 모두 이 파일을 본다.
  *
  * 방향 약속: 북쪽 = -z, 동쪽 = +x. heading은 0이면 +z(남쪽), 파이면 -z(북쪽)를 본다.
  */
 
 export type FoodKind = 'bungeoppang' | 'eomuk'
 export type InstrumentKind = 'piano' | 'guitar' | 'bells' | 'drum'
-export type HubId = 'bonfire' | 'stalls' | 'stove' | 'stage' | 'bench'
 
-/** 벤치 하나: 가운데 자리, 앉아서 보는 방향, 모양 */
-export interface BenchPlace {
+const NORTH = Math.PI
+const SOUTH = 0
+const EAST = Math.PI / 2
+const WEST = -Math.PI / 2
+
+// ---------------------------------------------------------------- 큰 트리
+export interface BigTreePlace {
   x: number
   z: number
-  heading: number
-  /** wood: 등받이가 있는 나무 벤치(받은 에셋), kenney: Holiday Kit의 벤치 */
-  model: 'wood' | 'kenney'
-  hub: HubId
+  /** 나무의 높이(m). 전구와 장식의 수도 높이에 맞춰 줄어든다 */
+  height: number
 }
 
+export const BIG_TREES: BigTreePlace[] = [
+  // 문 앞 북쪽 잔디밭. 입장했을 때 문 오른편에 보인다
+  { x: -32, z: -24, height: 15 },
+  // (1) 상가 골목 마당의 둘째 트리
+  { x: 26, z: 82, height: 12 },
+  // (10) 걷는 다리 앞의 작은 트리
+  { x: 178.6, z: 126.9, height: 7 },
+]
+
+// ---------------------------------------------------------------- 모닥불
+export interface BonfirePlace {
+  x: number
+  z: number
+  /** 불 옆에 세워 둔 눈사람(받은 에셋) */
+  snowman?: { x: number; z: number }
+}
+
+export const BONFIRES: BonfirePlace[] = [
+  // 처음 들어오는 둥근 광장의 한가운데
+  { x: -15, z: -8, snowman: { x: -18.1, z: -9.7 } },
+  // (3) 상가 골목의 동쪽 마당
+  { x: 103, z: 84, snowman: { x: 106.2, z: 85.7 } },
+  // (6) 청계천 물가의 단 위
+  { x: 3, z: 144 },
+]
+
+// ---------------------------------------------------------------- 포장마차
 export interface StallPlace {
   x: number
   z: number
   /** 손님 쪽(앞)을 보는 방향 */
   heading: number
   food: FoodKind
+  /** 같은 줄에 선 포장마차끼리 같은 번호다 (소리와 비워 둘 둘레를 줄 단위로 다룬다) */
+  group: number
 }
 
+export const STALLS: StallPlace[] = [
+  // 광장 남쪽, 두 잔디밭 사이의 넓은 길목
+  { x: -26, z: 16.3, heading: NORTH, food: 'bungeoppang', group: 0 },
+  { x: -21.5, z: 16.3, heading: NORTH, food: 'eomuk', group: 0 },
+  { x: -17, z: 16.3, heading: NORTH, food: 'bungeoppang', group: 0 },
+  // (2) 상가 골목: 북쪽 건물을 등지고 남쪽을 본다
+  { x: 52, z: 80.3, heading: SOUTH, food: 'bungeoppang', group: 1 },
+  { x: 56.5, z: 80.3, heading: SOUTH, food: 'eomuk', group: 1 },
+  { x: 61, z: 80.3, heading: SOUTH, food: 'bungeoppang', group: 1 },
+  // (8) 시장 건물 앞
+  { x: 119.5, z: 126.3, heading: SOUTH, food: 'eomuk', group: 2 },
+  { x: 124, z: 126.3, heading: SOUTH, food: 'bungeoppang', group: 2 },
+  // (11) 청계천 남쪽 길
+  { x: 60, z: 178.0, heading: NORTH, food: 'eomuk', group: 3 },
+]
+
+/** 포장마차 줄마다의 가운데 자리 */
+export const STALL_GROUPS: { x: number; z: number; count: number }[] = (() => {
+  const groups: { x: number; z: number; count: number }[] = []
+  for (const stall of STALLS) {
+    const g = (groups[stall.group] ??= { x: 0, z: 0, count: 0 })
+    g.x += stall.x
+    g.z += stall.z
+    g.count++
+  }
+  for (const g of groups) {
+    g.x /= g.count
+    g.z /= g.count
+  }
+  return groups
+})()
+
+// ---------------------------------------------------------------- 드럼통 난로, 탁자
+export const STOVES: { x: number; z: number }[] = [
+  // 광장 포장마차 줄의 동쪽 끝
+  { x: -13.2, z: 15.4 },
+  // (2) 상가 골목 포장마차 옆
+  { x: 65.2, z: 80.9 },
+  // (8) 시장 앞 포장마차 옆
+  { x: 127.6, z: 126.8 },
+  // (9) 물가 쉼터
+  { x: 136, z: 142.7 },
+]
+
+/** 포장마차 앞의 나무 탁자(받은 에셋). heading은 긴 변과 직각인 방향 */
+export const TABLES: { x: number; z: number; heading: number }[] = [
+  { x: -22.6, z: 11.4, heading: EAST },
+  // (2) 상가 골목
+  { x: 56.5, z: 86.4, heading: EAST },
+]
+
+// ---------------------------------------------------------------- 거리 합주 자리
 export interface InstrumentPlace {
   kind: InstrumentKind
   /** 연주자가 서는(앉는) 자리 */
@@ -41,65 +129,141 @@ export interface InstrumentPlace {
   heading: number
 }
 
-// ---------- 모닥불 자리: 처음 들어오는 둥근 광장의 한가운데 ----------
-export const BONFIRE = { x: -15, z: -8 }
-/** 모닥불 옆의 눈사람(받은 에셋) */
-export const BONFIRE_SNOWMAN = { x: -18.1, z: -9.7 }
-
-// ---------- 포장마차 골목: 광장 남쪽, 두 잔디밭 사이의 넓은 길목 ----------
-export const STALLS: StallPlace[] = [
-  { x: -26, z: 16.3, heading: Math.PI, food: 'bungeoppang' },
-  { x: -21.5, z: 16.3, heading: Math.PI, food: 'eomuk' },
-  { x: -17, z: 16.3, heading: Math.PI, food: 'bungeoppang' },
-]
-/** 드럼통 난로: 포장마차 줄의 동쪽 끝 */
-export const STOVE = { x: -13.2, z: 15.4 }
-/** 포장마차 앞의 나무 탁자(받은 에셋). heading은 긴 변의 방향 */
-export const TABLE = { x: -22.6, z: 11.4, heading: Math.PI / 2 }
-
-// ---------- 거리 합주 자리: 남쪽 잔디밭의 북쪽 끝 ----------
-export const STAGE = {
-  x: -35,
-  z: 31,
-  /** 관객 쪽(포장마차와 광장이 있는 북동쪽)을 보는 방향 */
-  heading: Math.atan2(0.66, -0.75),
+export interface StagePlace {
+  x: number
+  z: number
+  /** 관객 쪽을 보는 방향 */
+  heading: number
+  /** arc: 관객을 향해 벌어진 반원 / row: 벽을 등지고 한 줄 (폭이 좁은 물가용) */
+  layout: 'arc' | 'row'
+  instruments: InstrumentPlace[]
+  /** 연주자들 뒤에 선 조명 기둥 */
+  pole: { x: number; z: number }
 }
 
-function stageInstruments(): InstrumentPlace[] {
-  const kinds: InstrumentKind[] = ['piano', 'guitar', 'bells', 'drum']
-  const fx = Math.sin(STAGE.heading)
-  const fz = Math.cos(STAGE.heading)
+const INSTRUMENT_KINDS: InstrumentKind[] = ['piano', 'guitar', 'bells', 'drum']
+
+function makeStage(x: number, z: number, heading: number, layout: 'arc' | 'row'): StagePlace {
+  const fx = Math.sin(heading)
+  const fz = Math.cos(heading)
+  const sideX = Math.cos(heading)
+  const sideZ = -Math.sin(heading)
+  if (layout === 'row') {
+    // 네 자리를 옆으로 2.1m씩 띄워 한 줄로 놓는다. 모두 관객 쪽을 본다.
+    const instruments = INSTRUMENT_KINDS.map((kind, i) => ({
+      kind,
+      x: x + sideX * (i - 1.5) * 2.1,
+      z: z + sideZ * (i - 1.5) * 2.1,
+      heading,
+    }))
+    return { x, z, heading, layout, instruments, pole: { x: x - fx * 0.55, z: z - fz * 0.55 } }
+  }
   // 반원의 중심(관객이 서는 쪽)
-  const cx = STAGE.x + fx * 1.2
-  const cz = STAGE.z + fz * 1.2
-  return kinds.map((kind, i) => {
+  const cx = x + fx * 1.2
+  const cz = z + fz * 1.2
+  const instruments = INSTRUMENT_KINDS.map((kind, i) => {
     // 관객을 향해 벌어진 반원 위에 네 자리를 고르게 놓는다.
     const angle = ((i - 1.5) / 3) * 2.1
     const dx = -(Math.cos(angle) * fx + Math.sin(angle) * fz)
     const dz = -(Math.cos(angle) * fz - Math.sin(angle) * fx)
-    const x = cx + dx * 3.0
-    const z = cz + dz * 3.0
-    return { kind, x, z, heading: Math.atan2(cx - x, cz - z) }
+    const px = cx + dx * 3.0
+    const pz = cz + dz * 3.0
+    return { kind, x: px, z: pz, heading: Math.atan2(cx - px, cz - pz) }
   })
+  return { x, z, heading, layout, instruments, pole: { x: x - fx * 2.6, z: z - fz * 2.6 } }
 }
-export const INSTRUMENTS: InstrumentPlace[] = stageInstruments()
 
-// ---------- 벤치 ----------
-export const BENCHES: BenchPlace[] = [
-  // 모닥불을 사이에 두고 마주 보는 두 개
-  { x: BONFIRE.x, z: BONFIRE.z - 2.7, heading: 0, model: 'wood', hub: 'bonfire' },
-  { x: BONFIRE.x, z: BONFIRE.z + 2.7, heading: Math.PI, model: 'wood', hub: 'bonfire' },
-  // 큰 트리를 바라보는 자리
-  { x: -26, z: -18, heading: Math.atan2(-6, -6), model: 'kenney', hub: 'bench' },
-  // 합주를 듣는 자리
-  { x: -31.2, z: 27.2, heading: Math.atan2(STAGE.x + 31.2, STAGE.z - 27.2), model: 'kenney', hub: 'bench' },
+export const STAGES: StagePlace[] = [
+  // 광장 남쪽 잔디밭의 북쪽 끝. 포장마차와 광장이 있는 북동쪽을 본다
+  makeStage(-35, 31, Math.atan2(0.66, -0.75), 'arc'),
+  // (7) 청계천 물가: 축대를 등지고 물을 본다
+  makeStage(70, 142.8, SOUTH, 'row'),
 ]
 
+// ---------------------------------------------------------------- 벤치
+/** 벤치 하나: 가운데 자리, 앉아서 보는 방향, 모양 */
+export interface BenchPlace {
+  x: number
+  z: number
+  heading: number
+  /** wood: 등받이가 있는 나무 벤치(받은 에셋), kenney: Holiday Kit의 벤치 */
+  model: 'wood' | 'kenney'
+  /** 어느 거점에 딸린 벤치인지 (예: 'bonfire-0'). 불가의 사람 수를 세는 데 쓴다 */
+  hub: string
+}
+
+export const BENCHES: BenchPlace[] = [
+  // 광장 모닥불을 사이에 두고 마주 보는 두 개
+  { x: -15, z: -10.7, heading: SOUTH, model: 'wood', hub: 'bonfire-0' },
+  { x: -15, z: -5.3, heading: NORTH, model: 'wood', hub: 'bonfire-0' },
+  // 큰 트리를 바라보는 자리
+  { x: -26, z: -18, heading: Math.atan2(-6, -6), model: 'kenney', hub: 'tree-0' },
+  // 광장의 합주를 듣는 자리
+  { x: -31.2, z: 27.2, heading: Math.atan2(-35 + 31.2, 31 - 27.2), model: 'kenney', hub: 'stage-0' },
+
+  // (1) 골목 마당의 둘째 트리를 바라보는 두 개
+  { x: 26, z: 88.6, heading: NORTH, model: 'kenney', hub: 'tree-1' },
+  { x: 19.3, z: 82, heading: EAST, model: 'kenney', hub: 'tree-1' },
+  // (2) 골목 포장마차 맞은편
+  { x: 63.5, z: 88.9, heading: NORTH, model: 'kenney', hub: 'stalls-1' },
+  // (3) 동쪽 마당 모닥불
+  { x: 103, z: 81.3, heading: SOUTH, model: 'wood', hub: 'bonfire-1' },
+  { x: 103, z: 86.7, heading: NORTH, model: 'wood', hub: 'bonfire-1' },
+  // (4) 골목 쉼터: 등불을 사이에 두고 마주 본다
+  { x: 15.4, z: 104, heading: EAST, model: 'kenney', hub: 'rest-4' },
+  { x: 20.6, z: 104, heading: WEST, model: 'kenney', hub: 'rest-4' },
+  // (5) 오간수교 위: 청계천을 내려다본다
+  { x: -29.6, z: 155, heading: EAST, model: 'kenney', hub: 'view-5' },
+  { x: -29.6, z: 160.5, heading: EAST, model: 'kenney', hub: 'view-5' },
+  // (6) 물가 모닥불: 단이 좁아서 불의 동서로 놓는다
+  { x: 0.1, z: 144, heading: EAST, model: 'wood', hub: 'bonfire-2' },
+  { x: 5.9, z: 144, heading: WEST, model: 'wood', hub: 'bonfire-2' },
+  // (7) 물가 합주를 아랫단에서 듣는 자리
+  { x: 70, z: 148.3, heading: NORTH, model: 'kenney', hub: 'stage-1' },
+  // (9) 물가 쉼터: 축대를 등지고 물을 본다
+  { x: 133.2, z: 142.2, heading: SOUTH, model: 'kenney', hub: 'stove-3' },
+  { x: 138.8, z: 142.2, heading: SOUTH, model: 'kenney', hub: 'stove-3' },
+  // (10) 걷는 다리 앞: 건물을 등지고 다리를 본다
+  { x: 185.5, z: 126.0, heading: SOUTH, model: 'kenney', hub: 'tree-2' },
+  { x: 190.5, z: 126.0, heading: SOUTH, model: 'kenney', hub: 'tree-2' },
+  // (11) 남쪽 길 포장마차 옆
+  { x: 64.2, z: 178.4, heading: NORTH, model: 'kenney', hub: 'stalls-3' },
+]
+
+// ---------------------------------------------------------------- 거점에 딸린 장식
+/**
+ * 거점 옆에 손으로 놓는 장식. 이름은 scene/props/Decor.tsx의 모델 목록과 짝을 이룬다.
+ * lantern(등불)과 트리는 스스로 빛난다.
+ */
+export const HUB_DECOR: { name: string; x: number; z: number; scale?: number }[] = [
+  // (4) 골목 쉼터의 등불과 작은 트리
+  { name: 'lantern', x: 18, z: 104 },
+  { name: 'treeDecoratedSnow', x: 13.6, z: 106.4, scale: 0.9 },
+  { name: 'presentA', x: 14.5, z: 106.9, scale: 1.1 },
+  // (5) 오간수교 위의 작은 트리
+  { name: 'modelTree', x: -37.5, z: 157.8 },
+  { name: 'lantern', x: -29.4, z: 157.75 },
+  // (9) 물가 쉼터의 등불
+  { name: 'lantern', x: 141.2, z: 142.0 },
+  // (11) 남쪽 길 벤치 옆의 작은 트리
+  { name: 'treeDecorated', x: 66.4, z: 178.4, scale: 0.85 },
+  // 길목의 트리 모델과 트리+선물 세트 (받은 에셋)
+  { name: 'modelTree', x: 12, z: -30 },
+  { name: 'modelTree', x: -60, z: 45 },
+  { name: 'modelScene', x: 20, z: -34 },
+  { name: 'modelScene', x: 84, z: 110 },
+  { name: 'modelTree', x: 150, z: 128 },
+  { name: 'modelTree', x: 20, z: 176.5 },
+  { name: 'modelScene', x: 100, z: 145 },
+]
+
+// ---------------------------------------------------------------- 쓸 수 있는 자리
 /** 캐릭터가 '쓸 수 있는 자리' 하나. 앉기, 손 쬐기, 음식 받기, 연주하기가 모두 이 형태다 */
 export interface Spot {
   id: string
   kind: 'seat' | 'warm' | 'stall' | 'instrument'
-  hub: HubId
+  /** 딸린 거점 (예: 'bonfire-0', 'stage-1') */
+  hub: string
   /** 자리에 들어갔을 때 캐릭터가 놓이는 곳과 보는 방향 */
   x: number
   z: number
@@ -124,6 +288,16 @@ const INSTRUMENT_LABEL: Record<InstrumentKind, string> = {
 }
 const FOOD_LABEL: Record<FoodKind, string> = { bungeoppang: '붕어빵 받기', eomuk: '어묵 받기' }
 
+/** 자리의 이름. 서버(server/server.js)는 앞머리(seat, warm, play)만 보고 정원을 정한다 */
+export const spotId = {
+  seat: (bench: number, side: 'a' | 'b') => `seat-${bench}-${side}`,
+  table: (table: number, side: 'a' | 'b') => `seat-table-${table}-${side}`,
+  bonfire: (index: number) => `warm-fire-${index}`,
+  stove: (index: number) => `warm-stove-${index}`,
+  stall: (index: number) => `stall-${index}`,
+  instrument: (stage: number, kind: InstrumentKind) => `play-${stage}-${kind}`,
+}
+
 function buildSpots(): Spot[] {
   const spots: Spot[] = []
   // 벤치마다 두 자리
@@ -132,7 +306,7 @@ function buildSpots(): Spot[] {
     const sideZ = -Math.sin(bench.heading)
     for (const offset of [-0.4, 0.4]) {
       spots.push({
-        id: `seat-${b}-${offset < 0 ? 'a' : 'b'}`,
+        id: spotId.seat(b, offset < 0 ? 'a' : 'b'),
         kind: 'seat',
         hub: bench.hub,
         x: bench.x + sideX * offset,
@@ -146,29 +320,35 @@ function buildSpots(): Spot[] {
     }
   })
   // 나무 탁자: 양쪽에 한 자리씩 마주 앉는다
-  for (const side of [-1, 1]) {
-    spots.push({
-      id: `seat-table-${side < 0 ? 'a' : 'b'}`,
-      kind: 'seat',
-      hub: 'stalls',
-      x: TABLE.x + Math.cos(TABLE.heading) * side * 0.95,
-      z: TABLE.z - Math.sin(TABLE.heading) * side * 0.95,
-      heading: TABLE.heading + (side < 0 ? Math.PI / 2 : -Math.PI / 2),
-      reach: 1.5,
-      capacity: 1,
-      label: '앉기',
-      seatHeight: 0.42,
-    })
-  }
+  TABLES.forEach((table, t) => {
+    for (const side of [-1, 1]) {
+      spots.push({
+        id: spotId.table(t, side < 0 ? 'a' : 'b'),
+        kind: 'seat',
+        hub: `table-${t}`,
+        x: table.x + Math.cos(table.heading) * side * 0.95,
+        z: table.z - Math.sin(table.heading) * side * 0.95,
+        heading: table.heading + (side < 0 ? Math.PI / 2 : -Math.PI / 2),
+        reach: 1.5,
+        capacity: 1,
+        label: '앉기',
+        seatHeight: 0.42,
+      })
+    }
+  })
   // 불가: 가까이 있으면 그 자리에서 불을 보고 손을 쬔다
-  spots.push({ id: 'warm-bonfire', kind: 'warm', hub: 'bonfire', ...BONFIRE, heading: 0, reach: 2.7, capacity: 12, label: '손 쬐기' })
-  spots.push({ id: 'warm-stove', kind: 'warm', hub: 'stove', ...STOVE, heading: 0, reach: 2.1, capacity: 8, label: '손 쬐기' })
+  BONFIRES.forEach((fire, i) => {
+    spots.push({ id: spotId.bonfire(i), kind: 'warm', hub: `bonfire-${i}`, x: fire.x, z: fire.z, heading: 0, reach: 2.7, capacity: 12, label: '손 쬐기' })
+  })
+  STOVES.forEach((stove, i) => {
+    spots.push({ id: spotId.stove(i), kind: 'warm', hub: `stove-${i}`, x: stove.x, z: stove.z, heading: 0, reach: 2.1, capacity: 8, label: '손 쬐기' })
+  })
   // 포장마차: 앞에 서면 음식을 받는다
   STALLS.forEach((stall, i) => {
     spots.push({
-      id: `stall-${i}`,
+      id: spotId.stall(i),
       kind: 'stall',
-      hub: 'stalls',
+      hub: `stalls-${stall.group}`,
       x: stall.x + Math.sin(stall.heading) * 1.55,
       z: stall.z + Math.cos(stall.heading) * 1.55,
       heading: stall.heading + Math.PI,
@@ -179,37 +359,54 @@ function buildSpots(): Spot[] {
     })
   })
   // 악기
-  for (const instrument of INSTRUMENTS) {
-    spots.push({
-      id: `play-${instrument.kind}`,
-      kind: 'instrument',
-      hub: 'stage',
-      x: instrument.x,
-      z: instrument.z,
-      heading: instrument.heading,
-      reach: 1.4,
-      capacity: 1,
-      label: INSTRUMENT_LABEL[instrument.kind],
-      instrument: instrument.kind,
-      // 피아노와 북은 앉아서, 기타와 종은 서서 연주한다
-      seatHeight: instrument.kind === 'piano' || instrument.kind === 'drum' ? 0.34 : undefined,
-    })
-  }
+  STAGES.forEach((stage, s) => {
+    for (const instrument of stage.instruments) {
+      spots.push({
+        id: spotId.instrument(s, instrument.kind),
+        kind: 'instrument',
+        hub: `stage-${s}`,
+        x: instrument.x,
+        z: instrument.z,
+        heading: instrument.heading,
+        reach: 1.4,
+        capacity: 1,
+        label: INSTRUMENT_LABEL[instrument.kind],
+        instrument: instrument.kind,
+        // 피아노와 북은 앉아서, 기타와 종은 서서 연주한다
+        seatHeight: instrument.kind === 'piano' || instrument.kind === 'drum' ? 0.34 : undefined,
+      })
+    }
+  })
   return spots
 }
 
 export const SPOTS: Spot[] = buildSpots()
 
+const SPOT_BY_ID = new Map(SPOTS.map((spot) => [spot.id, spot]))
+
 export function getSpot(id: string | null | undefined): Spot | undefined {
-  return id ? SPOTS.find((s) => s.id === id) : undefined
+  return id ? SPOT_BY_ID.get(id) : undefined
+}
+
+/** 한 거점에 딸린 자리들의 이름 (그 거점에 모인 사람 수를 세는 데 쓴다) */
+export function spotIdsOfHub(hub: string): string[] {
+  return SPOTS.filter((spot) => spot.hub === hub).map((spot) => spot.id)
+}
+
+/** 큰 트리가 길을 막는 반지름(m): 맨 아래 가지의 너비 */
+export function bigTreeRadius(tree: BigTreePlace): number {
+  return tree.height * 0.24
 }
 
 /** 통과할 수 없는 거점의 물건들 (둥근 장애물) */
 export function hubObstacles(): { x: number; z: number; radius: number }[] {
   const list: { x: number; z: number; radius: number }[] = []
-  list.push({ ...BONFIRE, radius: 0.85 })
-  list.push({ ...BONFIRE_SNOWMAN, radius: 0.5 })
-  list.push({ ...STOVE, radius: 0.5 })
+  for (const tree of BIG_TREES) list.push({ x: tree.x, z: tree.z, radius: bigTreeRadius(tree) })
+  for (const fire of BONFIRES) {
+    list.push({ x: fire.x, z: fire.z, radius: 0.85 })
+    if (fire.snowman) list.push({ ...fire.snowman, radius: 0.5 })
+  }
+  for (const stove of STOVES) list.push({ ...stove, radius: 0.5 })
   for (const bench of BENCHES) {
     const sideX = Math.cos(bench.heading)
     const sideZ = -Math.sin(bench.heading)
@@ -221,29 +418,35 @@ export function hubObstacles(): { x: number; z: number; radius: number }[] {
     const sideZ = -Math.sin(stall.heading)
     for (const offset of [-0.9, 0, 0.9]) list.push({ x: stall.x + sideX * offset, z: stall.z + sideZ * offset, radius: 0.8 })
   }
-  list.push({ x: TABLE.x, z: TABLE.z, radius: 0.55 })
-  list.push({ x: TABLE.x + Math.sin(TABLE.heading) * 0.6, z: TABLE.z + Math.cos(TABLE.heading) * 0.6, radius: 0.5 })
-  list.push({ x: TABLE.x - Math.sin(TABLE.heading) * 0.6, z: TABLE.z - Math.cos(TABLE.heading) * 0.6, radius: 0.5 })
-  for (const instrument of INSTRUMENTS) {
-    // 악기는 연주자 자리의 바로 앞에 있다
-    list.push({
-      x: instrument.x + Math.sin(instrument.heading) * 0.75,
-      z: instrument.z + Math.cos(instrument.heading) * 0.75,
-      radius: 0.42,
-    })
+  for (const table of TABLES) {
+    list.push({ x: table.x, z: table.z, radius: 0.55 })
+    list.push({ x: table.x + Math.sin(table.heading) * 0.6, z: table.z + Math.cos(table.heading) * 0.6, radius: 0.5 })
+    list.push({ x: table.x - Math.sin(table.heading) * 0.6, z: table.z - Math.cos(table.heading) * 0.6, radius: 0.5 })
   }
-  // 합주 자리 뒤의 조명 기둥
-  list.push({ x: STAGE.x - Math.sin(STAGE.heading) * 2.6, z: STAGE.z - Math.cos(STAGE.heading) * 2.6, radius: 0.2 })
+  for (const stage of STAGES) {
+    for (const instrument of stage.instruments) {
+      // 악기는 연주자 자리의 바로 앞에 있다
+      list.push({
+        x: instrument.x + Math.sin(instrument.heading) * 0.75,
+        z: instrument.z + Math.cos(instrument.heading) * 0.75,
+        radius: 0.42,
+      })
+    }
+    list.push({ ...stage.pole, radius: 0.2 })
+  }
   return list
 }
 
-/** 다른 장식이 들어오면 안 되는 거점의 둘레 */
+/** 다른 장식(가로등, 나무, 가게 앞 소품)이 들어오면 안 되는 거점의 둘레 */
 export function hubClearZones(): { x: number; z: number; radius: number }[] {
   return [
-    { ...BONFIRE, radius: 5 },
-    { x: -21.5, z: 14.5, radius: 8.5 },
-    { ...STOVE, radius: 3 },
-    { x: STAGE.x, z: STAGE.z, radius: 5.5 },
+    ...BIG_TREES.map((tree) => ({ x: tree.x, z: tree.z, radius: bigTreeRadius(tree) + 3.5 })),
+    ...BONFIRES.map((fire) => ({ x: fire.x, z: fire.z, radius: 5 })),
+    ...STALL_GROUPS.map((group) => ({ x: group.x, z: group.z, radius: 4 + group.count * 1.6 })),
+    ...STOVES.map((stove) => ({ ...stove, radius: 3 })),
+    ...TABLES.map((table) => ({ x: table.x, z: table.z, radius: 2.5 })),
+    ...STAGES.map((stage) => ({ x: stage.x, z: stage.z, radius: stage.layout === 'arc' ? 5.5 : 5 })),
     ...BENCHES.map((b) => ({ x: b.x, z: b.z, radius: 2 })),
+    ...HUB_DECOR.map((d) => ({ x: d.x, z: d.z, radius: 1.5 })),
   ]
 }

@@ -2,16 +2,19 @@
  * 대형 크리스마스 트리: 이 공간의 상징.
  * 여러 층으로 쌓은 나무에 색색 전구, 반짝이는 장식 구슬, 금빛 띠, 꼭대기의 큰 별, 밑동의 선물 상자가 달려 있다.
  * 전부 코드로 만든 도형이다. 나중에 트리 모델 파일을 구하면 이 부품만 바꿔 끼우면 된다.
+ * 어디에 몇 그루를 세울지는 world/places.ts의 BIG_TREES가 정한다. 작은 트리는 전구와 장식의 수도 줄어든다.
  */
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Color, MathUtils, MeshStandardMaterial, Object3D, type InstancedMesh, type Mesh, type MeshBasicMaterial } from 'three'
 import { groundHeight } from '../../world/walkArea'
 import { audioEngine } from '../../audio/audioEngine'
-import { TREE_HEIGHT, TREE_POSITION, seededRandom } from '../layout'
+import { BIG_TREES, type BigTreePlace } from '../../world/places'
+import { world } from '../../world/worldState'
+import { seededRandom } from '../layout'
 import { addSnow } from '../snowMaterial'
 import { treeLight } from '../treeLight'
-import { setSpot, SPOT } from '../warmLight'
+import { requestSpot } from '../warmLight'
 import { GlowPoints, type GlowPoint } from './GlowPoints'
 
 /** 나무를 이루는 층의 수 */
@@ -40,9 +43,15 @@ const BULB_COLORS: [number, number, number][] = [
 const ORNAMENT_COLORS = ['#e2a62e', '#e2a62e', '#f0c355', '#c9902a', '#d8343a', '#b02a30', '#f0ece2']
 const PRESENT_COLORS = ['#c8343a', '#2f8f6b', '#e9b23c', '#3f6fd0', '#f0ece2', '#b0528f']
 
-export function ChristmasTree() {
-  const [x, z] = TREE_POSITION
-  const H = TREE_HEIGHT
+/** 가장 큰 트리의 높이. 다른 트리의 전구 수와 빛의 크기를 이 높이에 견주어 줄인다 */
+const FULL_HEIGHT = 15
+
+function BigTree({ place, index }: { place: BigTreePlace; index: number }) {
+  const { x, z } = place
+  const H = place.height
+  // 높이의 비율과, 겉넓이의 비율(전구와 구슬의 수에 쓴다)
+  const k = H / FULL_HEIGHT
+  const k2 = k * k
   const trunkTop = H * 0.1
   const ornaments = useRef<InstancedMesh>(null)
   const presents = useRef<InstancedMesh>(null)
@@ -100,10 +109,10 @@ export function ChristmasTree() {
   }, [H, trunkTop])
 
   const { bulbs, glows, ornamentSpots } = useMemo(() => {
-    const rand = seededRandom(2412)
+    const rand = seededRandom(2412 + index * 97)
     const bulbs: GlowPoint[] = []
     // 전구 줄: 나선으로 여러 바퀴 감는다.
-    const count = 460
+    const count = Math.round(460 * k2)
     for (let i = 0; i < count; i++) {
       const f = i / count
       const radius = radiusAt(f, H) * 1.02
@@ -120,8 +129,9 @@ export function ChristmasTree() {
       })
     }
     // 금빛 띠: 전구와 반대 방향으로 감기는 촘촘한 작은 불빛
-    for (let i = 0; i < 320; i++) {
-      const f = i / 320
+    const bandCount = Math.round(320 * k2)
+    for (let i = 0; i < bandCount; i++) {
+      const f = i / bandCount
       const radius = radiusAt(f, H) * 1.05
       const angle = -f * Math.PI * 2 * 6 + 1.3
       bulbs.push({
@@ -133,7 +143,8 @@ export function ChristmasTree() {
     }
     // 장식 구슬 자리
     const ornamentSpots: { position: [number, number, number]; scale: number; color: string }[] = []
-    for (let i = 0; i < 210; i++) {
+    const ornamentCount = Math.round(210 * k2)
+    for (let i = 0; i < ornamentCount; i++) {
       const f = Math.pow(rand(), 0.8) * 0.94
       const radius = radiusAt(f, H) * 1.0
       const angle = rand() * Math.PI * 2
@@ -145,19 +156,20 @@ export function ChristmasTree() {
     }
     // 별의 빛 번짐과, 나무 전체를 감싸는 은은한 빛
     const glows: GlowPoint[] = [
-      { position: [0, H + 0.9, 0], color: [1.0, 0.86, 0.5], size: 13, order: 0.75 },
-      { position: [0, H * 0.55, 0], color: [1.0, 0.7, 0.36], size: 30, order: 0.4 },
-      { position: [0, H * 0.2, 0], color: [1.0, 0.68, 0.34], size: 22, order: 0.3 },
+      { position: [0, H + 0.9 * k, 0], color: [1.0, 0.86, 0.5], size: 13 * k, order: 0.75 },
+      { position: [0, H * 0.55, 0], color: [1.0, 0.7, 0.36], size: 30 * k, order: 0.4 },
+      { position: [0, H * 0.2, 0], color: [1.0, 0.68, 0.34], size: 22 * k, order: 0.3 },
     ]
     return { bulbs, glows, ornamentSpots }
-  }, [H, trunkTop])
+  }, [H, trunkTop, index, k, k2])
 
   // 선물 상자: 밑동 둘레에 흩어 놓는다.
   const presentSpots = useMemo(() => {
-    const rand = seededRandom(77)
+    const rand = seededRandom(77 + index * 31)
     const list: { position: [number, number, number]; size: [number, number, number]; turn: number; color: string }[] = []
-    for (let i = 0; i < 16; i++) {
-      const angle = (i / 16) * Math.PI * 2 + rand() * 0.3
+    const presentCount = Math.max(Math.round(16 * k), 6)
+    for (let i = 0; i < presentCount; i++) {
+      const angle = (i / presentCount) * Math.PI * 2 + rand() * 0.3
       const distance = H * 0.2 + rand() * 1.6
       const w = 0.5 + rand() * 0.7
       const h = 0.4 + rand() * 0.6
@@ -169,7 +181,7 @@ export function ChristmasTree() {
       })
     }
     return list
-  }, [H])
+  }, [H, index, k])
 
   useLayoutEffect(() => {
     const dummy = new Object3D()
@@ -206,8 +218,8 @@ export function ChristmasTree() {
     // 트리의 불은 가로등과 따로 움직인다(treeLight.ts): 초저녁의 맨 마지막에 아래에서 위로 한꺼번에 켜진다.
     const level = treeLight.level
     const boost = treeLight.boost
-    // 켜지는 순간 작은 종소리가 난다.
-    if (treeLight.justLit) audioEngine.chime()
+    // 켜지는 순간 작은 종소리가 난다(여러 그루가 함께 켜지므로, 나와 가장 가까운 트리만 소리를 낸다).
+    if (treeLight.justLit && isNearestTree(index)) audioEngine.chime()
     const on = MathUtils.smoothstep(level, 0.15, 0.85) * boost
     // 밤에 나무가 검은 덩어리로 보이지 않게, 전구 빛을 받은 것처럼 살짝 빛나게 한다.
     leaves.emissiveIntensity = on * 0.22
@@ -222,7 +234,7 @@ export function ChristmasTree() {
     }
     // 트리의 불빛이 주변 눈과 벽, 사람을 물들인다. 숨 쉬듯 아주 천천히 밝아졌다 어두워진다.
     const breathe = 1 + Math.sin(state.clock.elapsedTime * 0.9) * 0.05
-    setSpot(SPOT.tree, x, groundHeight(x, z) + H * 0.4, z, 34, treeGlow, on * 1.25 * breathe)
+    requestSpot(x, groundHeight(x, z) + H * 0.4, z, 34 * k, treeGlow, on * 1.25 * breathe)
   })
 
   return (
@@ -254,7 +266,7 @@ export function ChristmasTree() {
       </instancedMesh>
 
       {/* 꼭대기의 별: 뾰족한 도형 둘을 엇갈려 겹쳤다 */}
-      <group position={[0, H + 0.9, 0]}>
+      <group position={[0, H + 0.9 * k, 0]} scale={Math.pow(k, 0.8)}>
         <mesh ref={star}>
           <octahedronGeometry args={[1.15, 0]} />
           <meshBasicMaterial ref={starMaterial} />
@@ -268,5 +280,32 @@ export function ChristmasTree() {
       <GlowPoints points={bulbs} intensity={1.15} twinkle={0.35} breathe={0.2} core={0.45} snowSpread={1.0} level={treeLevel} gain={treeGain} />
       <GlowPoints points={glows} intensity={0.1} twinkle={0.1} core={0.08} snowSpread={0.5} level={treeLevel} gain={treeGain} />
     </group>
+  )
+}
+
+/** 내 캐릭터에게 가장 가까운 큰 트리인지 */
+function isNearestTree(index: number): boolean {
+  const me = world.getLocalCharacter()
+  if (!me) return index === 0
+  let best = 0
+  let bestDistance = Infinity
+  BIG_TREES.forEach((tree, i) => {
+    const d = Math.hypot(tree.x - me.x, tree.z - me.z)
+    if (d < bestDistance) {
+      bestDistance = d
+      best = i
+    }
+  })
+  return best === index
+}
+
+/** 큰 트리 전부 */
+export function ChristmasTree() {
+  return (
+    <>
+      {BIG_TREES.map((place, i) => (
+        <BigTree key={i} place={place} index={i} />
+      ))}
+    </>
   )
 }

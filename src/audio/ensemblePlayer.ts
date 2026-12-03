@@ -2,11 +2,12 @@
  * 거리 합주의 소리. 음원 파일 없이, 악보(world/ensemble.ts)의 음표를 코드로 소리 낸다.
  *
  * 누군가 악기 앞에서 연주하고 있으면 그 악기의 파트만 들린다. 여럿이 모이면 합주가 된다.
+ * 합주 자리가 여러 곳이면 자리마다 따로 소리를 낸다(같은 시계를 쓰므로 곡과 박자는 어디서나 같다).
  * 박자는 모두가 함께 쓰는 시계에서 나오므로, 조금 앞의 음표를 미리 예약해 두는 방식으로 정확히 맞춘다.
  */
 import { listCharacters } from '../world/characters'
 import { ensembleTimeAt, type NoteEvent } from '../world/ensemble'
-import { INSTRUMENTS, STAGE, type InstrumentKind } from '../world/places'
+import { getSpot, STAGES, type InstrumentKind } from '../world/places'
 import { worldNow } from '../world/time'
 
 /** 이만큼(밀리초) 앞의 음표까지 미리 예약한다 */
@@ -119,13 +120,17 @@ export interface EnsemblePlayer {
 }
 
 export function createEnsemblePlayer(ctx: AudioContext, output: AudioNode): EnsemblePlayer {
-  const bus = ctx.createGain()
-  bus.gain.value = 0
-  // 멀리서 들을 때는 높은 소리가 깎여 아련하게 들린다.
-  const distance = ctx.createBiquadFilter()
-  distance.type = 'lowpass'
-  distance.frequency.value = 16000
-  bus.connect(distance).connect(output)
+  // 합주 자리마다 소리의 길을 따로 둔다: 크기 → (거리에 따른) 필터 → 출력
+  const buses = STAGES.map(() => {
+    const bus = ctx.createGain()
+    bus.gain.value = 0
+    // 멀리서 들을 때는 높은 소리가 깎여 아련하게 들린다.
+    const distance = ctx.createBiquadFilter()
+    distance.type = 'lowpass'
+    distance.frequency.value = 16000
+    bus.connect(distance).connect(output)
+    return { bus, distance, active: new Set<InstrumentKind>(), volume: 0 }
+  })
 
   /** 여기까지의 음표는 이미 예약했다 (실제 시각, 밀리초) */
   let scheduledUntilMs = 0
@@ -133,22 +138,27 @@ export function createEnsemblePlayer(ctx: AudioContext, output: AudioNode): Ense
 
   return {
     update(listenerX, listenerZ) {
-      // 지금 누가 어떤 악기를 연주하고 있는지
-      const active = new Set<InstrumentKind>()
+      // 지금 누가 어느 자리에서 어떤 악기를 연주하고 있는지
+      for (const b of buses) b.active.clear()
       for (const c of listCharacters()) {
-        const spot = c.spotId?.startsWith('play-') ? INSTRUMENTS.find((i) => `play-${i.kind}` === c.spotId) : null
-        if (spot) active.add(spot.kind)
+        const spot = getSpot(c.spotId)
+        if (!spot?.instrument) continue
+        const stage = Number(spot.hub.split('-')[1])
+        buses[stage]?.active.add(spot.instrument)
       }
-      const d = Math.hypot(listenerX - STAGE.x, listenerZ - STAGE.z)
-      const near = Math.max(1 - d / ENSEMBLE_RANGE, 0)
-      const volume = active.size > 0 ? near * near : 0
-      heard = volume
-      bus.gain.setTargetAtTime(volume, ctx.currentTime, 0.2)
-      distance.frequency.setTargetAtTime(900 + 15000 * Math.pow(near, 2.5), ctx.currentTime, 0.3)
+      heard = 0
+      buses.forEach((b, s) => {
+        const d = Math.hypot(listenerX - STAGES[s].x, listenerZ - STAGES[s].z)
+        const near = Math.max(1 - d / ENSEMBLE_RANGE, 0)
+        b.volume = b.active.size > 0 ? near * near : 0
+        heard = Math.max(heard, b.volume)
+        b.bus.gain.setTargetAtTime(b.volume, ctx.currentTime, 0.2)
+        b.distance.frequency.setTargetAtTime(900 + 15000 * Math.pow(near, 2.5), ctx.currentTime, 0.3)
+      })
 
       const nowMs = worldNow()
       const untilMs = nowMs + LOOKAHEAD_MS
-      if (active.size === 0 || volume < 0.002) {
+      if (heard < 0.002) {
         scheduledUntilMs = untilMs
         return
       }
@@ -157,11 +167,14 @@ export function createEnsemblePlayer(ctx: AudioContext, output: AudioNode): Ense
       const time = ensembleTimeAt(fromMs)
       const fromBeat = time.beat
       const toBeat = fromBeat + (untilMs - fromMs) / time.beatMs
-      for (const part of active) {
-        for (const event of time.song.parts[part]) {
-          if (event.beat < fromBeat || event.beat >= toBeat) continue
-          const atMs = time.songStartMs + event.beat * time.beatMs
-          playNote(ctx, bus, part, event, ctx.currentTime + Math.max(atMs - nowMs, 0) / 1000, time.beatMs / 1000)
+      for (const b of buses) {
+        if (b.volume < 0.002) continue
+        for (const part of b.active) {
+          for (const event of time.song.parts[part]) {
+            if (event.beat < fromBeat || event.beat >= toBeat) continue
+            const atMs = time.songStartMs + event.beat * time.beatMs
+            playNote(ctx, b.bus, part, event, ctx.currentTime + Math.max(atMs - nowMs, 0) / 1000, time.beatMs / 1000)
+          }
         }
       }
       scheduledUntilMs = untilMs
