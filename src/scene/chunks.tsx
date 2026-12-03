@@ -7,7 +7,7 @@
 import { useRef, type ReactNode } from 'react'
 import { useFrame } from '@react-three/fiber'
 import type { Group } from 'three'
-import { world } from '../world/worldState'
+import { viewPoint } from '../world/viewPoint'
 
 /** 칸의 한 변(m) */
 export const CHUNK_SIZE = 110
@@ -44,8 +44,8 @@ export function splitIntoChunks<T extends { x: number; z: number }>(items: reado
 export function NearChunk({ x, z, size = CHUNK_SIZE, children }: { x: number; z: number; size?: number; children: ReactNode }) {
   const group = useRef<Group>(null)
   useFrame(() => {
-    const me = world.getLocalCharacter()
-    if (!group.current || !me) return
+    const me = viewPoint
+    if (!group.current) return
     // 칸의 가장자리까지의 거리 (칸 안에 있으면 0)
     const dx = Math.max(Math.abs(me.x - x) - size / 2, 0)
     const dz = Math.max(Math.abs(me.z - z) - size / 2, 0)

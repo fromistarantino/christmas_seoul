@@ -13,12 +13,13 @@
  *   Q / E / F    손 흔들기 / 인사 / 눈사람 만들기
  *   R            3초 동안 웃기
  *   스페이스      가까운 자리 쓰기 (앉기, 손 쬐기, 음식 받기, 연주하기) / 일어나기
+ *   V            관리자만: 날아다니기 켜고 끄기 (나는 동안 E 위로, Q 아래로, Shift 빠르게, 스페이스 내려서기)
  */
 
 /** 키 하나로 하는 행동 */
-export type Action = 'wave' | 'bow' | 'smile' | 'build' | 'use'
+export type Action = 'wave' | 'bow' | 'smile' | 'build' | 'use' | 'fly'
 
-const ACTION_KEYS: Record<string, Action> = { KeyQ: 'wave', KeyE: 'bow', KeyR: 'smile', KeyF: 'build', Space: 'use' }
+const ACTION_KEYS: Record<string, Action> = { KeyQ: 'wave', KeyE: 'bow', KeyR: 'smile', KeyF: 'build', Space: 'use', KeyV: 'fly' }
 
 /** 지금 눌려 있는 키. 한글 입력 상태에서도 동작하도록 글자가 아닌 '키의 자리'로 구분한다. */
 const pressed = new Set<string>()
@@ -119,7 +120,7 @@ const CLICK_MAX_MS = 500
 const HANDLED_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-  'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'Space',
+  'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyV', 'Space',
   'ShiftLeft', 'ShiftRight',
   'Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract',
 ])
@@ -267,6 +268,11 @@ export const input = {
     } catch {
       // 기억하지 못해도 이번 방문 동안은 고른 대로 동작한다.
     }
+  },
+
+  /** 날아다닐 때 오르내리려는 방향: 위로(+1, E) / 아래로(-1, Q) */
+  getLift(): number {
+    return (pressed.has('KeyE') ? 1 : 0) - (pressed.has('KeyQ') ? 1 : 0)
   },
 
   /** 달리기 키(Shift)를 누르고 있는지 */

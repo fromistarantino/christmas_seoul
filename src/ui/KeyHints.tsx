@@ -1,7 +1,8 @@
 /**
  * 화면 아래의 작은 조작 안내.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { flyMode } from '../admin/flyMode'
 import { getLastBlock } from '../world/walkArea'
 import { world } from '../world/worldState'
 
@@ -24,16 +25,30 @@ const HINTS: Hint[] = [
   { keys: ['?'], label: '도움말' },
 ]
 
+/** 관리자가 날아다니는 동안의 안내 */
+const FLY_HINTS: Hint[] = [
+  { keys: ['W', 'A', 'S', 'D'], label: '날기' },
+  { keys: ['E'], label: '위로' },
+  { keys: ['Q'], label: '아래로' },
+  { keys: ['Shift'], label: '빠르게' },
+  { keys: ['스페이스'], label: '여기에 내려서기' },
+  { keys: ['V'], label: '캐릭터로 돌아가기' },
+]
+
 /** 자리를 쓰고 있을 때, 다시 누르면 무엇을 하게 되는지 */
 const LEAVE_LABEL = { seat: '일어나기', warm: '그만 쬐기', instrument: '연주 그만하기', stall: '', pose: '자리에서 나오기' } as const
 
 export function KeyHints() {
+  // 관리자가 날아다니는 동안에는 나는 법을 알려 준다.
+  const flying = useSyncExternalStore(flyMode.subscribe, flyMode.isOn)
+  const [flyNote, setFlyNote] = useState('')
   // 눈이 그친 지 오래되면 눈사람 안내가 흐려진다.
   const [canBuild, setCanBuild] = useState(true)
   // 가까이에 쓸 수 있는 자리가 있으면 그 안내가 뜬다(앉기, 손 쬐기, 음식 받기, 연주하기).
   const [spotLabel, setSpotLabel] = useState('')
   useEffect(() => {
     const id = window.setInterval(() => {
+      setFlyNote(flyMode.getNote())
       setCanBuild(world.canBuildSnowman())
       const using = world.getLocalSpot()
       const near = using ? null : world.getNearbyUse()
@@ -50,6 +65,19 @@ export function KeyHints() {
     return () => window.clearInterval(id)
   }, [])
 
+  if (flying) {
+    return (
+      <>
+        {flyNote && (
+          <div className="spot-hint" aria-live="polite">
+            {flyNote}
+          </div>
+        )}
+        <KeyHintBar hints={FLY_HINTS} canBuild />
+      </>
+    )
+  }
+
   return (
     <>
       {spotLabel && (
@@ -58,15 +86,15 @@ export function KeyHints() {
           {spotLabel}
         </div>
       )}
-      <KeyHintBar canBuild={canBuild} />
+      <KeyHintBar hints={HINTS} canBuild={canBuild} />
     </>
   )
 }
 
-function KeyHintBar({ canBuild }: { canBuild: boolean }) {
+function KeyHintBar({ hints, canBuild }: { hints: Hint[]; canBuild: boolean }) {
   return (
     <div className="key-hints" aria-label="조작 안내">
-      {HINTS.map((hint) => (
+      {hints.map((hint) => (
         <span
           className={hint.needsSnow && !canBuild ? 'key-hint key-hint-off' : 'key-hint'}
           key={hint.label}

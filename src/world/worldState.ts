@@ -321,6 +321,21 @@ export const world = {
     remote.reportMove(x, z, heading)
   },
 
+  /** 관리자가 날아다니다 내려설 때: 내 캐릭터를 먼 자리로 한 번에 옮긴다. */
+  jumpLocalCharacter(x: number, z: number, heading: number) {
+    const me = getCharacter(LOCAL_ID)
+    if (!me) return
+    me.x = x
+    me.z = z
+    me.heading = heading
+    remote.reportJump(x, z, heading)
+  },
+
+  /** 지금 서버가 관리자의 먼 자리 옮기기를 받아 주는지 (혼자 접속했을 때는 언제나 된다) */
+  allowsAdminJump(): boolean {
+    return remote.allowsAdminJump()
+  },
+
   /** 서버가 내 위치를 고쳐 주었으면 그 자리를 돌려준다(한 번만). 내 캐릭터가 매 프레임 확인한다. */
   consumeCorrection(): { x: number; z: number } | null {
     const taken = correction

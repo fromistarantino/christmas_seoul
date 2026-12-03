@@ -14,6 +14,7 @@ import { world } from '../../world/worldState'
 import { env } from '../env'
 import { addSnow } from '../snowMaterial'
 import { requestSpot } from '../warmLight'
+import { viewPoint } from '../../world/viewPoint'
 
 /** 상자의 색들: 자리마다 번갈아 쓴다 [상자, 리본] */
 const COLORS: [string, string][] = [
@@ -48,8 +49,8 @@ function GiftBox({ index }: { index: number }) {
   }, [boxColor, ribbonColor])
 
   useFrame((state) => {
-    const me = world.getLocalCharacter()
-    if (!root.current || !me) return
+    const me = viewPoint
+    if (!root.current) return
     const distance = Math.hypot(me.x - x, me.z - z)
     root.current.visible = distance < SHOW_WITHIN
     if (!root.current.visible) return

@@ -31,10 +31,10 @@ import type { CharacterState } from '../../world/characters'
 import { BIKE_RACK, BIKE_RACKS, type BikeRackPlace } from '../../world/places'
 import { worldNow } from '../../world/time'
 import { groundHeight } from '../../world/walkArea'
-import { world } from '../../world/worldState'
 import { env } from '../env'
 import { addSnow } from '../snowMaterial'
 import { requestSpot } from '../warmLight'
+import { viewPoint } from '../../world/viewPoint'
 
 type BikeKind = 'solo' | 'tandem'
 type MaterialKey = 'frame' | 'tire' | 'metal' | 'saddle' | 'basket' | 'lamp'
@@ -355,8 +355,8 @@ function BikeRack({ rack }: { rack: BikeRackPlace }) {
   )
 
   useFrame(() => {
-    const me = world.getLocalCharacter()
-    if (!root.current || !me) return
+    const me = viewPoint
+    if (!root.current) return
     root.current.visible = Math.hypot(me.x - rack.x, me.z - rack.z) < SHOW_WITHIN
     if (!root.current.visible) return
     // 밤에는 안내판이 은은하게 빛나서 멀리서도 찾을 수 있다.

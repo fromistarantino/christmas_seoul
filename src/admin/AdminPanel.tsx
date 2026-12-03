@@ -1,5 +1,5 @@
 /**
- * 관리자 패널: 날씨, 시간, 음악을 바꾼다.
+ * 관리자 패널: 날씨, 시간, 음악을 바꾸고, 맵을 날아다니며 확인한다.
  * 주소 뒤에 ?admin=1 을 붙이면 열린다.
  *  - 혼자 접속하는 테스트 버전: 바로 쓸 수 있다.
  *  - 동시 접속 버전: 비밀번호를 물어보고, 서버가 맞다고 한 사람에게만 열어 준다.
@@ -17,11 +17,9 @@ import {
   formatClock,
 } from '../world/clock'
 import { world, type SnowLevel } from '../world/worldState'
+import { flyMode, isAdminMode } from './flyMode'
 
-/** 주소에 ?admin=1 이 붙어 있는지 */
-export function isAdminMode(): boolean {
-  return new URLSearchParams(window.location.search).get('admin') === '1'
-}
+export { isAdminMode }
 
 const SNOW_OPTIONS: { level: SnowLevel; label: string }[] = [
   { level: 'none', label: '그침' },
@@ -41,12 +39,17 @@ export function AdminPanel() {
   // 날씨나 시간 고정 여부가 바뀌면 다시 그린다.
   useSyncExternalStore(world.subscribe, world.getVersion)
   const sound = useSyncExternalStore(audioEngine.subscribe, audioEngine.getState)
+  const flying = useSyncExternalStore(flyMode.subscribe, flyMode.isOn)
   const [open, setOpen] = useState(true)
 
-  // 흐르는 시각을 1초에 네 번 읽어 화면에 보여 준다.
+  // 흐르는 시각과 지금 자리를 1초에 네 번 읽어 화면에 보여 준다.
   const [cycle, setCycle] = useState(() => world.getCycleSeconds())
+  const [place, setPlace] = useState('')
   useEffect(() => {
-    const id = window.setInterval(() => setCycle(world.getCycleSeconds()), 250)
+    const id = window.setInterval(() => {
+      setCycle(world.getCycleSeconds())
+      setPlace(placeText())
+    }, 250)
     return () => window.clearInterval(id)
   }, [])
 
@@ -90,6 +93,44 @@ export function AdminPanel() {
           접기
         </button>
       </header>
+
+      <section>
+        <h3>맵 둘러보기</h3>
+        <div className="admin-row">
+          <button
+            type="button"
+            className={flying ? 'admin-button is-active' : 'admin-button'}
+            onClick={(e) => {
+              flyMode.toggle()
+              // 버튼에 초점이 남아 있으면 스페이스가 이 버튼을 다시 누르므로 초점을 뗀다.
+              e.currentTarget.blur()
+            }}
+          >
+            {flying ? '날아다니기 끄기 (V)' : '날아다니기 (V)'}
+          </button>
+          {flying && (
+            <button
+              type="button"
+              className="admin-button"
+              onClick={(e) => {
+                flyMode.requestLanding()
+                e.currentTarget.blur()
+              }}
+            >
+              여기에 내려서기
+            </button>
+          )}
+        </div>
+        <p className="admin-clock admin-place">
+          {place}
+          <span>{flying ? '카메라의 자리' : '캐릭터의 자리'}</span>
+        </p>
+        <p className="admin-note">
+          {flying
+            ? 'W A S D로 날고, E와 Q로 오르내립니다. Shift를 누르면 빨라집니다. 캐릭터는 제자리에 서 있고, 스페이스를 누르면 카메라 아래로 옮겨 옵니다.'
+            : '카메라만 캐릭터에서 떨어져 날아다닙니다. 어색한 곳을 찾으면 위의 숫자(동서, 남북)를 알려 주세요.'}
+        </p>
+      </section>
 
       <section>
         <h3>날씨</h3>
@@ -195,6 +236,16 @@ export function AdminPanel() {
       </section>
     </aside>
   )
+}
+
+/** 지금 보고 있는 자리를 글자로: 날 때는 카메라, 아니면 캐릭터. 주소의 ?spawn= 에 넣는 값과 같은 좌표다. */
+function placeText(): string {
+  if (flyMode.isOn()) {
+    const at = flyMode.getPosition()
+    return `${at.x.toFixed(0)}, ${at.z.toFixed(0)} · 높이 ${at.y.toFixed(0)}m`
+  }
+  const me = world.getLocalCharacter()
+  return me ? `${me.x.toFixed(0)}, ${me.z.toFixed(0)}` : ''
 }
 
 /** 비밀번호를 묻는 칸. 입력한 값은 서버에 한 번 보내 확인할 뿐, 어디에도 저장하지 않는다. */

@@ -19,11 +19,11 @@ import {
   type HemisphereLight,
   type Sprite,
 } from 'three'
-import { world } from '../world/worldState'
 import { env } from './env'
 import { introExposure } from './intro'
 import { warmUniforms } from './warmLight'
 import { createDiscTexture, createGlowTexture, createMoonTexture } from './textures'
+import { viewPoint } from '../world/viewPoint'
 
 /** 해, 달, 별을 그리는 거리 (카메라가 볼 수 있는 한계 2000보다 안쪽) */
 const SKY_RADIUS = 900
@@ -301,15 +301,12 @@ export function Atmosphere() {
     if (keyLight.current) {
       const activeDir = sunDir.y >= moonDir.y ? sunDir : moonDir
       const height = MathUtils.smoothstep(activeDir.y, 0.0, 0.12)
-      // 그림자 범위는 내 캐릭터가 있는 곳을 따라간다.
-      const me = world.getCharacters().find((c) => c.isLocal)
-      if (me) {
-        const tx = Math.round(me.x / SHADOW_SNAP) * SHADOW_SNAP
-        const tz = Math.round(me.z / SHADOW_SNAP) * SHADOW_SNAP
-        if (tx !== LIGHT_TARGET.x || tz !== LIGHT_TARGET.z) {
-          LIGHT_TARGET.set(tx, 0, tz)
-          gl.shadowMap.needsUpdate = true
-        }
+      // 그림자 범위는 보고 있는 자리(내 캐릭터, 날아다닐 때는 카메라)를 따라간다.
+      const tx = Math.round(viewPoint.x / SHADOW_SNAP) * SHADOW_SNAP
+      const tz = Math.round(viewPoint.z / SHADOW_SNAP) * SHADOW_SNAP
+      if (tx !== LIGHT_TARGET.x || tz !== LIGHT_TARGET.z) {
+        LIGHT_TARGET.set(tx, 0, tz)
+        gl.shadowMap.needsUpdate = true
       }
       keyLight.current.position.copy(activeDir).multiplyScalar(220).add(LIGHT_TARGET)
       keyLight.current.target.position.copy(LIGHT_TARGET)

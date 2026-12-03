@@ -10,12 +10,12 @@ import { Color, MathUtils, MeshStandardMaterial, Object3D, type InstancedMesh, t
 import { groundHeight } from '../../world/walkArea'
 import { audioEngine } from '../../audio/audioEngine'
 import { BIG_TREES, type BigTreePlace } from '../../world/places'
-import { world } from '../../world/worldState'
 import { seededRandom } from '../layout'
 import { addSnow } from '../snowMaterial'
 import { treeLight } from '../treeLight'
 import { requestSpot } from '../warmLight'
 import { GlowPoints, type GlowPoint } from './GlowPoints'
+import { viewPoint } from '../../world/viewPoint'
 
 /** 나무를 이루는 층의 수 */
 const TIER_COUNT = 7
@@ -285,8 +285,7 @@ function BigTree({ place, index }: { place: BigTreePlace; index: number }) {
 
 /** 내 캐릭터에게 가장 가까운 큰 트리인지 */
 function isNearestTree(index: number): boolean {
-  const me = world.getLocalCharacter()
-  if (!me) return index === 0
+  const me = viewPoint
   let best = 0
   let bestDistance = Infinity
   BIG_TREES.forEach((tree, i) => {

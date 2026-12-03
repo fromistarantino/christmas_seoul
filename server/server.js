@@ -45,8 +45,8 @@ const EVENT_SECONDS = 75
 const RUN_SPEED = 3.2
 /** 자전거를 탔을 때의 가장 빠른 속도(m/s). src/world/bikes.ts의 TANDEM_PAIR_SPEED */
 const BIKE_SPEED = 5.4
-/** 서버의 판 번호: 화면이 '무엇을 아는 서버인지' 가리는 데 쓴다 (2 = 자전거, 3 = 맵마다 다른 방) */
-const SERVER_VERSION = 3
+/** 서버의 판 번호: 화면이 '무엇을 아는 서버인지' 가리는 데 쓴다 (2 = 자전거, 3 = 맵마다 다른 방, 4 = 관리자가 날다가 내려서기) */
+const SERVER_VERSION = 4
 /** 웃기 키를 한 번 누르면 웃는 시간(초). src/world/characters.ts의 SMILE_SECONDS */
 const SMILE_SECONDS = 3
 /** 눈: src/world/worldState.ts와 같은 값 */
@@ -267,7 +267,9 @@ const handlers = {
     const jump = now < client.jumpAllowedUntil ? 4 : 0
     // 자전거를 타고 있으면 그만큼 더 빨리 갈 수 있다.
     const reach = (client.ride ? BIKE_SPEED : RUN_SPEED) * 1.4 * dt + 0.6 + jump
-    if (Math.hypot(x - client.x, z - client.z) > reach || !nearWalkable(client.room.map, x, z)) {
+    // 관리자는 맵을 확인하려고 날아다니다 먼 자리에 내려설 수 있다(걸을 수 있는 곳이어야 하는 것은 같다).
+    const adminJump = client.admin && message.jump === true
+    if ((!adminJump && Math.hypot(x - client.x, z - client.z) > reach) || !nearWalkable(client.room.map, x, z)) {
       if (allowEvery(client, 'correct', 500, now)) send(client, { type: 'correct', x: client.x, z: client.z })
       return
     }

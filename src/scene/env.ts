@@ -16,6 +16,7 @@ import { snowUniforms } from './snowMaterial'
 import { assignSpots, flushWarmMap, setWarmGroupLevel } from './warmLight'
 import { treeLight, updateTreeLight } from './treeLight'
 import { worldNow } from '../world/time'
+import { viewPoint } from '../world/viewPoint'
 
 export const env = {
   /** 하루 중 지금 시각(초) */
@@ -110,8 +111,8 @@ export function EnvDriver() {
     world.tick(Math.min(delta, 0.1))
     updateEnv()
     // 밝기가 바뀌는 빛(트리, 모닥불 등) 가운데 내 캐릭터에게 가까운 것을 골라 켠다.
-    const me = world.getLocalCharacter()
-    assignSpots(me?.x ?? 0, me?.z ?? 0)
+    const me = viewPoint
+    assignSpots(me.x, me.z)
     updateTreeLight(env.t, Math.min(delta, 0.1), env.lampLevel)
     // 길고양이: 심야에 더 활발하고, 모닥불이 환한 밤에는 불가로 모인다.
     world.tickCats(Math.min(delta, 0.1), env.mood.cats, env.lampLevel)

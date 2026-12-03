@@ -9,11 +9,11 @@ import { useFrame } from '@react-three/fiber'
 import { Color, MeshBasicMaterial, MeshStandardMaterial, type Group } from 'three'
 import { BUS_STOP, BUS_STOP_SHAPE, busStopPoint } from '../../world/places'
 import { groundHeight } from '../../world/walkArea'
-import { world } from '../../world/worldState'
 import { env } from '../env'
 import { ROAD_HEIGHT } from '../layout'
 import { addSnow } from '../snowMaterial'
 import { requestSpot } from '../warmLight'
+import { viewPoint } from '../../world/viewPoint'
 
 /** 이 거리(m) 안에서만 그린다 */
 const SHOW_WITHIN = 180
@@ -56,8 +56,8 @@ export function BusStop() {
   }, [])
 
   useFrame(() => {
-    const me = world.getLocalCharacter()
-    if (!root.current || !me) return
+    const me = viewPoint
+    if (!root.current) return
     root.current.visible = Math.hypot(me.x - BUS_STOP.x, me.z - BUS_STOP.z) < SHOW_WITHIN
     if (!root.current.visible) return
     // 낮: 어두운 유리색, 밤: 호박색 실내등 (1보다 큰 값은 블룸으로 번진다)

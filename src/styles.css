@@ -307,6 +307,12 @@ body,
   color: rgba(255, 255, 255, 0.65);
 }
 
+/* 지금 자리의 좌표 */
+.admin-place {
+  margin-top: 8px;
+  font-size: 15px;
+}
+
 .admin-slider {
   display: block;
   width: 100%;

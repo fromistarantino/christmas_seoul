@@ -31,6 +31,7 @@ import { Fire } from './Fire'
 import { GlowPoints, type GlowPoint } from './GlowPoints'
 import { PropModel } from './PropModel'
 import { Steam } from './Steam'
+import { viewPoint } from '../../world/viewPoint'
 
 /** 장면 공통 효과(눈, 따뜻한 빛)를 입힌 재질을 만든다 */
 function sceneMaterial(color: string, options: Parameters<typeof addSnow>[1] = {}, roughness = 0.9) {
@@ -56,8 +57,8 @@ const HIDE_BEYOND = 145
 function NearOnly({ x, z, children }: { x: number; z: number; children: ReactNode }) {
   const group = useRef<Group>(null)
   useFrame(() => {
-    const me = world.getLocalCharacter()
-    if (!group.current || !me) return
+    const me = viewPoint
+    if (!group.current) return
     const distance = Math.hypot(me.x - x, me.z - z)
     // 경계에서 깜빡이지 않게, 나타나는 거리와 사라지는 거리를 다르게 둔다.
     if (group.current.visible ? distance > HIDE_BEYOND : distance < SHOW_WITHIN) group.current.visible = !group.current.visible

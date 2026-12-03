@@ -15,6 +15,7 @@ import {
   type Mesh,
   type MeshBasicMaterial,
 } from 'three'
+import { flyMode } from '../admin/flyMode'
 import { audioEngine } from '../audio/audioEngine'
 import { Character, createMotion } from '../character/Character'
 import { createFeel, syncMotion } from '../character/motionFromState'
@@ -50,6 +51,7 @@ import {
   SPAWN_POINT,
   terrainAbove,
 } from '../world/walkArea'
+import { viewPoint } from '../world/viewPoint'
 import { world, type Interactable } from '../world/worldState'
 import { worldNow } from '../world/time'
 
@@ -82,6 +84,19 @@ const TILT_SPEED = 0.9
 /** 카메라 높낮이 각도의 한계 (라디안) */
 const PITCH_MIN = -0.34
 const PITCH_MAX = 1.15
+
+/** 관리자의 날아다니기: 빠르기(m/s), Shift를 눌렀을 때의 빠르기, 휠 한 칸에 나아가는 거리의 배율 */
+const FLY_SPEED = 14
+const FLY_FAST_SPEED = 55
+const FLY_WHEEL = 45
+/** 날 때 올려다보고 내려다볼 수 있는 한계 (라디안): 거의 똑바로 위아래까지 */
+const FLY_PITCH_LIMIT = 1.5
+/** 날 수 있는 높이의 범위(m)와, 맵 가운데에서 벗어날 수 있는 거리(m) */
+const FLY_HEIGHT_MIN = -6.5
+const FLY_HEIGHT_MAX = 600
+const FLY_RANGE = 1500
+/** 날 때 땅에서 띄워 두는 높이(m) */
+const FLY_CLEARANCE = 0.8
 
 /** 자전거의 앞등이 길에 드리우는 빛의 색 */
 const BIKE_LAMP = new Color('#ffe2b0')
@@ -152,6 +167,10 @@ export function Player() {
     /** 불꽃놀이가 시작될 때 시점을 들어 올리는 연출에 쓰는 값 */
     fireworksSeen: false,
     liftPitchUntil: 0,
+    /** 관리자의 날아다니기: 지난 장면에 날고 있었는지, 카메라의 자리, 내려다보는 각도 */
+    flying: false,
+    flyPosition: new Vector3(),
+    flyPitch: 0,
   })
   const scratch = useMemo(
     () => ({
@@ -192,18 +211,25 @@ export function Player() {
       noteBlock('server')
     }
 
-    // 1) 시점: 방향키나 드래그로 카메라가 캐릭터 둘레를 돈다.
+    // 관리자의 날아다니기: 켜는 순간, 지금 카메라가 있는 자리에서 날기 시작한다.
+    if (flyMode.isOn() && !flyMode.isAllowed()) flyMode.set(false)
+    const flying = flyMode.isOn()
+    if (flying && !s.flying) {
+      s.flyPosition.copy(camera.position)
+      s.flyPitch = s.cameraPitch
+    }
+    s.flying = flying
+
+    // 1) 시점: 방향키나 드래그로 카메라가 캐릭터 둘레를 돈다. (날 때는 카메라가 제자리에서 고개를 돌린다)
     const turn = input.getTurn(scratch.turn)
     const drag = input.consumeLook(scratch.look)
     s.cameraYaw -= turn.x * TURN_SPEED * dt + drag.x * LOOK_SENSITIVITY
-    s.cameraPitch = MathUtils.clamp(
-      s.cameraPitch - turn.y * TILT_SPEED * dt + drag.y * LOOK_SENSITIVITY,
-      PITCH_MIN,
-      PITCH_MAX,
-    )
-    // 줌: 휠, 두 손가락 벌리기, + 와 - 키. 한 번에 일정한 비율로 가까워지고 멀어진다.
+    const tilt = -turn.y * TILT_SPEED * dt + drag.y * LOOK_SENSITIVITY
+    if (flying) s.flyPitch = MathUtils.clamp(s.flyPitch + tilt, -FLY_PITCH_LIMIT, FLY_PITCH_LIMIT)
+    else s.cameraPitch = MathUtils.clamp(s.cameraPitch + tilt, PITCH_MIN, PITCH_MAX)
+    // 줌: 휠, 두 손가락 벌리기, + 와 - 키. 한 번에 일정한 비율로 가까워지고 멀어진다. (날 때는 보는 쪽으로 나아가고 물러난다)
     const zoomBy = input.consumeZoom() + input.getZoomHeld() * KEY_ZOOM_SPEED * dt
-    if (zoomBy !== 0) s.zoomGoal = MathUtils.clamp(s.zoomGoal * Math.exp(zoomBy), CAMERA_DISTANCE_MIN, CAMERA_DISTANCE_MAX)
+    if (zoomBy !== 0 && !flying) s.zoomGoal = MathUtils.clamp(s.zoomGoal * Math.exp(zoomBy), CAMERA_DISTANCE_MIN, CAMERA_DISTANCE_MAX)
     s.zoomShown = MathUtils.damp(s.zoomShown, s.zoomGoal, 9, dt)
     // 불꽃놀이가 시작되면 시점을 한 번 살짝 들어 하늘이 보이게 한다(그 뒤로는 마음대로 움직일 수 있다).
     const fireworks = world.isFireworksOn(now)
@@ -241,7 +267,13 @@ export function Player() {
 
     // 2) 몸짓 키와 자리 쓰기 키
     for (const action of input.consumeActions()) {
-      if (action === 'use') {
+      if (action === 'fly') {
+        // 관리자만: 날아다니기를 켜고 끈다(권한이 없으면 아무 일도 일어나지 않는다).
+        flyMode.toggle()
+      } else if (flying) {
+        // 나는 동안에는 Q와 E가 오르내리는 키다. 스페이스는 카메라 아래에 캐릭터를 내려놓는다.
+        if (action === 'use') flyMode.requestLanding()
+      } else if (action === 'use') {
         if (spot) {
           standUp()
           spot = null
@@ -275,6 +307,30 @@ export function Player() {
         world.gestureLocalCharacter(action)
       }
     }
+    // 날다가 내려서기: 카메라 아래에서 가장 가까운 걸을 수 있는 자리로 캐릭터를 옮기고, 날기를 끝낸다.
+    if (flying && flyMode.consumeLanding()) {
+      const landing = { x: s.flyPosition.x, z: s.flyPosition.z }
+      if (!world.allowsAdminJump()) {
+        flyMode.say('서버가 아직 예전 판이라 내려설 수 없어요 (V로 돌아갈 수 있어요)')
+      } else if (!snapToWalkable(landing, BODY_RADIUS)) {
+        flyMode.say('이 아래에는 걸을 수 있는 자리가 없어요')
+      } else {
+        if (spot) {
+          world.leaveLocalSpot()
+          spot = null
+        }
+        if (me?.ride) dismount()
+        s.position.set(landing.x, groundHeight(landing.x, landing.z), landing.z)
+        s.goal = null
+        s.path = []
+        s.useOnArrival = null
+        s.cameraTarget.set(landing.x, s.position.y + CAMERA_TARGET_HEIGHT, landing.z)
+        s.cameraPitch = MathUtils.clamp(s.flyPitch, PITCH_MIN, PITCH_MAX)
+        world.jumpLocalCharacter(landing.x, landing.z, s.heading)
+        flyMode.set(false)
+      }
+    }
+
     // 앉아 있거나 연주하는 동안은 그 자리에 머문다. 걸으려 하면 일어난다.
     const seated = !!spot && spot.kind !== 'warm'
 
@@ -302,7 +358,7 @@ export function Player() {
     }
 
     // 3) 땅을 클릭하면 그 자리가 목적지가 된다.
-    if (input.consumeClick(scratch.click) && !busy && !passenger) {
+    if (input.consumeClick(scratch.click) && !busy && !passenger && !flying) {
       // 빠르게 두 번 클릭하면 그 자리까지 달려간다.
       const clickedAt = performance.now()
       s.runToGoal = clickedAt - s.lastClickMs < DOUBLE_CLICK_MS
@@ -353,7 +409,21 @@ export function Player() {
     const move = input.getMove(scratch.move)
     let dirX = 0
     let dirZ = 0
-    if (!busy && !passenger && (move.x !== 0 || move.y !== 0)) {
+    if (flying) {
+      // 날아다니기: W와 S는 보는 쪽으로(위아래까지) 나아가고 물러난다. A와 D는 옆으로, E와 Q는 곧게 위아래로 간다.
+      const flat = Math.cos(s.flyPitch)
+      const lookX = -Math.sin(s.cameraYaw) * flat
+      const lookY = -Math.sin(s.flyPitch)
+      const lookZ = -Math.cos(s.cameraYaw) * flat
+      const step = (input.isRunHeld() ? FLY_FAST_SPEED : FLY_SPEED) * dt
+      const ahead = move.y * step - zoomBy * FLY_WHEEL
+      const fly = s.flyPosition
+      fly.x = MathUtils.clamp(fly.x + lookX * ahead + Math.cos(s.cameraYaw) * move.x * step, -FLY_RANGE, FLY_RANGE)
+      fly.z = MathUtils.clamp(fly.z + lookZ * ahead - Math.sin(s.cameraYaw) * move.x * step, -FLY_RANGE, FLY_RANGE)
+      fly.y = MathUtils.clamp(fly.y + lookY * ahead + input.getLift() * step, FLY_HEIGHT_MIN, FLY_HEIGHT_MAX)
+      // 땅속으로는 들어가지 않는다(건물 속은 지나갈 수 있다).
+      if (terrainAbove(fly.x, fly.z, fly.y - FLY_CLEARANCE)) fly.y = groundHeight(fly.x, fly.z) + FLY_CLEARANCE
+    } else if (!busy && !passenger && (move.x !== 0 || move.y !== 0)) {
       if (spot) {
         standUp()
         spot = null
@@ -498,7 +568,10 @@ export function Player() {
         world.addFootprint(s.position.x + Math.cos(s.heading) * side, s.position.z - Math.sin(s.heading) * side, s.heading)
       }
     }
-    audioEngine.setListener(s.position.x, s.position.z, s.cameraYaw)
+    // 소리는 보고 있는 자리에서 듣는다(날 때는 카메라가 있는 곳).
+    viewPoint.x = flying ? s.flyPosition.x : s.position.x
+    viewPoint.z = flying ? s.flyPosition.z : s.position.z
+    audioEngine.setListener(viewPoint.x, viewPoint.z, s.cameraYaw)
 
     // 바닥 높이(포장 바닥과 잔디의 턱)를 부드럽게 따라간다.
     s.position.y = MathUtils.damp(s.position.y, groundHeight(s.position.x, s.position.z), 14, dt)
@@ -546,6 +619,15 @@ export function Player() {
     // 막히면 빨리 다가가고, 풀리면 천천히 물러난다.
     s.cameraDistance = MathUtils.damp(s.cameraDistance, allowed, allowed < s.cameraDistance ? 18 : 3, dt)
     const flat = flatPerMeter * s.cameraDistance
+    if (flying) {
+      // 날아다니는 동안에는 카메라가 캐릭터를 떠나 제 자리에서 본다. (캐릭터 쪽 값은 그대로 두어, 돌아가면 전과 같다)
+      const flyFlat = Math.cos(s.flyPitch)
+      camera.position.copy(s.flyPosition)
+      scratch.hit.set(s.flyPosition.x - sinYaw * flyFlat, s.flyPosition.y - Math.sin(s.flyPitch), s.flyPosition.z - cosYaw * flyFlat)
+      camera.lookAt(scratch.hit)
+      flyMode.report(s.flyPosition.x, s.flyPosition.y, s.flyPosition.z)
+      return
+    }
     camera.position.set(
       s.cameraTarget.x + sinYaw * flat,
       Math.max(s.cameraTarget.y + Math.sin(pitch) * s.cameraDistance, s.position.y + 0.35),

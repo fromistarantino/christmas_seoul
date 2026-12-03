@@ -8,11 +8,11 @@ import { useFrame } from '@react-three/fiber'
 import { Color, ExtrudeGeometry, MeshStandardMaterial, Shape, type Group } from 'three'
 import { PHOTO_ZONES, TUNNEL, type PhotoZonePlace } from '../../world/places'
 import { groundHeight } from '../../world/walkArea'
-import { world } from '../../world/worldState'
 import { env } from '../env'
 import { addSnow } from '../snowMaterial'
 import { requestSpot } from '../warmLight'
 import { GlowPoints, type GlowPoint } from './GlowPoints'
+import { viewPoint } from '../../world/viewPoint'
 
 /** 이 거리(m) 안에서만 그린다 */
 const SHOW_WITHIN = 150
@@ -33,8 +33,8 @@ function sceneMaterial(color: string, options: Parameters<typeof addSnow>[1] = {
 function useNearOnly(x: number, z: number) {
   const group = useRef<Group>(null)
   useFrame(() => {
-    const me = world.getLocalCharacter()
-    if (group.current && me) group.current.visible = Math.hypot(me.x - x, me.z - z) < SHOW_WITHIN
+    const me = viewPoint
+    if (group.current) group.current.visible = Math.hypot(me.x - x, me.z - z) < SHOW_WITHIN
   })
   return group
 }

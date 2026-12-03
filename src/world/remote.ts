@@ -343,6 +343,21 @@ export const remote = {
     send({ type: 'move', x, z, h })
   },
 
+  /** 관리자가 날아다니다 내려설 때: 먼 자리로 한 번에 옮겨 간다고 서버에 알린다(관리자만 받아 준다). */
+  reportJump(x: number, z: number, h: number) {
+    if (!welcomed) return
+    sent.x = x
+    sent.z = z
+    sent.h = h
+    sent.atMs = worldNow()
+    send({ type: 'move', x, z, h, jump: true })
+  },
+
+  /** 서버가 관리자의 먼 자리 옮기기를 아는 판인지 (예전 서버는 너무 빠른 이동으로 보고 되돌린다) */
+  allowsAdminJump(): boolean {
+    return !welcomed || serverVersion >= 4
+  },
+
   sendGesture(kind: 'wave' | 'bow') {
     send({ type: 'gesture', kind })
   },

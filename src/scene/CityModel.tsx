@@ -20,11 +20,11 @@ import { Color, Group, type Material, type Mesh, type MeshStandardMaterial, type
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { walkMeta } from '../world/walkArea'
-import { world } from '../world/worldState'
 import { env } from './env'
 import { mapFile } from '../maps'
 import { LANDMARK_POSITION } from './layout'
 import { addSnow } from './snowMaterial'
+import { viewPoint } from '../world/viewPoint'
 
 const BASE_URL = mapFile('city-base.glb')
 const districtUrl = (name: string) => mapFile(`city-district-${name}.glb`)
@@ -158,8 +158,7 @@ export function CityModel() {
     timer.current += delta
     if (timer.current < 0.3) return
     timer.current = 0
-    const me = world.getCharacters().find((c) => c.isLocal)
-    if (!me) return
+    const me = viewPoint
 
     for (const district of districts.values()) {
       const distance = distanceToDistrict(me.x, me.z, walkMeta.districts[district.name])
