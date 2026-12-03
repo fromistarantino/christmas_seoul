@@ -100,6 +100,9 @@ materials = report["materials"]
 layer_names = report["layers"]
 LAYER = {name: i for i, name in enumerate(layer_names)}
 ZONE = report["zone"]
+# 구역을 넓힐 때: 환경 변수 ZONE="서쪽,동쪽,남쪽,북쪽"(skp 좌표, m)을 주면 묶음에 적힌 구역 대신 그 네모를 쓴다.
+if os.environ.get("ZONE"):
+    ZONE = [float(v) for v in os.environ["ZONE"].split(",")]
 
 tri_pos = geo["tri_pos"]
 tri_uv = geo["tri_uv"]
@@ -114,6 +117,11 @@ place_mat = geo["place_mat"]
 place_layer = geo["place_own_layer"]
 place_dist = geo["place_dist"]
 place_box = geo["place_box"]
+if os.environ.get("ZONE"):
+    # 새 구역에서의 거리를 다시 잰다: 물체를 감싼 상자와 구역 네모 사이의 수평 거리
+    gap_x = np.maximum(np.maximum(ZONE[0] - place_box[:, 3], place_box[:, 0] - ZONE[1]), 0.0)
+    gap_y = np.maximum(np.maximum(ZONE[2] - place_box[:, 4], place_box[:, 1] - ZONE[3]), 0.0)
+    place_dist = np.hypot(gap_x, gap_y).astype(place_dist.dtype)
 log("loaded: %d meshes, %d triangles, %d placements" % (len(mesh_tri_offset) - 1, len(tri_pos), len(place_mesh)))
 
 

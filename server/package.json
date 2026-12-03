@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "흥인지문의 연말: 동시 접속용 방 서버",
+  "description": "크리스마스 서울: 동시 접속용 방 서버",
   "scripts": {
     "start": "node server.js"
   },

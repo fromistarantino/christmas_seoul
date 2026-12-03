@@ -60,7 +60,7 @@ export function LoadingScreen({ dataReady }: LoadingScreenProps) {
         ))}
       </div>
       <div className="loading-center">
-        <h1>흥인지문의 연말</h1>
+        <h1>크리스마스 서울</h1>
         <div className="loading-bulbs" aria-hidden="true">
           {[0, 1, 2, 3, 4, 5, 6].map((i) => (
             <i key={i} style={{ animationDelay: `${i * 0.22}s` }} />
