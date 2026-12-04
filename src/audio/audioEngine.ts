@@ -85,12 +85,18 @@ function applyMasterVolume() {
   master.gain.setTargetAtTime(state.on ? state.volume : 0, ctx.currentTime, 0.15)
 }
 
+/**
+ * 눈이 펑펑 올 때 이 높이(Hz) 위의 소리가 깎인다. 낮출수록 더 먹먹하다.
+ * 처음에는 1300이었는데 음악이 답답하게 들려서, 음악은 또렷하고 반짝이는 높은 소리만 누그러지는 값으로 올렸다.
+ */
+const MUFFLE_HEAVY_HZ = 4800
+
 /** 날씨와 시간에 맞춰 소리의 느낌을 바꾼다. */
 function syncWithWorld() {
   if (!ctx || !muffle || !humVolume) return
   const snow = world.getSnowAmount()
-  // 눈이 펑펑 오면 높은 소리가 깎여 먹먹해진다 (18000Hz → 1300Hz).
-  const cutoff = 18000 * Math.pow(1300 / 18000, Math.pow(snow, 1.3))
+  // 눈이 펑펑 오면 높은 소리가 조금 깎여 포근하게 먹먹해진다 (18000Hz → MUFFLE_HEAVY_HZ).
+  const cutoff = 18000 * Math.pow(MUFFLE_HEAVY_HZ / 18000, Math.pow(snow, 1.3))
   muffle.frequency.setTargetAtTime(cutoff, ctx.currentTime, 0.4)
 
   // 도시 소음의 크기는 시간대별 분위기 표를 따른다: 저녁까지는 북적이고 심야에는 고요하다.
