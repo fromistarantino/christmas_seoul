@@ -96,6 +96,10 @@ const SNOW_AMOUNT: Record<SnowLevel, number> = { none: 0, light: 0.35, heavy: 1 
 /** 눈의 단계가 바뀔 때 서서히 넘어가는 시간(초) */
 export const SNOW_TRANSITION_SECONDS = 10
 
+/** '펑펑'일 때 눈송이를 몇 배로 내릴지 (1 = 보통의 펑펑, 3 = 가장 많이) */
+export type SnowBoost = 1 | 2 | 3
+export const MAX_SNOW_BOOST = 3
+
 interface Weather {
   /** 지금 목표로 하는 단계 */
   level: SnowLevel
@@ -103,6 +107,10 @@ interface Weather {
   fromAmount: number
   /** 단계를 바꾼 실제 시각(밀리초) */
   changedAtMs: number
+  /** 눈송이 배수의 목표값. 없으면 1 (예전 서버는 이 값을 보내지 않는다) */
+  boost?: number
+  /** 단계를 바꾼 순간의 눈송이 배수 */
+  fromBoost?: number
 }
 
 let weather: Weather = { level: 'light', fromAmount: SNOW_AMOUNT.light, changedAtMs: 0 }
@@ -112,6 +120,15 @@ function snowAmountAt(nowMs: number): number {
   // 처음과 끝이 부드럽게 이어지도록 S자 곡선으로 섞는다.
   const eased = f * f * (3 - 2 * f)
   return weather.fromAmount + (SNOW_AMOUNT[weather.level] - weather.fromAmount) * eased
+}
+
+/** 지금의 눈송이 배수 (1~3). 눈의 양과 같은 10초에 걸쳐 서서히 바뀐다. */
+function snowBoostAt(nowMs: number): number {
+  const f = Math.min(Math.max((nowMs - weather.changedAtMs) / (SNOW_TRANSITION_SECONDS * 1000), 0), 1)
+  const eased = f * f * (3 - 2 * f)
+  const from = weather.fromBoost ?? 1
+  const boost = from + ((weather.boost ?? 1) - from) * eased
+  return Math.min(Math.max(boost, 1), MAX_SNOW_BOOST)
 }
 
 /** 쌓인 눈의 양(0~1)과 그 값을 마지막으로 계산한 시각 */
@@ -124,7 +141,8 @@ let snowCover = { amount: 0.7, atMs: worldNow() }
 function snowCoverAt(nowMs: number): number {
   const dt = Math.min(Math.max((nowMs - snowCover.atMs) / 1000, 0), 60)
   if (dt > 0) {
-    const falling = snowAmountAt(nowMs)
+    // 눈송이가 몇 배로 내리면 그만큼 빨리 쌓인다.
+    const falling = snowAmountAt(nowMs) * snowBoostAt(nowMs)
     const rate = falling > 0.02 ? falling / 90 : -1 / SNOW_COVER_SECONDS
     snowCover = { amount: Math.min(Math.max(snowCover.amount + rate * dt, 0), 1), atMs: nowMs }
   }
@@ -225,6 +243,20 @@ export const world = {
     return snowAmountAt(nowMs)
   },
 
+  /** 지금 목표로 하는 눈송이 배수 ('펑펑'일 때만 1보다 크다) */
+  getSnowBoost(): SnowBoost {
+    const boost = weather.level === 'heavy' ? Math.round(weather.boost ?? 1) : 1
+    return boost >= 3 ? 3 : boost === 2 ? 2 : 1
+  },
+
+  /**
+   * 내리는 눈송이의 양 (0~3): 눈의 양에 배수를 곱한 값.
+   * 눈송이 수와 떨어지는 빠르기에만 쓴다. 안개나 빛처럼 0~1을 바라는 곳은 getSnowAmount를 쓴다.
+   */
+  getSnowFlakes(nowMs: number = worldNow()): number {
+    return snowAmountAt(nowMs) * snowBoostAt(nowMs)
+  },
+
   /** 바닥과 지붕에 쌓인 눈의 양 (0~1). 눈이 오면 늘고 그치면 서서히 준다. */
   getSnowCover(nowMs: number = worldNow()): number {
     return snowCoverAt(nowMs)
@@ -233,18 +265,24 @@ export const world = {
   /**
    * 눈의 단계를 바꾼다. (관리자 기능)
    * instant가 true면 서서히 넘어가지 않고 바로 바뀐다.
+   * boost는 '펑펑'일 때 눈송이를 몇 배로 내릴지(2, 3)이고, 다른 단계에서는 늘 1이다.
    */
-  setSnowLevel(level: SnowLevel, instant = false) {
+  setSnowLevel(level: SnowLevel, instant = false, boost: SnowBoost = 1) {
+    const nextBoost = level === 'heavy' ? boost : 1
     if (remote.isOnline()) {
-      remote.sendAdmin('snow', { level })
+      remote.sendAdmin('snow', { level, boost: nextBoost })
       return
     }
-    if (level === weather.level) return
+    if (level === weather.level && nextBoost === (weather.boost ?? 1)) return
     const now = worldNow()
+    // 쌓인 눈은 바꾸기 전의 양으로 지금까지를 먼저 셈해 둔다.
+    snowCoverAt(now)
     weather = {
       level,
       fromAmount: instant ? SNOW_AMOUNT[level] : snowAmountAt(now),
       changedAtMs: now,
+      boost: nextBoost,
+      fromBoost: instant ? nextBoost : snowBoostAt(now),
     }
     notify()
   },

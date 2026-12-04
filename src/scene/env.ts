@@ -25,6 +25,8 @@ export const env = {
   lampLevel: 0,
   /** 눈이 내리는 양 (0~1) */
   snow: 0,
+  /** 내리는 눈송이의 양 (0~3). '펑펑'의 2배, 3배일 때만 1을 넘는다 */
+  snowFlakes: 0,
   /** 바닥과 지붕에 쌓인 눈의 양 (0~1) */
   snowCover: 0.7,
   /** 하늘과 빛의 색 */
@@ -66,10 +68,14 @@ export function lampOn(lampLevel: number, order: number): number {
   return MathUtils.smoothstep(lampLevel, order * 0.9, order * 0.9 + 0.1)
 }
 
+/** 눈이 가장 많이 쏟아질 때(펑펑의 3배) 완전히 가려지는 거리(m) */
+const FOG_FAR_BLIZZARD = 95
+
 function updateEnv() {
   const now = worldNow()
   env.t = world.getCycleSeconds(now)
   env.snow = world.getSnowAmount(now)
+  env.snowFlakes = world.getSnowFlakes(now)
   env.snowCover = world.getSnowCover(now)
   // 첫 접속 연출 중에는 불이 어둑하게 시작해 하나씩 켜진다(intro.ts).
   const lampFactor = introLampFactor()
@@ -82,6 +88,8 @@ function updateEnv() {
   // 눈이 많이 올수록 안개가 가까이 다가온다.
   env.fogNear = MathUtils.lerp(80, 4, env.snow)
   env.fogFar = MathUtils.lerp(750, 150, Math.pow(env.snow, 0.8))
+  // 펑펑의 2배, 3배로 쏟아질 때는 먼 곳이 눈발에 더 묻힌다.
+  env.fogFar = MathUtils.lerp(env.fogFar, FOG_FAR_BLIZZARD, MathUtils.clamp((env.snowFlakes - 1) / 2, 0, 1))
 
   // 모든 재질의 셰이더가 함께 읽는 값
   snowUniforms.uSnowCover.value = env.snowCover

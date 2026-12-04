@@ -35,7 +35,7 @@ const SERVER_URL = ((import.meta.env.VITE_SERVER_URL as string | undefined) ?? '
 /** 서버가 알려 주는 세계의 상태 */
 export interface WorldSnapshot {
   time: { anchorRealMs: number; anchorCycleSec: number; speed: number; frozen: boolean }
-  weather: { level: 'none' | 'light' | 'heavy'; fromAmount: number; changedAtMs: number }
+  weather: { level: 'none' | 'light' | 'heavy'; fromAmount: number; changedAtMs: number; boost?: number; fromBoost?: number }
   snowCover: { amount: number; atMs: number }
   music: { trackIndex: number; serial: number }
   midnightStartedAt: number | null

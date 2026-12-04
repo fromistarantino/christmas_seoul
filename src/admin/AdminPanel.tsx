@@ -16,15 +16,17 @@ import {
   cycleToClockHours,
   formatClock,
 } from '../world/clock'
-import { world, type SnowLevel } from '../world/worldState'
+import { world, type SnowBoost, type SnowLevel } from '../world/worldState'
 import { flyMode, isAdminMode } from './flyMode'
 
 export { isAdminMode }
 
-const SNOW_OPTIONS: { level: SnowLevel; label: string }[] = [
-  { level: 'none', label: '그침' },
-  { level: 'light', label: '조금' },
-  { level: 'heavy', label: '펑펑' },
+const SNOW_OPTIONS: { level: SnowLevel; boost: SnowBoost; label: string }[] = [
+  { level: 'none', boost: 1, label: '그침' },
+  { level: 'light', boost: 1, label: '조금' },
+  { level: 'heavy', boost: 1, label: '펑펑' },
+  { level: 'heavy', boost: 2, label: '펑펑 ×2' },
+  { level: 'heavy', boost: 3, label: '펑펑 ×3' },
 ]
 
 /** 자주 쓰는 시각: [이름, 시계 시각(시)] */
@@ -55,6 +57,7 @@ export function AdminPanel() {
 
   const frozen = world.isTimeFrozen()
   const snowLevel = world.getSnowLevel()
+  const snowBoost = world.getSnowBoost()
   const phase = world.getPhase()
 
   const freezeAt = (cycleSeconds: number) => {
@@ -138,15 +141,17 @@ export function AdminPanel() {
           {SNOW_OPTIONS.map((option) => (
             <button
               type="button"
-              key={option.level}
-              className={option.level === snowLevel ? 'admin-button is-active' : 'admin-button'}
-              onClick={() => world.setSnowLevel(option.level)}
+              key={option.label}
+              className={option.level === snowLevel && option.boost === snowBoost ? 'admin-button is-active' : 'admin-button'}
+              onClick={() => world.setSnowLevel(option.level, false, option.boost)}
             >
               {option.label}
             </button>
           ))}
         </div>
-        <p className="admin-note">바꾸면 10초에 걸쳐 서서히 넘어갑니다.</p>
+        <p className="admin-note">
+          바꾸면 10초에 걸쳐 서서히 넘어갑니다. ×2, ×3은 눈송이가 펑펑의 2배, 3배로 쏟아집니다.
+        </p>
       </section>
 
       <section>

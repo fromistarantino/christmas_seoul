@@ -70,8 +70,8 @@ const EVENT_SECONDS = 75
 const RUN_SPEED = 3.2
 /** 자전거를 탔을 때의 가장 빠른 속도(m/s). src/world/bikes.ts의 TANDEM_PAIR_SPEED */
 const BIKE_SPEED = 5.4
-/** 서버의 판 번호: 화면이 '무엇을 아는 서버인지' 가리는 데 쓴다 (2 = 자전거, 3 = 맵마다 다른 방, 4 = 관리자가 날다가 내려서기, 5 = 짧은 위치 신호와 전체 정원, 6 = 한 방에 300명) */
-const SERVER_VERSION = 6
+/** 서버의 판 번호: 화면이 '무엇을 아는 서버인지' 가리는 데 쓴다 (2 = 자전거, 3 = 맵마다 다른 방, 4 = 관리자가 날다가 내려서기, 5 = 짧은 위치 신호와 전체 정원, 6 = 한 방에 300명, 7 = 펑펑의 2배·3배 눈) */
+const SERVER_VERSION = 7
 /** 웃기 키를 한 번 누르면 웃는 시간(초). src/world/characters.ts의 SMILE_SECONDS */
 const SMILE_SECONDS = 3
 /** 눈: src/world/worldState.ts와 같은 값 */
@@ -138,7 +138,7 @@ function nearWalkable(mapId, x, z) {
 const world = {
   // 처음 값은 화면 쪽과 같다: 실제 시계를 30분으로 나눈 나머지가 하루 안 시각이 된다.
   time: { anchorRealMs: 0, anchorCycleSec: 0, speed: 1, frozen: false },
-  weather: { level: 'light', fromAmount: SNOW_AMOUNT.light, changedAtMs: 0 },
+  weather: { level: 'light', fromAmount: SNOW_AMOUNT.light, changedAtMs: 0, boost: 1, fromBoost: 1 },
   snowCover: { amount: 0.7, atMs: Date.now() },
   music: { trackIndex: 0, serial: 0 },
   /** 자정 이벤트가 시작한 시각(밀리초). 진행 중이 아니면 null */
@@ -161,10 +161,17 @@ function snowAmountAt(nowMs) {
   return w.fromAmount + (SNOW_AMOUNT[w.level] - w.fromAmount) * (f * f * (3 - 2 * f))
 }
 
+/** 눈송이 배수(1~3): '펑펑'의 2배, 3배. 눈의 양과 같은 시간에 걸쳐 서서히 바뀐다. */
+function snowBoostAt(nowMs) {
+  const w = world.weather
+  const f = Math.min(Math.max((nowMs - w.changedAtMs) / (SNOW_TRANSITION_SECONDS * 1000), 0), 1)
+  return w.fromBoost + (w.boost - w.fromBoost) * (f * f * (3 - 2 * f))
+}
+
 function updateSnowCover(nowMs) {
   const dt = Math.min(Math.max((nowMs - world.snowCover.atMs) / 1000, 0), 60)
   if (dt <= 0) return
-  const falling = snowAmountAt(nowMs)
+  const falling = snowAmountAt(nowMs) * snowBoostAt(nowMs)
   const rate = falling > 0.02 ? falling / 90 : -1 / SNOW_COVER_SECONDS
   world.snowCover = { amount: Math.min(Math.max(world.snowCover.amount + rate * dt, 0), 1), atMs: nowMs }
 }
@@ -495,7 +502,15 @@ const handlers = {
     if (!client.admin) return
     if (message.action === 'snow' && message.level in SNOW_AMOUNT) {
       updateSnowCover(now)
-      world.weather = { level: message.level, fromAmount: snowAmountAt(now), changedAtMs: now }
+      // boost: '펑펑'일 때만 2배, 3배가 된다. 이 값을 모르는 예전 화면은 보통의 펑펑으로 보인다.
+      const boost = message.level === 'heavy' && (message.boost === 2 || message.boost === 3) ? message.boost : 1
+      world.weather = {
+        level: message.level,
+        fromAmount: snowAmountAt(now),
+        changedAtMs: now,
+        boost,
+        fromBoost: snowBoostAt(now),
+      }
     } else if (message.action === 'freeze' && isNumber(message.cycle)) {
       world.time = { ...world.time, anchorCycleSec: wrapCycle(message.cycle), frozen: true }
     } else if (message.action === 'resume') {

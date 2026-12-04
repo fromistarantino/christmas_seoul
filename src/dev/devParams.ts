@@ -4,7 +4,7 @@
  *   ?speed=60      시간을 60배로 돌린다 (하루가 30초)
  *   ?time=night    그 시간대 한가운데에 시간을 멈춘다 (day / dusk / night / dawn)
  *   ?time=600      하루 중 600초 시점에 시간을 멈춘다
- *   ?snow=heavy    눈의 단계를 정한다 (none / light / heavy)
+ *   ?snow=heavy    눈의 단계를 정한다 (none / light / heavy / heavy2 / heavy3. 뒤의 둘은 펑펑의 2배, 3배)
  *   ?debug=1       화면 위에 서버 연결 상태가 나온다. 개발자 도구에서 window.__world(월드 상태), window.__scene(소품 자리)도 볼 수 있다
  *   ?city=0        큰 도시 모델 없이 소품만 그린다 (App.tsx에서 읽는다)
  *   ?look=방위,기울기  카메라가 그 쪽을 보며 시작한다. 방위는 도(0 북, 90 동, 180 남, 270 서) (Player.tsx에서 읽는다)
@@ -56,6 +56,7 @@ export function applyDevParams() {
   // ?midnight=1 이면 들어오자마자 자정 이벤트(종, 트리, 불꽃놀이)를 시작한다.
   if (params.has('midnight')) world.startMidnightEvent()
 
-  const snow = params.get('snow') as SnowLevel | null
-  if (snow && SNOW_LEVELS.includes(snow)) world.setSnowLevel(snow, true)
+  const snow = params.get('snow')
+  if (snow === 'heavy2' || snow === 'heavy3') world.setSnowLevel('heavy', true, snow === 'heavy2' ? 2 : 3)
+  else if (snow && SNOW_LEVELS.includes(snow as SnowLevel)) world.setSnowLevel(snow as SnowLevel, true)
 }
