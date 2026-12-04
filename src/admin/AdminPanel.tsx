@@ -17,6 +17,7 @@ import {
   formatClock,
 } from '../world/clock'
 import { world, type SnowBoost, type SnowLevel } from '../world/worldState'
+import { describeConnection } from '../ui/ConnectionStatus'
 import { flyMode, isAdminMode } from './flyMode'
 
 export { isAdminMode }
@@ -258,6 +259,13 @@ function AdminLogin() {
   const [password, setPassword] = useState('')
   const online = world.isOnline()
   const answer = world.getAdminAnswer()
+  // 연결되지 않았을 때는 어디에서 막혔는지 그대로 보여 준다(사이트 주소를 서버가 모르는 경우 등).
+  const [status, setStatus] = useState(describeConnection)
+  useEffect(() => {
+    if (online) return
+    const timer = window.setInterval(() => setStatus(describeConnection()), 500)
+    return () => window.clearInterval(timer)
+  }, [online])
 
   return (
     <form
@@ -283,7 +291,7 @@ function AdminLogin() {
       </button>
       <p className="admin-note">
         {!online
-          ? '서버에 연결하는 중입니다.'
+          ? status
           : answer === 'wrong'
             ? '비밀번호가 맞지 않습니다.'
             : answer === 'wait'

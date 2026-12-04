@@ -14,13 +14,13 @@ export function isDebugMode(): boolean {
 
 /** 서버가 연결을 끊으면서 알려 준 이유를 풀어 쓴다 */
 const REASONS: Record<string, string> = {
-  origin: '서버가 이 사이트 주소를 허락하지 않았어요 (서버의 ALLOWED_ORIGINS 설정)',
   hello: '서버가 입장 신호를 받아들이지 않았어요',
   'too many': '같은 곳에서 너무 많이 접속했어요',
   flood: '신호를 너무 많이 보내서 끊겼어요',
 }
 
-function describe(): string {
+/** 서버와의 연결이 지금 어떤 상태인지, 막혔다면 어디에서 막혔는지 (관리자 패널도 함께 쓴다) */
+export function describeConnection(): string {
   const t = world.getConnectionTrace()
   if (!t.enabled) return '혼자 접속하는 버전이에요 (이 화면에는 서버 주소가 들어 있지 않아요. Ctrl+F5로 새로 받아 보세요)'
   if (t.online) return `서버에 연결됨 · 같은 방의 다른 사람 ${t.others}명`
@@ -30,6 +30,10 @@ function describe(): string {
   if (!t.lastClose) return `서버에 연결하는 중… (${tries})`
   if (!t.lastClose.opened) {
     return `서버까지 길이 열리지 않았어요 (${tries}, 번호 ${t.lastClose.code}). 서버가 깨어나는 중이거나, 이 네트워크가 실시간 연결을 막고 있어요`
+  }
+  // 가장 흔한 경우: 사이트 주소가 바뀌었는데(도메인 연결 등) 서버에 그 주소를 알려 주지 않았다.
+  if (t.lastClose.reason === 'origin') {
+    return `서버가 이 사이트 주소를 허락하지 않았어요. Render의 ALLOWED_ORIGINS에 ${window.location.origin} 을 더해 주세요 (쉼표로 구분)`
   }
   const reason = REASONS[t.lastClose.reason] ?? `이유: ${t.lastClose.reason || '알 수 없음'}`
   return `서버가 연결을 끊었어요 (${tries}, 번호 ${t.lastClose.code}). ${reason}`
@@ -57,11 +61,11 @@ function describePlace(): string {
 }
 
 export function ConnectionStatus() {
-  const [text, setText] = useState(describe)
+  const [text, setText] = useState(describeConnection)
   const [place, setPlace] = useState('')
   useEffect(() => {
     const timer = window.setInterval(() => {
-      setText(describe())
+      setText(describeConnection())
       setPlace(describePlace())
     }, 500)
     return () => window.clearInterval(timer)
