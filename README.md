@@ -7,7 +7,7 @@
 
 main 브랜치에 커밋이 올라오면 1~2분 뒤 아래 주소에 자동으로 게시된다.
 
-https://fromistarantino.github.io/christmas_seoul/
+https://christmaseoul.kro.kr/
 
 ## 내 컴퓨터에서 실행하기
 
