@@ -12,7 +12,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import {
-  BoxGeometry,
   BufferAttribute,
   CircleGeometry,
   Color,
@@ -35,6 +34,7 @@ import { viewPoint } from '../world/viewPoint'
 import { groundHeight } from '../world/walkArea'
 import { world } from '../world/worldState'
 import { crowd } from './crowd'
+import { SCARF_KNOT, scarfTailGeometry, scarfWrapGeometry } from './scarfShape'
 
 /** 한꺼번에 그릴 수 있는 가장 많은 수 (방 하나의 정원보다 넉넉하게) */
 const CAPACITY = 512
@@ -96,11 +96,8 @@ function buildGeometries() {
     part(new SphereGeometry(0.09, 8, 6), { at: [-0.37, 0.42, 0] }),
     part(new SphereGeometry(0.09, 8, 6), { at: [0.37, 0.42, 0] }),
   ])
-  const scarf = mergeGeometries([
-    part(new TorusGeometry(0.2, 0.085, 6, 12), { at: [0, 0.66, 0], turn: [Math.PI / 2, 0, 0] }),
-    // 앞으로 늘어진 끝자락
-    part(new BoxGeometry(0.13, 0.3, 0.06), { at: [0.13, 0.5, 0.26], turn: [0.25, 0, -0.15] }),
-  ])
+  // 목도리: 자세히 그리는 캐릭터와 같은 모양을 성기게 (scarfShape.ts)
+  const scarf = mergeGeometries([scarfWrapGeometry(false), scarfTailGeometry(false).translate(...SCARF_KNOT)])
   // 발밑의 둥근 그림자 (Character.tsx와 같은 크기)
   const shadow = new CircleGeometry(0.46, 14).rotateX(-Math.PI / 2).translate(0, 0.03, 0)
   return { body, hat, scarf, shadow }

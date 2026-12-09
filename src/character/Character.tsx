@@ -7,13 +7,14 @@
  */
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { BoxGeometry, Color, MathUtils, MeshStandardMaterial, type Group, type Mesh } from 'three'
+import { Color, MathUtils, MeshStandardMaterial, type Group, type Mesh } from 'three'
 import { env } from '../scene/env'
 import { addSnow } from '../scene/snowMaterial'
 import { GESTURE_SECONDS, type CharacterLook, type GestureType } from '../world/characters'
 import { nicknameText } from '../world/nicknames'
 import type { FoodKind, InstrumentKind } from '../world/places'
 import { NameTag } from './NameTag'
+import { SCARF_KNOT, scarfTailGeometry, scarfWrapGeometry } from './scarfShape'
 
 /** 머무는 자리에서의 자세 */
 export type Pose = 'none' | 'sit' | 'warm' | 'play'
@@ -125,8 +126,9 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
   const guitar = useRef<Group>(null)
   const shadow = useRef<Mesh>(null)
 
-  // 목도리 끝자락: 위쪽 끝을 축으로 흔들리도록 도형을 아래로 내려 둔다.
-  const tailGeometry = useMemo(() => new BoxGeometry(0.13, 0.3, 0.06).translate(0, -0.15, 0), [])
+  // 목도리: 목에 감긴 부분과, 매듭을 축으로 흔들리는 자락 (scarfShape.ts)
+  const wrapGeometry = useMemo(() => scarfWrapGeometry(true), [])
+  const tailGeometry = useMemo(() => scarfTailGeometry(true), [])
   // 캐릭터마다 조금씩 다른 박자(눈 깜빡임, 숨)를 갖게 하는 값
   const seed = useMemo(() => Math.random() * 100, [])
   // 자세가 바뀔 때 뚝 끊기지 않도록 서서히 따라가는 값들
@@ -338,9 +340,10 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
       pom.current.position.y = 0.55 - Math.abs(Math.sin(s - 0.5)) * 0.02 * w
     }
     if (scarfTail.current) {
-      // 달리면 목도리 끝이 뒤로 더 날린다.
-      scarfTail.current.rotation.x = 0.25 + 0.3 * w - 0.75 * r + Math.sin(t * 1.4) * 0.03 + Math.sin(s * 2) * 0.06 * r
-      scarfTail.current.rotation.z = -0.15 + Math.sin(s - 0.6) * 0.22 * w + Math.sin(t * 1.1) * 0.03
+      // 자락은 평소에 배를 따라 늘어져 있다. 걸으면 걸음에 맞춰 살짝 들썩이고, 달리면 앞으로 들려 날린다.
+      // (몸속으로 파고들지 않도록 늘 바깥쪽으로만 들린다)
+      scarfTail.current.rotation.x = -0.02 - 0.1 * w - 0.4 * r + Math.sin(t * 1.4) * 0.02 + Math.sin(s * 2) * 0.05 * w
+      scarfTail.current.rotation.z = Math.sin(s - 0.6) * 0.14 * w + Math.sin(t * 1.1) * 0.025
     }
 
     // 쌓인 눈: 모자 꼭대기와 어깨에 하얗게 얹힌다.
@@ -475,13 +478,9 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
           </mesh>
         </group>
 
-        {/* 목도리: 목에 두른 도넛과 앞으로 늘어진 끝자락 */}
-        <mesh position={[0, 0.66, 0]} rotation-x={Math.PI / 2} material={materials.scarf}>
-          <torusGeometry args={[0.2, 0.085, 10, 20]} />
-        </mesh>
-        <group position={[0.13, 0.64, 0.24]}>
-          <mesh ref={scarfTail} rotation={[0.25, 0, -0.15]} material={materials.scarf} geometry={tailGeometry} />
-        </group>
+        {/* 목도리: 목에 두 번 감아 앞쪽 옆에서 묶고, 자락 둘이 배를 따라 늘어진다 */}
+        <mesh material={materials.scarf} geometry={wrapGeometry} />
+        <mesh ref={scarfTail} position={SCARF_KNOT} material={materials.scarf} geometry={tailGeometry} />
 
         <group ref={head} position={[0, 0.98, 0]}>
           {/* 머리: 옆으로 조금 넓적하다 */}
