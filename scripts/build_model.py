@@ -101,6 +101,9 @@ FLOOR_MIN_Y = -1.0
 MAX_STEP = 0.5
 # 걷는 칸에 둘러싸인 아주 작은 구멍(바닥 높이가 안 읽힌 칸)을 메운다. 첫 맵은 예전 결과를 지키려고 끈다
 FILL_PINHOLES = True
+# 모델 밑에 까는 눈밭 판(높이 -0.2m)을 깔지 않을 곳: 훑어보기 지도의 바닥이 이 높이(skp의 z, m)보다 낮은 곳.
+# None이면 물길(LOW_BELOW_Z)과 같다. 공원이 층층이 낮아지는 맵에서는 가장 높은 공원 바닥 바로 아래로 정한다
+UNDER_BELOW_Z = None
 # 카메라가 못 들어가는 '높은 건물': 지붕이 바닥보다 이만큼(m) 넘게 높은 곳
 TALL_M = 12.0
 # 상징 건물의 자리(skp 좌표)와, 그 둘레에서 높은 건물로 치지 않는 반지름(m). 없으면 None
@@ -147,6 +150,15 @@ HIGH_MIN_SIZE = 2.0
 # 땅과 긴 구조물(다리)의 큰 덩어리를 이 거리(m)까지 남긴다. 강 건너편처럼 멀리까지 보이는 맵에서 늘린다
 GROUND_FAR_M = 300.0
 STREAM_FAR_M = 220.0
+# 건물의 작은 부품을 거리에 따라 솎는 규칙 [(거리 m, 크기 m), ...]: 걷는 곳에서 그 거리보다 먼 건물 부품은 그 크기보다 작으면 뺀다.
+# 옥상 설비처럼 작은 부품이 수만 개인 에셋에서 쓴다. 비우면 가리지 않는다
+BUILDING_DETAIL = []
+# 가까운 건물의 가벼운 판(멀리서 볼 때 쓰는 것)에는 이 크기(m)보다 큰 부품만 넣는다. 0이면 모두 넣는다
+LO_BUILDING_MIN_SIZE = 0.0
+# 가로등에 붙은 '불빛 그림 판'의 재질 이름들. 이 판과, 판에 붙은 가로등 본체(소품 층에서 판의 1m 안에 있는 작은 부품)를
+# 모델에서 뺀다: 판은 낮에 반투명한 네모로 보이고, 본체는 삼각형이 수천 개라 가볍게 줄이면 조각만 남는다.
+# 대신 그 자리를 lights.json에 [x, 바닥 높이, z, 1]로 적어서 사이트가 제 가로등을 세우게 한다.
+LIGHT_MATERIALS = []
 # 상징 건물의 지붕도 '건물 안'을 가리는 데 센다(문처럼 밑으로 지나가는 건물이면 False)
 GATE_ROOFS_COUNT = False
 
@@ -320,7 +332,10 @@ def load_scan():
         best = ndimage.maximum_filter(filled, size=3)
         filled[empty] = best[empty]
     hill_z = ndimage.median_filter(filled, size=5)
-    return grid, allowed, found, low & inner, hill_z, floor, low
+    under_low = low
+    if UNDER_BELOW_Z is not None:
+        under_low = ndimage.binary_dilation(ndimage.binary_closing(has_floor & (floor_z < UNDER_BELOW_Z), iterations=3), iterations=3)
+    return grid, allowed, found, low & inner, hill_z, floor, under_low
 
 
 def under_ground_rects(block_m=2.0):
@@ -462,6 +477,9 @@ no_layer = place_layer == -1
 building = in_layers(*LAYERS_BUILDING) | (no_layer if NO_LAYER_AS == "building" else False)
 keep |= building & ((d <= MID_M) | ((d <= 220) & (size >= 6.5)) | ((d <= 600) & (top_z >= 35) & (size >= 10.0)))
 
+for _far, _small in BUILDING_DETAIL:
+    keep &= ~(building & ~is_gate & (d > _far) & (size < _small))
+
 # 땅. 땅 층에 든 작은 조각(말뚝, 경계석 같은 것)은 거리 소품의 규칙으로 고른다.
 ground_layer = in_layers(LAYER_GROUND)
 ground_small = ground_layer & (size < GROUND_SMALL_M)
@@ -488,6 +506,22 @@ if HIGH_ABOVE_M is not None:
     _high = (place_box[:, 2] - ORIGIN[2] > HIGH_ABOVE_M) & (size < HIGH_MIN_SIZE)
     keep &= ~_high | is_gate | building | (ground_layer & ~ground_small)
 
+# 불빛 그림 판과 그 가로등 본체: 모델에서 빼고, 자리만 가로등 목록으로 넘긴다(아래 lights.json).
+is_lamp = np.zeros(len(place_mesh), dtype=bool)
+if LIGHT_MATERIALS:
+    from scipy.spatial import cKDTree
+    _glow_mats = [i for i, m in enumerate(materials) if m["name"] in LIGHT_MATERIALS]
+    _glow_mesh = [m for m in range(len(mesh_slot_offset) - 1)
+                  if mesh_slot_offset[m + 1] > mesh_slot_offset[m]
+                  and np.isin(slot_mat[mesh_slot_offset[m]:mesh_slot_offset[m + 1]], _glow_mats).all()]
+    _glow = np.isin(place_mesh, _glow_mesh)
+    if _glow.any():
+        _centre = 0.5 * (place_box[:, :2] + place_box[:, 3:5])
+        _gap, _ = cKDTree(_centre[_glow]).query(_centre)
+        is_lamp = _glow | (in_layers(*LAYERS_PROP) & (size < 4.0) & (_gap <= 1.0))
+    keep &= ~is_lamp
+    log("lamps: %d light sprites, %d placements taken out" % (int(_glow.sum()), int(is_lamp.sum())))
+
 # 구간: 0 문, 1 가까이, 2 중간, 3 멀리
 place_group = np.where(is_gate, 0, np.where(d <= NEAR_M, 1, np.where(d <= MID_M, 2, 3))).astype(np.int8)
 kept = np.flatnonzero(keep)
@@ -496,7 +530,7 @@ log("kept %d of %d placements" % (len(kept), len(keep)))
 # 굽는 목록: 남긴 것 전부 + '가까이'에 속한 것들의 가벼운 판(구간 4).
 # 가벼운 판에는 큰 것만 넣는다(멀리서 보일 때 쓰는 것이라 작은 소품은 필요 없다).
 near_kept = kept[place_group[kept] == 1]
-lo_pick = near_kept[building[near_kept] | (ground_layer & ~ground_small)[near_kept] | (size[near_kept] >= 2.5)]
+lo_pick = near_kept[(building[near_kept] & (size[near_kept] >= LO_BUILDING_MIN_SIZE)) | (ground_layer & ~ground_small)[near_kept] | (size[near_kept] >= 2.5)]
 gate_kept = kept[place_group[kept] == 0]
 lo_pick = np.concatenate([lo_pick, gate_kept[size[gate_kept] >= 1.5]])
 item_place = np.concatenate([kept, lo_pick])
@@ -835,6 +869,10 @@ for _i, _name in enumerate(DISTRICT_NAMES):
         log("  near, district %-5s: %s" % (_name, ", ".join(
             "%s %d" % ((["(기본)"] + layer_names)[j], near_by_district[_i, j])
             for j in np.argsort(-near_by_district[_i]) if near_by_district[_i, j] >= 10000)))
+for _g, _name in enumerate(GROUPS):
+    log("  %-5s by layer: %s" % (_name, ", ".join(
+        "%s %d" % ((["(기본)"] + layer_names)[j], tri_by_layer[_g][j])
+        for j in np.argsort(-tri_by_layer[_g]) if tri_by_layer[_g][j] >= 5000)))
 total_tris = sum(sum(len(i) for i in bk.idx) for bk in buckets.values()) // 3
 log("baked: %d buckets, %d triangles (from %d before simplifying)" % (len(buckets), total_tris, triangles_in))
 
@@ -1394,9 +1432,15 @@ lights = []
 for x, y, z, height, radius in cluster_boxes(in_layers(LAYER_LIGHT) & (d <= 200), cell=0.5):
     p = to_web(np.array([x, y, z + height * 0.5]))
     lights.append([round(float(p[0]), 2), round(float(p[1]), 2), round(float(p[2]), 2)])
+# 모델에서 뺀 가로등의 자리: 넷째 값 1은 '여기에 사이트의 가로등을 세운다'는 뜻이고, 높이는 바닥의 높이다.
+lamp_posts = 0
+for x, y, z, height, radius in cluster_boxes(is_lamp & (d <= 30), cell=0.5):
+    p = to_web(np.array([x, y, z]))
+    lights.append([round(float(p[0]), 2), round(float(p[1]), 2), round(float(p[2]), 2), 1])
+    lamp_posts += 1
 json.dump(trees, open(os.path.join(WORK_DIR, "trees.json"), "w"))
 json.dump(lights, open(os.path.join(WORK_DIR, "lights.json"), "w"))
-log("trees: %d, lights: %d" % (len(trees), len(lights)))
+log("trees: %d, lights: %d (lamp posts %d)" % (len(trees), len(lights), lamp_posts))
 
 json.dump({
     "origin_skp": list(ORIGIN),
