@@ -61,7 +61,3 @@ HIGH_ABOVE_M = 8.0
 # 강 건너편의 땅과 다리의 끝까지 보인다
 GROUND_FAR_M = 1500.0
 STREAM_FAR_M = 1500.0
-
-# 창문 속 풍경(scripts/map_tools/window_spots.py)을 붙이지 않을 자리: (웹 좌표 x, z, 반지름 m)
-# 공원의 화장실 건물. 집이나 가게가 아니라서 창이 어색하다
-WINDOW_SKIP = [(421.9, -173.6, 20.0)]

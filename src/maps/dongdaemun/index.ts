@@ -4,7 +4,6 @@
  */
 import type { MapBundle } from '../types'
 import { places } from './places'
-import { WINDOW_SPOTS } from './windows'
 
 /**
  * 버스가 다니는 길. 모델의 도로 자료에서 가운데 선을 찾아 적은 값이다.
@@ -45,7 +44,6 @@ export const dongdaemun: MapBundle = {
   // 처음 만든 맵이라 소품 모델과 같은 폴더를 쓴다. 새 맵은 'maps/<이름표>/'에 둔다.
   dir: 'models/',
   places,
-  windows: WINDOW_SPOTS,
   busRoutes: BUS_ROUTES,
   carRoutes: CAR_ROUTES,
   roadHeight: -0.1,

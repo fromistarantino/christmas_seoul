@@ -5,7 +5,6 @@
  */
 import type { MapBundle } from '../types'
 import { places } from './places'
-import { WINDOW_SPOTS } from './windows'
 
 export const yeouido: MapBundle = {
   id: 'yeouido',
@@ -13,7 +12,6 @@ export const yeouido: MapBundle = {
   note: '눈 내리는 강변의 넓은 잔디밭과 물빛광장',
   dir: 'maps/yeouido/',
   places,
-  windows: WINDOW_SPOTS,
   // 공원 높이에는 차가 다니는 길이 없다(자전거 길과 주차장뿐이다). 정류장에 서 있는 버스만 있다
   busRoutes: [],
   carRoutes: [],

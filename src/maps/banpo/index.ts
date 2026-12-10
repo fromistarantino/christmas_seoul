@@ -5,7 +5,6 @@
  */
 import type { MapBundle } from '../types'
 import { places } from './places'
-import { WINDOW_SPOTS } from './windows'
 
 const WEST = -Math.PI / 2
 
@@ -45,7 +44,6 @@ export const banpo: MapBundle = {
   note: '눈 내리는 강 위의 세빛섬과 달빛광장',
   dir: 'maps/banpo/',
   places,
-  windows: WINDOW_SPOTS,
   // 공원 도로는 폭이 좁아서 버스가 달리는 길은 두지 않는다(정류장에 서 있는 버스만 있다)
   busRoutes: [],
   carRoutes: CAR_ROUTES,
