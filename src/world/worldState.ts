@@ -34,7 +34,7 @@ import {
   spotOf,
   tickActivities,
 } from './activity'
-import { initCats, listCats, tickCats } from './cats'
+import { initCats, listCats, onMeow, tickCats } from './cats'
 import { CYCLE_SECONDS, phaseAt, wrapCycle, type PhaseInfo } from './clock'
 import { fountainLevel, fountainNow, secondsUntilFountain, setFountainStart, startFountainNow, type FountainNow } from './fountain'
 import { BUS_STOP, type Spot } from './places'
@@ -422,6 +422,17 @@ export const world = {
     remote.sendSmile()
   },
 
+  /** 쪼그려 앉거나(true) 일어난다(false). 자리에 앉아 있거나 무엇을 타고 있으면 쪼그려 앉지 않는다. 바뀌었으면 true */
+  setLocalCrouch(on: boolean): boolean {
+    const me = getCharacter(LOCAL_ID)
+    if (!me) return false
+    const next = on && !me.spotId && !me.ride
+    if ((me.crouch ?? false) === next) return false
+    me.crouch = next
+    remote.sendCrouch(next)
+    return true
+  },
+
   /** 지금 이 공간에 있는 모든 캐릭터 */
   getCharacters: listCharacters,
   /** 내 캐릭터 (아직 없으면 undefined) */
@@ -781,8 +792,10 @@ export const world = {
    * 고양이를 조금 움직인다. 고양이는 시간대에 따라 활발함이 달라서, 그 값을 아는 화면 쪽(env)이 매 프레임 부른다.
    */
   tickCats(dt: number, activity: number, fireOn: number) {
-    tickCats(worldNow(), dt, activity, fireOn)
+    tickCats(worldNow(), dt, activity, fireOn, weather.level === 'heavy')
   },
+  /** 고양이가 울 때 알림을 받는다 */
+  onMeow,
 
   /** 매 프레임 한 번 불러서 세계를 조금 진행시킨다. */
   tick(dt: number) {

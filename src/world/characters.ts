@@ -55,6 +55,8 @@ export interface CharacterState {
   ride?: RideKind | null
   /** 2인용 자전거나 눈썰매의 뒷자리에 탔을 때: 앞에 탄 캐릭터의 이름표 */
   rideWith?: string | null
+  /** 쪼그려 앉아 있는지 (C 키): 고양이가 다가온다 */
+  crouch?: boolean
   /** 동시 접속: 이 사람의 위치를 마지막으로 받은 시각과, 그 앞의 것과의 간격(ms). 먼 사람은 위치가 드물게 온다 */
   netAtMs?: number
   netGapMs?: number

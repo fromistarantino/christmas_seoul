@@ -1,11 +1,15 @@
 /**
  * 길고양이의 모습. 공, 원뿔, 원통 같은 단순한 도형으로 만든다.
  * 어디에 있고 무엇을 하는지는 월드 상태(world/cats.ts)가 정하고, 여기서는 그에 맞는 몸짓을 그린다:
- * 걷기, 앉기, 털 고르기, 웅크려 자기, 달아나기, 다가오는 사람 쳐다보기.
+ * 걷기, 앉기, 털 고르기, 웅크려 자기, 달아나기, 다가오는 사람 쳐다보기,
+ * 쪼그려 앉은 사람에게 다가와 몸 비비기(머리 위에 작은 하트), 옆에 앉기, 조금 따라가기.
+ * 울 때는 그 자리에서 소리가 난다.
  */
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { MathUtils, MeshBasicMaterial, MeshStandardMaterial, type Group, type Mesh } from 'three'
+import { MathUtils, MeshBasicMaterial, MeshStandardMaterial, Shape, ShapeGeometry, type Group, type Mesh } from 'three'
+import { audioEngine } from '../../audio/audioEngine'
+import { worldNow } from '../../world/time'
 import { groundHeight } from '../../world/walkArea'
 import { world, type CatState } from '../../world/worldState'
 import { env } from '../env'
@@ -18,14 +22,29 @@ const COATS: Record<CatState['coat'], [string, string, string]> = {
   tuxedo: ['#27262b', '#f2efe8', '#d99a96'],
 }
 
+/** 하트 모양(가로 1쯤). 모든 고양이가 함께 쓴다 */
+let heartGeometry: ShapeGeometry | null = null
+function getHeartGeometry(): ShapeGeometry {
+  if (!heartGeometry) {
+    const shape = new Shape()
+    shape.moveTo(0, -0.45)
+    shape.bezierCurveTo(-0.75, 0.05, -0.5, 0.62, 0, 0.28)
+    shape.bezierCurveTo(0.5, 0.62, 0.75, 0.05, 0, -0.45)
+    heartGeometry = new ShapeGeometry(shape, 8)
+  }
+  return heartGeometry
+}
+
 function Cat({ cat }: { cat: CatState }) {
+  const heart = useRef<Mesh>(null)
+  const heartMaterial = useMemo(() => new MeshBasicMaterial({ color: '#ff6f8f', transparent: true, opacity: 0, depthWrite: false, fog: false }), [])
   const root = useRef<Group>(null)
   const body = useRef<Group>(null)
   const head = useRef<Group>(null)
   const tail = useRef<Group>(null)
   const tailTip = useRef<Group>(null)
   const legs = useRef<(Mesh | null)[]>([])
-  const shown = useRef({ x: cat.x, z: cat.z, heading: cat.heading, stride: 0, sit: 0, curl: 0, groom: 0, headYaw: 0 })
+  const shown = useRef({ x: cat.x, z: cat.z, heading: cat.heading, stride: 0, sit: 0, curl: 0, groom: 0, headYaw: 0, rub: 0, love: 0 })
   const seed = useMemo(() => Math.random() * 50, [])
 
   const materials = useMemo(() => {
@@ -45,21 +64,38 @@ function Cat({ cat }: { cat: CatState }) {
     const s = shown.current
     const beforeX = s.x
     const beforeZ = s.z
-    s.x = MathUtils.damp(s.x, cat.x, 14, dt)
-    s.z = MathUtils.damp(s.z, cat.z, 14, dt)
+    // (서버가 움직이는 고양이는 자리가 1초에 5번 온다. 조금 느긋하게 따라가야 매끄럽다)
+    s.x = MathUtils.damp(s.x, cat.x, 9, dt)
+    s.z = MathUtils.damp(s.z, cat.z, 9, dt)
     s.heading += Math.atan2(Math.sin(cat.heading - s.heading), Math.cos(cat.heading - s.heading)) * Math.min(dt * 10, 1)
     const moved = Math.hypot(s.x - beforeX, s.z - beforeZ)
     const speed = moved / dt
     s.stride += moved * 14
     const walking = MathUtils.clamp(speed / 0.6, 0, 1)
 
-    s.sit = MathUtils.damp(s.sit, cat.mood === 'sit' || cat.mood === 'groom' ? 1 : 0, 6, dt)
+    s.sit = MathUtils.damp(s.sit, cat.mood === 'sit' || cat.mood === 'groom' || cat.mood === 'beside' ? 1 : 0, 6, dt)
+    s.rub = MathUtils.damp(s.rub, cat.mood === 'rub' ? 1 : 0, 5, dt)
+    // 하트: 몸을 비비는 동안과, 옆에 앉은 뒤 몇 초 동안 떠 있다.
+    const loving = cat.mood === 'rub' || (cat.mood === 'beside' && worldNow() - cat.moodStartedMs < 4000)
+    s.love = MathUtils.damp(s.love, loving ? 1 : 0, 4, dt)
     s.curl = MathUtils.damp(s.curl, cat.mood === 'curl' ? 1 : 0, 3, dt)
     s.groom = MathUtils.damp(s.groom, cat.mood === 'groom' ? 1 : 0, 5, dt)
 
     if (root.current) {
       root.current.position.set(s.x, groundHeight(s.x, s.z), s.z)
       root.current.rotation.y = s.heading
+      // 몸을 비빌 때는 사람 쪽으로 몸을 기댄다.
+      root.current.rotation.z = Math.sin(t * 2.6) * 0.1 * s.rub + 0.12 * s.rub
+    }
+    if (heart.current) {
+      heart.current.visible = s.love > 0.02
+      const bob = Math.sin(t * 2.2) * 0.02
+      heart.current.position.set(0, 0.56 + bob + s.love * 0.06, 0.12)
+      heart.current.scale.setScalar(0.11 * (0.6 + 0.4 * s.love) * (1 + Math.sin(t * 5) * 0.08))
+      // 하트는 늘 화면을 마주 본다.
+      heart.current.quaternion.copy(state.camera.quaternion)
+      if (root.current) heart.current.quaternion.premultiply(root.current.quaternion.clone().invert())
+      heartMaterial.opacity = s.love * 0.95
     }
     if (body.current) {
       // 앉으면 엉덩이가 내려가 몸이 비스듬히 서고, 웅크리면 납작하고 둥글게 말린다. 잘 때는 느리게 숨 쉰다.
@@ -96,7 +132,7 @@ function Cat({ cat }: { cat: CatState }) {
     if (tail.current && tailTip.current) {
       // 꼬리: 걸을 때는 세우고, 앉으면 바닥에 눕혀 끝만 까딱이고, 웅크리면 몸을 감싼다.
       const flick = Math.sin(t * 2.3) * 0.25 + Math.sin(t * 0.7) * 0.2
-      tail.current.rotation.x = MathUtils.lerp(-0.9 - walking * 0.5, 0.9, Math.max(s.sit, s.curl))
+      tail.current.rotation.x = MathUtils.lerp(-0.9 - walking * 0.5 - s.rub * 0.6, 0.9, Math.max(s.sit, s.curl))
       tail.current.rotation.y = flick * 0.4 + 1.6 * s.curl + 0.9 * s.sit * (1 - s.curl)
       tailTip.current.rotation.x = -0.5 + flick * 0.5 * (1 - s.curl)
       tailTip.current.rotation.y = 0.9 * s.curl + flick * 0.5 * s.sit
@@ -108,6 +144,7 @@ function Cat({ cat }: { cat: CatState }) {
   return (
     // 고양이는 +z 방향을 본다. 몸길이 50cm쯤. 캐릭터 옆에서 눈에 띄도록 조금 키웠다.
     <group ref={root} scale={1.2}>
+      <mesh ref={heart} geometry={getHeartGeometry()} material={heartMaterial} visible={false} renderOrder={3} />
       <mesh position={[0, 0.01, 0]} rotation-x={-Math.PI / 2} renderOrder={1}>
         <circleGeometry args={[0.2, 14]} />
         <meshBasicMaterial color="#0a1026" transparent opacity={0.22} depthWrite={false} />
@@ -169,6 +206,8 @@ function Cat({ cat }: { cat: CatState }) {
 
 export function Cats() {
   const cats = world.getCats()
+  // 고양이가 울면 그 자리에서 소리가 난다.
+  useEffect(() => world.onMeow((cat) => audioEngine.meow(cat.x, cat.z)), [])
   return (
     <>
       {cats.map((cat) => (

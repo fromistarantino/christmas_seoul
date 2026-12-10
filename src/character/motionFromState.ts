@@ -53,6 +53,7 @@ export function syncMotion(
   motion.skate = !character.ride && isOnIce(character.x, character.z) ? 1 : 0
   const partnerId = motion.skate ? skatePartner(character.id) : undefined
   motion.hand = partnerId ? handSide(character, world.getCharacter(partnerId)) : 0
+  motion.crouch = character.crouch && !character.ride && !character.spotId ? 1 : 0
 
   const spot = getSpot(character.spotId)
   motion.pose = !spot || spot.kind === 'pose' ? 'none' : spot.kind === 'seat' ? 'sit' : spot.kind === 'warm' ? 'warm' : 'play'

@@ -23,6 +23,7 @@ import {
   type RideKind,
 } from './characters'
 import { forgetRider, isBackSeat, ringBell, setRide } from './bikes'
+import { applyServedCats, meow, stopServedCats } from './cats'
 import { markGiftOpened } from './gifts'
 import { toNameCode } from './nicknames'
 import { ACTIVE_MAP, DEFAULT_MAP } from '../maps'
@@ -60,6 +61,7 @@ interface NetCharacter {
   smileUntilMs?: number
   ride?: RideKind | null
   rideWith?: string | null
+  crouch?: boolean
 }
 
 export interface RemoteHandlers {
@@ -140,7 +142,7 @@ function toState(c: NetCharacter): CharacterState {
   const name = toNameCode(c.look?.name)
   const look: CharacterLook = { scarfColor: c.look.scarfColor, hatColor: c.look.hatColor, ...(name && { name }) }
   const ride = toRide(c.ride)
-  return { ...c, look, id: PREFIX + c.id, isLocal: false, ride, rideWith: isBackSeat(ride) ? toLocalId(c.rideWith) : null }
+  return { ...c, look, id: PREFIX + c.id, isLocal: false, ride, rideWith: isBackSeat(ride) ? toLocalId(c.rideWith) : null, crouch: c.crouch === true }
 }
 
 /** 받은 값이 자전거를 타는 모습이 맞는지 본다 */
@@ -230,6 +232,8 @@ function onMessage(text: string) {
       }
       handlers?.onWorld(message.world)
       handlers?.onSnowmen(message.snowmen)
+      // 고양이를 아는 서버(14판부터)는 고양이의 모습도 함께 준다. 그때부터는 서버가 고양이를 움직인다.
+      if (!isRiding()) applyServedCats(message.cats, toLocalId)
       handlers?.onStatus()
       break
     }
@@ -268,6 +272,18 @@ function onMessage(text: string) {
       break
     case 'smile':
       startSmile(PREFIX + message.id, worldNow(), message.until)
+      break
+    case 'crouch': {
+      const c = getCharacter(PREFIX + message.id)
+      if (c) c.crouch = message.on === true
+      break
+    }
+    case 'cats':
+      // 서버가 움직이는 고양이들의 지금 모습
+      applyServedCats(message.list, toLocalId)
+      break
+    case 'meow':
+      if (Number.isInteger(message.i)) meow(message.i)
       break
     case 'gift':
       // 누군가 선물 상자를 열었다: 뚜껑이 열리는 모습만 보인다(편지는 연 사람에게만).
@@ -352,6 +368,7 @@ function open() {
     window.clearInterval(pingTimer)
     const wasOnline = welcomed
     welcomed = false
+    stopServedCats()
     admin = false
     adminAnswer = 'none'
     socket = null
@@ -518,6 +535,11 @@ export const remote = {
 
   sendSmile() {
     send({ type: 'smile' })
+  },
+
+  /** 쪼그려 앉았다(true), 일어났다(false) */
+  sendCrouch(on: boolean) {
+    send({ type: 'crouch', on })
   },
 
   /** 자전거에 타거나(1인용, 2인용의 앞, 뒷자리) 내린다(null). 뒷자리는 운전하는 사람의 이름표를 함께 보낸다 */

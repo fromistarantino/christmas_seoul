@@ -359,6 +359,11 @@ export function Player() {
         if (!spot && !me?.ride && world.buildSnowman()) s.goal = null
       } else if (action === 'smile') {
         world.smileLocalCharacter()
+      } else if (action === 'crouch') {
+        // 쪼그려 앉기(고양이를 부른다): 다시 누르거나 움직이면 일어난다. 얼음 위에서는 하지 않는다.
+        if (!spot && !me?.ride && !gesture && !isOnIce(s.position.x, s.position.z)) {
+          if (world.setLocalCrouch(!me?.crouch)) s.goal = null
+        }
       } else if (action === 'bell') {
         // 자전거를 운전하는 동안에만 벨이 울린다.
         world.ringLocalBell()
@@ -540,6 +545,8 @@ export function Player() {
 
     const driving = me?.ride === 'solo' || me?.ride === 'tandem'
     const wantMove = dirX !== 0 || dirZ !== 0
+    // 움직이거나, 자리에 앉거나, 무엇을 타면 쪼그려 앉기는 풀린다.
+    if (me?.crouch && (wantMove || spot || me.ride || gesture)) world.setLocalCrouch(false)
     const sledding = me?.ride === 'sled' && !!SLED
     const moving = wantMove && !(seated && spot) && !driving && !sledding
     // 달리기: 키보드로 움직일 때는 Shift, 클릭으로 갈 때는 두 번 클릭.

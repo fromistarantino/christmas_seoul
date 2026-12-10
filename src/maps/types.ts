@@ -90,8 +90,7 @@ export interface MapBundle {
   startHeading: number
   /** 폭이 좁아서 가로등이나 장식을 세우면 안 되는 곳(걷는 다리 등) [서쪽 x, 동쪽 x, 북쪽 z, 남쪽 z] */
   keepClear?: [number, number, number, number][]
-  /** 고양이가 사는 곳 [구역 가운데 x, z, 돌아다니는 반지름]. 적지 않으면 앞쪽 모닥불 다섯 곳의 둘레에 산다 */
-  catHomes?: [number, number, number][]
+  // (고양이가 사는 곳은 서버와 같이 쓰는 server/catBrain.js의 CAT_PLACES에 있다)
   /** 걷는 구역 지도 위에 덧대는 바닥(얼음판, 경사로, 눈 언덕) */
   floors?: FloorPatch[]
   /** 스케이트장과 눈썰매 언덕(있는 맵만) */

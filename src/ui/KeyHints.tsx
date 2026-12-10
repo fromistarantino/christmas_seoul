@@ -73,6 +73,15 @@ export function KeyHints() {
         setSpotLabel(ride === 'back' ? '뒷자리에서 내리기' : atStairs ? '내리기 (계단은 걸어서 가요)' : '따릉이에서 내리기 · B 벨')
         return
       }
+      // 고양이가 가까이 있으면(다른 쓸 것이 없을 때) 쪼그려 앉는 법을 알려 준다.
+      if (!using && !near && me) {
+        const cat = me.crouch || world.getCats().some((c) => Math.hypot(c.x - me.x, c.z - me.z) < 6)
+        if (cat) {
+          setSpotKey('C')
+          setSpotLabel(me.crouch ? '일어나기' : '쪼그려 앉아 고양이 부르기')
+          return
+        }
+      }
       setSpotLabel(using ? LEAVE_LABEL[using.kind] : !near ? '' : 'item' in near ? near.item.label : near.spot.label)
     }, 250)
     return () => window.clearInterval(id)

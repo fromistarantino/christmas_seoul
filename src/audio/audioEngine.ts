@@ -8,7 +8,7 @@ import playlist, { type Track } from 'virtual:playlist'
 import { createMood, sampleMood } from '../scene/mood'
 import { world } from '../world/worldState'
 import { getTrip } from '../world/busTrip'
-import { playBikeBell, playChime, playDeepBell, playDingDong, playFireworkBoom,
+import { playBikeBell, playChime, playMeow, playDeepBell, playDingDong, playFireworkBoom,
   playFireworkCrackle,
   playFireworkLaunch, playSnowStep, startBells, startBusRide,
   startSkate, startCityHum } from './ambient'
@@ -340,6 +340,18 @@ export const audioEngine = {
     // 화면의 오른쪽 방향(카메라는 yaw 쪽에 있고, 화면은 그 반대쪽을 본다)
     const side = distance < 0.5 ? 0 : (-dx * Math.cos(listener.yaw) + dz * Math.sin(listener.yaw)) / distance
     playBikeBell(ctx, muffle, 0.09 * near * near, Math.max(-0.8, Math.min(0.8, side)))
+  },
+
+  /** 고양이 울음. (x, z)에서 난다: 멀수록 작게 */
+  meow(x: number, z: number) {
+    if (!ctx || !muffle || !state.on) return
+    const dx = x - listener.x
+    const dz = z - listener.z
+    const distance = Math.hypot(dx, dz)
+    const near = Math.max(1 - distance / 22, 0)
+    if (near <= 0) return
+    const side = distance < 0.5 ? 0 : (-dx * Math.cos(listener.yaw) + dz * Math.sin(listener.yaw)) / distance
+    playMeow(ctx, muffle, 0.075 * near * near, Math.max(-0.8, Math.min(0.8, side)))
   },
 
   /** 작고 맑은 종소리 (트리에 불이 켜질 때) */

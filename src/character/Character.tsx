@@ -60,6 +60,8 @@ export interface CharacterMotion {
   skate: number
   /** 손을 잡은 짝이 있는 쪽 (-1 왼쪽, +1 오른쪽, 0 없음): 그쪽 손을 내민다 */
   hand: number
+  /** 쪼그려 앉았는지 (0 또는 1): 몸을 낮추고 한 손을 앞으로 내민다 */
+  crouch: number
 }
 
 export function createMotion(): CharacterMotion {
@@ -84,6 +86,7 @@ export function createMotion(): CharacterMotion {
     lean: 0,
     skate: 0,
     hand: 0,
+    crouch: 0,
   }
 }
 
@@ -138,7 +141,7 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
   // 캐릭터마다 조금씩 다른 박자(눈 깜빡임, 숨)를 갖게 하는 값
   const seed = useMemo(() => Math.random() * 100, [])
   // 자세가 바뀔 때 뚝 끊기지 않도록 서서히 따라가는 값들
-  const blend = useRef({ sit: 0, warm: 0, play: 0, hold: 0, seat: 0, cozy: 0, lookUp: 0, smile: 0, ride: 0, skate: 0, hand: 0 })
+  const blend = useRef({ sit: 0, warm: 0, play: 0, hold: 0, seat: 0, cozy: 0, lookUp: 0, smile: 0, ride: 0, skate: 0, hand: 0, crouch: 0 })
 
   // 재질: 밤에도 캐릭터가 묻히지 않게, 주변 조명을 받은 것처럼 제 색으로 살짝 빛나게 한다.
   const materials = useMemo(() => {
@@ -188,6 +191,7 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
     b.ride = MathUtils.damp(b.ride, motion.ride, 10, dt)
     b.skate = MathUtils.damp(b.skate, motion.skate, 8, dt)
     b.hand = MathUtils.damp(b.hand, motion.hand, 8, dt)
+    b.crouch = MathUtils.damp(b.crouch, motion.crouch, 9, dt)
     if (motion.seatHeight > 0) b.seat = motion.seatHeight
     // 앉으면 엉덩이가 의자 높이에 오도록 몸 전체가 올라간다. 자전거를 타면 안장 높이로 올라간다.
     const lift = b.sit * Math.max(b.seat - 0.1, 0) + b.ride * RIDE_POSE.lift
@@ -392,6 +396,24 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
     }
 
     // 몸짓: 위에서 잡은 기본 자세 위에 덧입힌다.
+    // 쪼그려 앉기: 몸을 낮추고 한 손을 앞으로 내밀어 고양이를 부른다.
+    if (b.crouch > 0.01 && upper.current && head.current && handL.current && handR.current) {
+      const c = b.crouch
+      upper.current.position.y -= 0.2 * c
+      upper.current.rotation.x += 0.16 * c
+      upper.current.scale.x *= 1 + 0.07 * c
+      upper.current.scale.y *= 1 - 0.1 * c
+      upper.current.scale.z *= 1 + 0.07 * c
+      head.current.rotation.x += 0.1 * c
+      const beckon = Math.sin(t * 3.2) * 0.025
+      handR.current.position.set(MathUtils.lerp(handR.current.position.x, 0.2, c), MathUtils.lerp(handR.current.position.y, 0.3 + beckon, c), MathUtils.lerp(handR.current.position.z, 0.4, c))
+      handL.current.position.set(MathUtils.lerp(handL.current.position.x, -0.24, c), MathUtils.lerp(handL.current.position.y, 0.34, c), MathUtils.lerp(handL.current.position.z, 0.22, c))
+      if (footL.current && footR.current) {
+        footL.current.position.x = MathUtils.lerp(footL.current.position.x, -0.19, c)
+        footR.current.position.x = MathUtils.lerp(footR.current.position.x, 0.19, c)
+      }
+    }
+
     const g = motion.gesture
     if (!g || !upper.current || !head.current || !handL.current || !handR.current) return
     const gt = motion.gestureTime

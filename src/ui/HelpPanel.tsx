@@ -18,6 +18,7 @@ const CONTROLS: { keys: string[]; label: string }[] = [
   { keys: ['E'], label: '인사' },
   { keys: ['R'], label: '웃기' },
   { keys: ['F'], label: '눈사람 만들기 (눈이 쌓였을 때)' },
+  { keys: ['C'], label: '쪼그려 앉기 (고양이 곁에서 가만히 기다리면 다가와요)' },
   { keys: ['스페이스'], label: '가까운 것 쓰기: 앉기, 손 쬐기, 음식 받기, 연주, 선물 상자, 따릉이, 버스' },
   { keys: ['B'], label: '따릉이 벨 (타고 있을 때)' },
   { keys: ['H'], label: '화면의 글자 숨기기 (사진 찍을 때)' },

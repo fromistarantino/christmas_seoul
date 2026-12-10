@@ -27,6 +27,7 @@ import { createServer } from 'node:http'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocketServer } from 'ws'
+import { CAT_MOODS, createCats, tickCats } from './catBrain.js'
 
 const PORT = Number(process.env.PORT ?? 8787)
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? ''
@@ -72,8 +73,8 @@ const FOUNTAIN_SECONDS = 120
 const RUN_SPEED = 3.2
 /** 자전거를 탔을 때의 가장 빠른 속도(m/s). src/world/bikes.ts의 TANDEM_PAIR_SPEED */
 const BIKE_SPEED = 5.4
-/** 서버의 판 번호: 화면이 '무엇을 아는 서버인지' 가리는 데 쓴다 (2 = 자전거, 3 = 맵마다 다른 방, 4 = 관리자가 날다가 내려서기, 5 = 짧은 위치 신호와 전체 정원, 6 = 한 방에 300명, 7 = 펑펑의 2배·3배 눈, 10 = 자전거 벨, 11 = 버스 방, 12 = 불꽃놀이 시간표와 분수, 13 = 스케이트장과 눈썰매) */
-const SERVER_VERSION = 13
+/** 서버의 판 번호: 화면이 '무엇을 아는 서버인지' 가리는 데 쓴다 (2 = 자전거, 3 = 맵마다 다른 방, 4 = 관리자가 날다가 내려서기, 5 = 짧은 위치 신호와 전체 정원, 6 = 한 방에 300명, 7 = 펑펑의 2배·3배 눈, 10 = 자전거 벨, 11 = 버스 방, 12 = 불꽃놀이 시간표와 분수, 13 = 스케이트장과 눈썰매, 14 = 고양이와 쪼그려 앉기) */
+const SERVER_VERSION = 14
 /** 웃기 키를 한 번 누르면 웃는 시간(초). src/world/characters.ts의 SMILE_SECONDS */
 const SMILE_SECONDS = 3
 /** 눈: src/world/worldState.ts와 같은 값 */
@@ -147,6 +148,33 @@ function nearWalkable(mapId, x, z) {
     }
   }
   return false
+}
+
+/** 그 맵의 바로 그 칸이 걸을 수 있는 곳인지 (고양이가 쓴다). 지도를 못 읽었으면 늘 true */
+function walkableAt(mapId, x, z) {
+  const walk = walks.get(mapId)
+  if (!walk) return true
+  for (const [x0, x1, z0, z1] of walk.extra) if (x >= x0 && x <= x1 && z >= z0 && z <= z1) return true
+  const cx = Math.floor((x - walk.minX) / walk.cell)
+  const cz = Math.floor((z - walk.minZ) / walk.cell)
+  if (cx < 0 || cz < 0 || cx >= walk.width || cz >= walk.height) return false
+  const cell = cz * walk.width + cx
+  return ((walk.bits[cell >> 3] >> (7 - (cell & 7))) & 1) === 1
+}
+
+/** 자리를 가장 가까운 걸을 수 있는 칸으로 옮긴다(6m 안에서 찾는다) */
+function snapToWalk(mapId, p) {
+  for (let r = 0; r <= 6; r += 0.5) {
+    for (let a = 0; a < 12; a++) {
+      const x = p.x + Math.cos((a / 12) * Math.PI * 2) * r
+      const z = p.z + Math.sin((a / 12) * Math.PI * 2) * r
+      if (walkableAt(mapId, x, z)) {
+        p.x = x
+        p.z = z
+        return
+      }
+    }
+  }
 }
 
 // ---------- 세계의 상태 (모든 방이 함께 쓴다) ----------
@@ -232,6 +260,9 @@ function pickRoom(mapId) {
     clients: new Map(),
     snowmen: [],
     nextSnowmanId: 1,
+    /** 길고양이(버스에는 없다)와, 마지막으로 전한 고양이들의 모습 */
+    cats: bus ? [] : createCats(mapId, Date.now(), Math.random, (p) => snapToWalk(mapId, p)),
+    catsText: '',
     /** 방 안의 자리 번호 → 접속자 (빈 자리는 null). 위치를 전할 때 이름표 대신 이 번호를 쓴다 */
     slots: new Array(ROOM_CAPACITY).fill(null),
     /** [받는 사람의 자리 * 정원 + 보낸 사람의 자리] → 얼마나 자주 전할지의 단계, 마지막으로 전한 박자 */
@@ -286,7 +317,19 @@ function publicCharacter(client) {
     smileUntilMs: client.smileUntilMs,
     ride: client.ride,
     rideWith: client.rideWith,
+    crouch: client.crouch,
   }
+}
+
+/** 고양이들의 모습을 전하는 꼴로 바꾼다: [x, z, 방향, 기분의 번호, 따르는 사람의 이름표(없으면 0)] */
+function catList(room) {
+  return room.cats.map(({ state: c }) => [
+    Math.round(c.x * 100) / 100,
+    Math.round(c.z * 100) / 100,
+    Math.round(c.heading * 100) / 100,
+    CAT_MOODS.indexOf(c.mood),
+    c.friend ?? 0,
+  ])
 }
 
 /** 그 사람이 모는 2인용 자전거(또는 눈썰매)의 뒷자리에 탄 사람. 없으면 null */
@@ -358,11 +401,26 @@ const handlers = {
       if (allowEvery(client, 'correct', 500, now)) send(client, { type: 'correct', x: client.x, z: client.z })
       return
     }
+    // 빠르기를 어림해 둔다(고양이가 뛰어오는 사람을 알아본다). 움직이면 쪼그려 앉기는 풀린다.
+    const moved = Math.hypot(x - client.x, z - client.z)
+    client.speed = dt > 0.03 ? moved / dt : client.speed
+    if (client.crouch && moved > 0.3) {
+      client.crouch = false
+      broadcast(client.room, { type: 'crouch', id: client.id, on: false }, client)
+    }
     client.x = x
     client.z = z
     client.heading = h
     client.movedAt = now
     client.dirty = true
+  },
+
+  /** 쪼그려 앉기(고양이를 부를 때). 켜고 끄는 것만 전한다 */
+  crouch(client, message, now) {
+    const on = message.on === true
+    if (client.crouch === on || !allowEvery(client, 'crouch', 150, now)) return
+    client.crouch = on && !client.ride && !client.spotId
+    broadcast(client.room, { type: 'crouch', id: client.id, on: client.crouch }, client)
   },
 
   /** 버스 안에서 다른 빈 자리로 옮겨 앉는다. 0.4초에 한 번까지 */
@@ -687,6 +745,8 @@ wss.on('connection', (ws, request) => {
         smileUntilMs: 0,
         ride: null,
         rideWith: null,
+        crouch: false,
+        speed: 0,
         movedAt: now,
         jumpAllowedUntil: 0,
         dirty: false,
@@ -710,6 +770,7 @@ wss.on('connection', (ws, request) => {
         world: worldSnapshot(),
         characters: [...room.clients.values()].map(publicCharacter),
         snowmen: room.snowmen,
+        cats: catList(room),
       })
       room.clients.set(client.id, client)
       room.slots[slot] = client
@@ -864,6 +925,40 @@ setInterval(() => {
     }
   }
 }, 100)
+
+// 1초에 5번: 사람이 있는 방의 고양이를 움직이고, 달라진 것이 있으면 그 방에 전한다.
+const CAT_TICK_MS = 200
+setInterval(() => {
+  const now = Date.now()
+  const cycle = cycleSecondsAt(now)
+  // 밤에 더 활발하고, 모닥불은 저녁부터 새벽까지 탄다.
+  const activity = cycle > 780 && cycle < 1620 ? 0.9 : 0.45
+  const fireOn = cycle > 600 && cycle < 1700 ? 1 : 0.2
+  for (const room of rooms.values()) {
+    if (room.bus || room.clients.size === 0 || room.cats.length === 0) continue
+    const people = []
+    for (const client of room.clients.values()) {
+      people.push({ id: client.id, x: client.x, z: client.z, speed: now - client.movedAt > 500 ? 0 : (client.speed ?? 0), crouch: client.crouch === true })
+    }
+    tickCats(room.cats, {
+      now,
+      dt: CAT_TICK_MS / 1000,
+      people,
+      activity,
+      fireOn,
+      heavySnow: world.weather.level === 'heavy',
+      walkable: (x, z) => walkableAt(room.map, x, z),
+      rand: Math.random,
+      emit: (type, index) => broadcast(room, { type, i: index }),
+    })
+    const list = catList(room)
+    const text = JSON.stringify(list)
+    if (text !== room.catsText) {
+      room.catsText = text
+      broadcast(room, { type: 'cats', list })
+    }
+  }
+}, CAT_TICK_MS)
 
 // 1초에 4번: 자정을 넘는지 살피고, 눈과 눈사람을 정리한다.
 let lastCycle = null

@@ -178,6 +178,41 @@ export function playBikeBell(ctx: AudioContext, output: AudioNode, loudness = 0.
   window.setTimeout(() => panner.disconnect(), 1500)
 }
 
+/** 고양이 울음 한 번("야옹"): 음이 올라갔다 내려오는 짧은 소리. 코드로 만든 임시 소리다 */
+export function playMeow(ctx: AudioContext, output: AudioNode, loudness = 0.07, pan = 0) {
+  const when = ctx.currentTime + 0.02
+  const length = 0.5 + Math.random() * 0.15
+  const pitch = 560 + Math.random() * 120
+  const panner = ctx.createStereoPanner()
+  panner.pan.value = pan
+  // 입 모양이 바뀌는 느낌: 걸러 내는 음역이 올라갔다 내려온다
+  const mouth = ctx.createBiquadFilter()
+  mouth.type = 'bandpass'
+  mouth.Q.value = 3.5
+  mouth.frequency.setValueAtTime(900, when)
+  mouth.frequency.linearRampToValueAtTime(1900, when + length * 0.35)
+  mouth.frequency.linearRampToValueAtTime(1100, when + length)
+  const gain = ctx.createGain()
+  gain.gain.setValueAtTime(0, when)
+  gain.gain.linearRampToValueAtTime(loudness, when + 0.06)
+  gain.gain.setValueAtTime(loudness, when + length * 0.55)
+  gain.gain.exponentialRampToValueAtTime(0.0001, when + length)
+  mouth.connect(gain).connect(panner).connect(output)
+  for (const [ratio, level] of [[1, 1], [2, 0.5], [3, 0.28]] as const) {
+    const osc = ctx.createOscillator()
+    osc.type = 'sawtooth'
+    osc.frequency.setValueAtTime(pitch * ratio * 0.82, when)
+    osc.frequency.linearRampToValueAtTime(pitch * ratio * 1.12, when + length * 0.3)
+    osc.frequency.linearRampToValueAtTime(pitch * ratio * 0.74, when + length)
+    const part = ctx.createGain()
+    part.gain.value = level
+    osc.connect(part).connect(mouth)
+    osc.start(when)
+    osc.stop(when + length + 0.05)
+  }
+  window.setTimeout(() => panner.disconnect(), 1500)
+}
+
 /** 낮고 긴 종소리 한 번: 자정을 알리는 종 (가까이에서 치는 큰 종) */
 export function playDeepBell(ctx: AudioContext, output: AudioNode, loudness = 0.16) {
   const when = ctx.currentTime + 0.03
