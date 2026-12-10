@@ -37,8 +37,12 @@ Blender 안에서 실행한다. skp의 모양, 배치, 재질, 텍스처를 작�
 걸을 수 있는 구역의 격자 지도, 나무 자리, 가로등 불빛 자리도 함께 만든다.
 
 ```bash
-python scripts/build_model.py <묶음의 data 폴더> <훑어보기 폴더> <작업 폴더>
+python scripts/build_model.py <묶음의 data 폴더> <훑어보기 폴더> <작업 폴더> [맵 이름]
 ```
+
+맵 이름은 `scripts/map_settings/<맵 이름>.py`의 이름이다(적지 않으면 `dongdaemun`). 맵마다 다른 값(원점, 걷는 구역의 범위,
+차도의 재질, 층 이름, 물의 높이 등)은 그 파일에 적고, 스크립트 위쪽의 값은 모든 맵이 함께 쓰는 기본값이다.
+지금 있는 설정: `dongdaemun`(흥인지문과 청계천), `banpo`(반포 한강공원).
 
 작업 폴더에 `base`와, 에셋 전체를 150m 네모로 나눈 구역마다의 폴더(`district-r<줄>c<칸>`, 내용이 있는 28칸)가 생긴다.
 전체 빌드는 2분 반쯤 걸린다(걷는 구역 지도가 3,864×2,544칸이라 그 단계가 길다). 폴더마다 압축한다.
@@ -53,8 +57,7 @@ npx @gltf-transform/cli meshopt step1.glb public/models/city-base.glb --level me
 
 (나머지 폴더도 같은 방법으로 `city-district-r2c3.glb` 같은 이름으로 만든다. 폴더가 많으니 반복문으로 돌리면 편하다.)
 
-이 파일들은 첫 번째 맵의 것이라 `public/models/`에 둔다. 맵을 더할 때는 맵마다의 폴더(`public/maps/<이름표>/`)에 두고,
-이 스크립트의 설정도 맵마다 따로 두도록 고쳐야 한다(`docs/맵-추가-안내.md`).
+첫 번째 맵의 파일은 `public/models/`에, 그 뒤의 맵은 맵마다의 폴더(`public/maps/<이름표>/`)에 둔다(`docs/맵-추가-안내.md`).
 
 모델 파일은 합쳐서 97MB쯤이다. 다시 만들 때마다 저장소의 기록이 그만큼 커지므로, 꼭 필요할 때만 다시 만들어 올린다.
 
@@ -120,3 +123,17 @@ skp 읽기 부품은 Windows에서만 돌아가서, 같은 모양의 흉내 모�
 - glb가 아닌 꾸러미(Blend, FBX, OBJ)는 Blender로 glb로 바꾼다. OBJ와 FBX에는 색이 빠져 있는 경우가 있어서,
   그럴 때는 Blend 파일을 열어 재질의 색을 읽은 뒤 내보낸다(파일 안의 스크립트는 실행하지 않는다).
 - 큰 모델은 `gltf-transform`의 resize, webp, meshopt 순서로 줄인다.
+
+## map_tools/ (맵의 자리를 정할 때 쓰는 도구)
+
+새 맵의 거점과 길을 정할 때 쓴 도구들이다. 모두 `numpy`, `pillow`, `scipy`가 필요하다.
+
+| 파일 | 하는 일 |
+|---|---|
+| `walkview.py <작업 폴더> out.png x0 x1 z0 z1 [격자 m] [이름,x,z ...]` | 걷는 구역 그림의 한 부분을 사이트 좌표의 격자와 함께 그린다 |
+| `roadview.py <훑어보기 폴더> out.png ox oy oz x0 x1 z0 z1 격자 재질,재질` | 차도 재질인 바닥을 사이트 좌표로 그린다(`ox oy oz`는 맵 설정의 `ORIGIN`) |
+| `roadmid.py <훑어보기 폴더> ox oy oz 재질 "x,z x,z ..."` | 적은 점 둘레에서 도로의 한가운데와 반폭을 잰다(차가 다니는 길을 적을 때) |
+| `placelib.py` | 걷는 구역 지도에서 '둘레가 트이고 바닥이 평평한 가장 가까운 자리'를 찾아 주는 도구 |
+| `banpo_places.py <작업 폴더> <places.ts> <표시.json>` | 반포 맵의 거점 배치를 만든다. 바라는 자리를 적어 두면 트인 자리로 옮겨 `places.ts`를 쓴다 |
+
+새 맵의 배치를 만들 때는 `banpo_places.py`를 복사해 자리 목록만 바꾼다.

@@ -99,6 +99,8 @@ WATER_BELOW = -6.7
 FLOOR_MIN_Y = -1.0
 # 옆 칸과의 높이 차가 이보다 크면(m) 넘어갈 수 없다: 계단은 오르내리고, 축대는 못 넘는다
 MAX_STEP = 0.5
+# 걷는 칸에 둘러싸인 아주 작은 구멍(바닥 높이가 안 읽힌 칸)을 메운다. 첫 맵은 예전 결과를 지키려고 끈다
+FILL_PINHOLES = True
 # 카메라가 못 들어가는 '높은 건물': 지붕이 바닥보다 이만큼(m) 넘게 높은 곳
 TALL_M = 12.0
 # 상징 건물의 자리(skp 좌표)와, 그 둘레에서 높은 건물로 치지 않는 반지름(m). 없으면 None
@@ -1236,6 +1238,18 @@ def build_walk_grid():
         log("probe from x=%.0f: %s" % (px0, line))
     # 사람 몸이 못 지나갈 좁은 틈은 없앤다(직접 열어 준 자리는 그대로 둔다)
     walkable = ndimage.binary_opening(walkable, iterations=1) | force
+    if FILL_PINHOLES:
+        # 바닥에 점을 찍어 높이를 읽기 때문에, 점이 하나도 안 찍힌 칸이 드문드문 생긴다(천 칸에 두세 칸).
+        # 그대로 두면 넓은 광장 한가운데에 보이지 않는 걸림돌이 된다. 걷는 칸에 둘러싸인 아주 작은 구멍(네 칸까지)은 메운다.
+        # 실제로 무언가 서 있는 칸(막힌 칸)과 건물 안은 메우지 않는다.
+        pieces, _n = ndimage.label(~walkable)
+        tiny = np.isin(pieces, np.flatnonzero(np.bincount(pieces.ravel()) <= 4)) & ~walkable & ~blocked & ~indoors & allowed
+        around = ndimage.maximum_filter(np.where(walkable, ground, -np.inf), size=3)
+        tiny &= np.isfinite(around)
+        ground[tiny] = around[tiny]
+        has_ground |= tiny
+        walkable |= tiny
+        log("pinholes filled: %d cells" % tiny.sum())
     # 서로 이어진 덩어리 중 가장 넓은 것이 걷는 구역이다(건물 안의 방 같은 외딴 조각은 버린다).
     # 옆 칸과의 높이 차가 MAX_STEP보다 크면 이어지지 않은 것으로 본다(축대 위와 아래는 계단으로만 이어진다).
     from scipy.sparse import coo_matrix
