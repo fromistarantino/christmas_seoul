@@ -71,7 +71,7 @@ const RUN_SPEED = 3.2
 /** 자전거를 탔을 때의 가장 빠른 속도(m/s). src/world/bikes.ts의 TANDEM_PAIR_SPEED */
 const BIKE_SPEED = 5.4
 /** 서버의 판 번호: 화면이 '무엇을 아는 서버인지' 가리는 데 쓴다 (2 = 자전거, 3 = 맵마다 다른 방, 4 = 관리자가 날다가 내려서기, 5 = 짧은 위치 신호와 전체 정원, 6 = 한 방에 300명, 7 = 펑펑의 2배·3배 눈) */
-const SERVER_VERSION = 8
+const SERVER_VERSION = 9
 /** 웃기 키를 한 번 누르면 웃는 시간(초). src/world/characters.ts의 SMILE_SECONDS */
 const SMILE_SECONDS = 3
 /** 눈: src/world/worldState.ts와 같은 값 */
@@ -97,6 +97,7 @@ const SPOT_CAPACITY = { seat: 1, play: 1, warm: 12 }
 const MAPS = [
   { id: 'dongdaemun', dir: 'models', mask: 'walk-mask.bin' },
   { id: 'banpo', dir: 'maps/banpo', mask: 'masks/banpo.bin' },
+  { id: 'yeouido', dir: 'maps/yeouido', mask: 'masks/yeouido.bin' },
 ]
 const DEFAULT_MAP = MAPS[0].id
 

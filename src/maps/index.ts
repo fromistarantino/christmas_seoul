@@ -10,6 +10,7 @@
 import { banpo } from './banpo'
 import { dongdaemun } from './dongdaemun'
 import type { MapBundle } from './types'
+import { yeouido } from './yeouido'
 
 export type { MapBundle } from './types'
 
@@ -17,10 +18,11 @@ export type { MapBundle } from './types'
 export const MAPS: MapBundle[] = [
   dongdaemun,
   banpo,
+  yeouido,
 ]
 
 /** 앞으로 더할 맵의 수. 맵을 고르는 판에 '준비 중'인 칸으로 나온다. 맵을 하나 더할 때마다 하나씩 줄인다. */
-export const PLANNED_MAPS = 2
+export const PLANNED_MAPS = 1
 
 export const DEFAULT_MAP = MAPS[0]
 
