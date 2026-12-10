@@ -35,13 +35,18 @@ export interface WalkMeta {
   channel: [number, number, number, number]
   /** 처음부터 받는 구역의 이름 (입장하는 자리가 있는 곳) */
   home: string
-  /** 에셋의 땅이 있는 네모 [minX, maxX, minZ, maxZ] */
+  /** 걷는 구역을 감싼 네모 [minX, maxX, minZ, maxZ] */
   land: [number, number, number, number]
+  /**
+   * 에셋의 땅 전체를 감싼 네모 [minX, maxX, minZ, maxZ]. 바깥 눈밭과 물이 이 범위를 기준으로 깔린다.
+   * 에셋이 걷는 구역보다 훨씬 넓은 맵(한강처럼 건너편까지 보이는 곳)에서만 land와 다르다
+   */
+  outer: [number, number, number, number]
   /** 모델 밑에 까는 눈밭 판의 네모들 [minX, maxX, minZ, maxZ]. 물길 자리만 비어 있다 */
   under: [number, number, number, number][]
 }
 
-export const walkMeta: WalkMeta = { stairs: [], crosswalks: [], districts: {}, channel: [0, 0, 0, 0], home: '', land: [0, 0, 0, 0], under: [] }
+export const walkMeta: WalkMeta = { stairs: [], crosswalks: [], districts: {}, channel: [0, 0, 0, 0], home: '', land: [0, 0, 0, 0], outer: [0, 0, 0, 0], under: [] }
 
 /** 움직이는 장애물(눈사람 등)과 나무 같은 둥근 장애물 하나 */
 export interface RoundObstacle {
@@ -139,6 +144,7 @@ export async function loadWalkArea(): Promise<void> {
   walkMeta.channel = meta.channel ?? [0, 0, 0, 0]
   walkMeta.home = meta.home ?? Object.keys(walkMeta.districts)[0] ?? ''
   walkMeta.land = meta.land ?? walkBounds()
+  walkMeta.outer = meta.outer ?? walkMeta.land
   walkMeta.under = meta.under ?? []
 }
 

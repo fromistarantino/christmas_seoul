@@ -15,7 +15,7 @@ const FAR = 2000
 
 export function OuterGround() {
   const geometry = useMemo(() => {
-    const [minX, maxX, minZ, maxZ] = walkMeta.land
+    const [minX, maxX, minZ, maxZ] = walkMeta.outer
     const rects: [number, number, number, number][] = [
       [minX - FAR, maxX + FAR, minZ - FAR, minZ], // 북쪽
       [minX - FAR, maxX + FAR, maxZ, maxZ + FAR], // 남쪽

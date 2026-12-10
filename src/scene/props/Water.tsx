@@ -163,7 +163,7 @@ export function Water() {
     u.uOrbColor.value.copy(env.look.light).multiplyScalar(Math.max(strength, 0))
   })
 
-  const [west, east, north, south] = walkMeta.land
+  const [west, east, north, south] = walkMeta.outer
   if (WATER_Y === null) return null
   return (
     <mesh position={[(west + east) / 2, WATER_Y, (north + south) / 2]} rotation-x={-Math.PI / 2} material={material}>

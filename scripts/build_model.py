@@ -36,84 +36,125 @@ from PIL import Image
 from scipy import ndimage
 
 DATA_DIR, SCAN_DIR, WORK_DIR = sys.argv[1], sys.argv[2], sys.argv[3]
+# 넷째 값: 맵의 이름표. scripts/map_settings/<이름표>.py 에 그 맵의 설정이 있다. 적지 않으면 첫 맵이다.
+MAP_NAME = sys.argv[4] if len(sys.argv) > 4 else "dongdaemun"
 
-# ---------------------------------------------------------------- 설정
+# ---------------------------------------------------------------- 설정 (모든 맵에 공통인 기본값)
+# 맵마다 다른 값(원점, 걷는 구역, 층 이름, 손으로 정한 도형)은 scripts/map_settings/<이름표>.py 에 적는다.
+# 그 파일에 같은 이름으로 적으면 아래의 기본값을 덮어쓴다.
 
-# 세계의 원점: 문 동쪽 광장. skp 좌표(m)의 이 점이 웹에서 (0, 0, 0)이 된다.
-ORIGIN = (430.0, 474.0, 0.10)
+# 세계의 원점. skp 좌표(m)의 이 점이 웹에서 (0, 0, 0)이 된다. (맵마다 정한다)
+ORIGIN = (0.0, 0.0, 0.0)
 
 # 걷는 곳에서의 거리(m)로 나눈 구간. 다섯째 'lo'는 가까운 것들의 가벼운 판이다(그 구역에서 멀리 있을 때 보인다).
 NEAR_M, MID_M = 40.0, 120.0
 GROUPS = ("gate", "near", "mid", "far", "lo")
 
-# 걷는 구역을 감싸는 네모 (skp 좌표, m): [서쪽, 동쪽, 남쪽, 북쪽]. 격자 지도가 이 범위를 덮는다.
-# 5차부터는 에셋 전체다. 걸어도 되는 곳은 아래의 규칙이 자동으로 찾는다.
-WALK_ZONE = [-64.0, 898.0, 94.0, 726.0]
+# 걷는 구역을 감싸는 네모 (skp 좌표, m): [서쪽, 동쪽, 남쪽, 북쪽]. 격자 지도가 이 범위를 덮는다. (맵마다 정한다)
+WALK_ZONE = [0.0, 100.0, 0.0, 100.0]
+# 에셋의 땅 전체를 감싸는 네모 [서, 동, 남, 북]. 모델 밑에 까는 눈밭 판과 물이 이 범위를 덮는다. None이면 WALK_ZONE과 같다.
+LAND = None
+# True면 WALK_ZONE 밖의 바닥은 걷는 곳으로 치지 않는다(에셋이 걷는 구역보다 훨씬 넓을 때)
+CLIP_TO_ZONE = False
+# 걷는 바닥의 높이 범위(웹 좌표의 y, m) [아래, 위]. 훑어보기 지도에서 이 범위 밖의 바닥은 걷는 곳으로 치지 않는다.
+# None이면 가리지 않는다(땅이 모두 한 높이인 맵)
+WALK_Y_BAND = None
 
-# ---- 걷는 곳을 자동으로 찾는 규칙 (훑어보기 지도, 0.5m 칸) ----
+# ---- 걷는 곳을 자동으로 찾는 규칙 (훑어보기 지도) ----
 # 차도가 아닌 바닥(보도, 광장, 공원)은 걷는 곳이다. 차도는 아래 두 경우만 걷는다.
-#  - 횡단보도: 흰 줄무늬(WHITE_PAINT)가 촘촘히 칠해진 자리를 찾는다.
-#  - 골목: 너비가 ALLEY_WIDTH_M보다 좁은 아스팔트 길
-WHITE_PAINT = "DP2_mat_006"
+#  - 횡단보도: 흰 줄무늬(WHITE_PAINTS)가 촘촘히 칠해진 자리를 찾는다.
+#  - 골목: 너비가 ALLEY_WIDTH_M보다 좁은 아스팔트 길 (0이면 골목을 찾지 않는다)
+ROAD_MATERIALS = []     # 차도의 아스팔트 (재질 이름들)
+WHITE_PAINTS = []       # 횡단보도의 흰 칠 (재질 이름들)
 ALLEY_WIDTH_M = 7.0
 # 에셋의 땅이 끝나는 가장자리에서 이만큼(m) 안쪽까지만 걷는다
 EDGE_MARGIN_M = 5.0
-# 언덕(낙산 쪽 공원): 훑어보기 지도의 바닥이 이 높이(m)보다 높은 곳은 '가장 위의 땅'을 바닥으로 본다
+# 언덕: 훑어보기 지도의 바닥이 이 높이(m)보다 높은 곳은 '가장 위의 땅'을 바닥으로 본다
 HILL_ABOVE_M = 0.8
-# 언덕 규칙을 쓰는 네모 [서, 동, 남, 북] (skp 좌표). 다른 곳에서 쓰면 낮은 건물의 지붕이 바닥으로 읽힌다
-HILL_ZONES = [(-64.0, 566.0, 520.0, 726.0)]
+# 언덕 규칙을 쓰는 네모들 [서, 동, 남, 북] (skp 좌표). 다른 곳에서 쓰면 낮은 건물의 지붕이 바닥으로 읽힌다
+HILL_ZONES = []
 # 구역 한 칸의 크기(m). 모델의 정밀한 판을 이 크기의 네모마다 한 파일로 나눠 담는다
 TILE_M = 150.0
 
 # ---- 걷는 곳을 정하는 도형들 (모두 skp 좌표, m) ----
-# 1) 흥인지문이 선 섬: 훑어보기 지도에서 PLAZA_SEED와 이어진 '차도가 아닌 바닥'을 자동으로 찾는다.
-# 2) 청계천 띠: 이 네모 안의 '차도가 아닌 바닥'(양쪽 보도, 다리의 보도)을 걷는 곳으로 받아들인다.
-STREAM_BELT = [(386.0, 289.0), (632.0, 289.0), (632.0, 358.0), (386.0, 358.0)]
-# 3) 아스팔트지만 걸어도 되는 곳: 상가 골목 블록과, 시장 건물 사이의 골목 어귀
-ALLEY_BLOCK = [(408.0, 355.5), (439.0, 410.0), (545.0, 410.0), (545.0, 358.0), (411.0, 358.0)]
-ALLEY_MOUTH = [(513.0, 344.0), (521.0, 344.0), (521.0, 359.0), (513.0, 359.0)]
-# 4) 횡단보도: 차도를 건너는 자리. 차는 사람이 건너는 동안 이 앞에서 멈춘다.
-#    [이름, 네 귀퉁이]. 대부분 에셋에 횡단보도가 그려진 자리다.
-CROSSWALKS = [
-    ("island-alley", [(421.5, 402.0), (424.0, 406.5), (435.0, 400.5), (432.5, 396.0)]),   # 섬 ↔ 상가 골목
-    ("island-tip", [(393.5, 349.5), (393.5, 355.5), (403.5, 355.5), (403.5, 349.5)]),      # 섬 남쪽 끝 ↔ 시장 모퉁이
-    ("bridge1-north", [(393.0, 332.0), (393.0, 342.5), (402.5, 342.5), (402.5, 332.0)]),   # 오간수교 북쪽
-    ("bridge1-south", [(396.0, 296.0), (396.0, 308.0), (405.0, 308.0), (405.0, 296.0)]),   # 오간수교 남쪽
-    ("balcony", [(445.5, 332.5), (445.5, 342.5), (449.5, 342.5), (449.5, 332.5)]),         # 물길을 내려다보는 발코니 앞
-    ("stairs-west", [(408.0, 332.5), (408.0, 342.5), (413.0, 342.5), (413.0, 332.5)]),     # 서쪽 계단(에셋에 있는 것) 위
-    ("stairs-east", [(589.6, 334.6), (589.6, 342.9), (593.0, 342.9), (593.0, 334.6)]),     # 동쪽 계단(새로 놓는 것) 위
-    ("bridge2-north", [(612.0, 332.5), (612.0, 342.5), (624.5, 342.5), (624.5, 332.5)]),   # 걷는 다리 북쪽
-    ("bridge2-south", [(612.0, 297.5), (612.0, 307.5), (624.5, 307.5), (624.5, 297.5)]),   # 걷는 다리 남쪽
-]
-# 걷는 다리(다리 2)가 놓인 네모 [서, 동, 남, 북]
-FOOTBRIDGE = (610.0, 627.0, 305.5, 334.5)
-# 5) 청계천 물길: 이 네모 안에서는 '가장 위에 있는 평평한 면'을 바닥으로 본다.
-#    에셋에 물가로 내려가는 계단과 비탈길, 길보다 4.5m 낮은 화단 길과 6.5m 낮은 산책로가 만들어져 있어서,
-#    그 모양을 그대로 따라 걷게 된다. 두 다리 사이만 걷고, 물(바닥이 -6.7m보다 낮은 곳)에는 들어가지 못한다.
-CHANNEL = {"x0": 399.0, "x1": 610.0, "y0": 307.4, "y1": 333.9}
-# 물길의 나머지(오간수교 서쪽, 걷는 다리 동쪽)는 훑어보기 지도에서 '길보다 2m 넘게 낮은 바닥'을 찾아 같은 규칙을 쓴다
+# 차도이거나 바닥이 안 읽히지만 걸어도 되는 곳 (다각형들)
+WALK_ALSO = []
+# 걷는 곳은 아니지만, 물체까지의 거리를 잴 때 걷는 곳처럼 치는 곳 (다각형들)
+NEAR_ALSO = []
+# 횡단보도: 차도를 건너는 자리. 차는 사람이 건너는 동안 이 앞에서 멈춘다. [이름, 네 귀퉁이]
+CROSSWALKS = []
+# 위로 무언가 지나가지만 바깥인 곳(다리 밑, 아치 밑). 건물 안이나 카메라를 막는 덩어리로 치지 않는다 (다각형들)
+OPEN_SKY = []
+# 길보다 낮은 곳(물길, 강)의 네모. 이 안에서는 '가장 위에 있는 평평한 면'을 바닥으로 본다. None이면 훑어보기 지도에서만 찾는다
+CHANNEL = None
+# 훑어보기 지도에서 바닥이 이 높이(skp의 z, m)보다 낮은 곳은 물길이다. 같은 규칙을 쓴다
+LOW_BELOW_Z = -2.0
+# 물길 안에서 바닥으로 보는 면의 높이 범위(웹 좌표의 y) [아래, 위]
+CHANNEL_Y = (-7.3, 0.5)
+# 물길 안은 머리 위의 것을 지붕으로 잘못 볼 수 있어서 건물 안으로 치지 않는다. 물 위에 건물이 떠 있는 맵은 False
+CHANNEL_NEVER_INDOORS = True
+# 바닥이 이 높이(skp의 z)보다 낮으면 물이다. 들어가지 못한다
 WATER_BELOW = -6.7
+# 물길 밖에서, 이 높이(웹 좌표의 y)보다 낮은 면은 바닥으로 보지 않는다
+FLOOR_MIN_Y = -1.0
 # 옆 칸과의 높이 차가 이보다 크면(m) 넘어갈 수 없다: 계단은 오르내리고, 축대는 못 넘는다
 MAX_STEP = 0.5
 # 카메라가 못 들어가는 '높은 건물': 지붕이 바닥보다 이만큼(m) 넘게 높은 곳
 TALL_M = 12.0
-# 흥인지문의 자리(skp 좌표)와, 그 둘레에서 높은 건물로 치지 않는 반지름(m)
-GATE_SKP = (362.0, 472.0)
+# 상징 건물의 자리(skp 좌표)와, 그 둘레에서 높은 건물로 치지 않는 반지름(m). 없으면 None
+GATE_SKP = None
 TALL_GATE_CLEAR_M = 45.0
-# 6) 계단. 에셋에는 물가로 내려가는 계단이 서쪽(오간수교 옆)에 하나만 있다. 산책로 끝에서 되돌아오지 않도록
-#    동쪽 끝에 계단을 하나 더 놓는다(모양은 사이트의 코드가 만든다). 북쪽 벽에 붙어 서쪽으로 내려가 화단 길에 닿는다.
-#    top_x에서 길 높이, bottom_x에서 화단 길 높이. landing은 꼭대기에서 난간의 틈을 지나 보도로 나오는 디딤 자리의 길이.
-EXTRA_STAIRS = [
-    {"name": "east", "top_x": 590.0, "bottom_x": 582.0, "y0": 331.9, "y1": 333.3, "landing": 2.4,
-     "gap_y": (333.2, 335.2), "top_h": 0.0, "bottom_h": -4.5},
-]
-# 7) 좁은 문턱이나 말뚝 때문에 막힌 것으로 잘못 읽힌 자리를 열어 준다 [서, 동, 남, 북]: 걷는 다리의 네 어귀
-FORCE_OPEN = [
-    (613.7, 615.9, 333.0, 335.8), (621.6, 623.5, 333.0, 335.8),
-    (613.7, 615.9, 305.0, 307.8), (621.6, 623.5, 305.0, 307.8),
-]
+# 새로 놓는 계단 (모양은 사이트의 코드가 만든다)
+EXTRA_STAIRS = []
+# 좁은 문턱이나 말뚝 때문에 막힌 것으로 잘못 읽힌 자리를 열어 준다 [서, 동, 남, 북]
+FORCE_OPEN = []
+# 텍스처를 크게 담는 구역: 처음 들어오는 자리가 걸친 칸들 (네모 [서, 동, 남, 북]과 겹치는 칸). 없으면 None
+HQ_RECT = None
 
-# 구역(모델을 나눠 담는 단위): 에셋 전체를 TILE_M 크기의 네모로 나눈다. 이름은 "r<줄>c<칸>".
+# 입장 위치 (skp 좌표, m). (맵마다 정한다)
+SPAWN = (0.0, 0.0)
+WALK_CELL = 0.25                # 걷는 구역 격자 한 칸의 크기(m)
+
+# 줄일 때 허용하는 모양의 어긋남(m): 가까울수록 엄격하다
+SIMPLIFY_ERROR = {"gate": 0.012, "near": 0.05, "mid": 0.25, "far": 1.5, "lo": 0.4}
+
+# 텍스처의 긴 변 최대 화소: 상징 건물은 크게, 걷는 곳에서 멀수록 작게
+TEXTURE_SIZE = {"gate": 1024, "zone": 512, "near": 256, "mid": 128}
+# 걷는 곳에서 이 거리(m) 안에 쓰인 재질은 'zone' 크기로, 그다음 거리 안은 'near' 크기로, 나머지는 'mid' 크기로 담는다
+TEXTURE_ZONE_M, TEXTURE_NEAR_M = 3.0, 22.0
+
+# 이 넓이(m²)보다 적게 쓰인 재질은 텍스처 없이 단색으로 칠한다(재질 수를 줄이려는 것)
+FLAT_BELOW_AREA = {"gate": 0.5, "near": 8.0, "mid": 120.0, "lo": 150.0}
+
+# ---- 에셋의 층(레이어) 이름. 층마다 남기는 규칙이 다르다 (맵마다 정한다) ----
+LAYERS_GATE = ()        # 상징 건물: 늘 정밀하게 담는다
+LAYERS_BUILDING = ()    # 건물: 가까우면 전부, 멀면 큰 덩어리만
+LAYERS_SHOP = ()        # 잘게 나뉜 소품이 아주 많은 층(가게 물건, 차): 길 바로 옆에서도 큰 것만
+LAYERS_PROP = ()        # 거리 소품
+LAYERS_STREAM = ()      # 잘게 나뉜 구조물(난간, 돌, 다리): 멀수록 큰 것만
+LAYER_GROUND = "00. 대지"
+LAYERS_PLANT = ()       # 식물: 모델에는 담지 않고, 나무의 자리만 적는다(사이트가 코드로 만든 겨울나무를 세운다)
+LAYER_LIGHT = "99. 조명 빛"
+# 층이 적히지 않은 물체를 무엇으로 볼지: "building" 또는 "prop"
+NO_LAYER_AS = "building"
+# 땅 층에 든 것 중 이 크기(m)보다 작은 조각은 거리 소품의 규칙으로 고른다(0이면 땅 층은 모두 남긴다)
+GROUND_SMALL_M = 0.0
+# 바닥에서 이 높이(m) 넘게 떠 있는 것(다리 위의 난간 등)은 HIGH_MIN_SIZE(m)보다 큰 것만 남긴다. None이면 가리지 않는다
+HIGH_ABOVE_M = None
+HIGH_MIN_SIZE = 2.0
+# 땅과 긴 구조물(다리)의 큰 덩어리를 이 거리(m)까지 남긴다. 강 건너편처럼 멀리까지 보이는 맵에서 늘린다
+GROUND_FAR_M = 300.0
+STREAM_FAR_M = 220.0
+# 상징 건물의 지붕도 '건물 안'을 가리는 데 센다(문처럼 밑으로 지나가는 건물이면 False)
+GATE_ROOFS_COUNT = False
+
+# ---- 맵의 설정을 읽어 위의 기본값을 덮어쓴다 ----
+_settings_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "map_settings", MAP_NAME + ".py")
+exec(compile(open(_settings_path, encoding="utf-8").read(), _settings_path, "exec"), globals())
+if LAND is None:
+    LAND = list(WALK_ZONE)
+
+# 구역(모델을 나눠 담는 단위): 걷는 구역을 TILE_M 크기의 네모로 나눈다. 이름은 "r<줄>c<칸>".
 # 네모는 사이트가 '지금 어느 구역에 가까운지' 잴 때 쓴다 [서, 동, 남, 북].
 TILE_COLS = int(np.ceil((WALK_ZONE[1] - WALK_ZONE[0]) / TILE_M))
 TILE_ROWS = int(np.ceil((WALK_ZONE[3] - WALK_ZONE[2]) / TILE_M))
@@ -122,12 +163,11 @@ for _r in range(TILE_ROWS):
     for _c in range(TILE_COLS):
         DISTRICTS["r%dc%d" % (_r, _c)] = [[WALK_ZONE[0] + _c * TILE_M, WALK_ZONE[0] + (_c + 1) * TILE_M,
                                            WALK_ZONE[2] + _r * TILE_M, WALK_ZONE[2] + (_r + 1) * TILE_M]]
-# 'G'는 흥인지문 자체다. 문은 늘 바탕 파일에 들어 있지만, 멀리 가면 가벼운 판으로 바뀐다.
+# 'G'는 상징 건물 자체다. 늘 바탕 파일에 들어 있지만, 멀리 가면 가벼운 판으로 바뀐다.
 DISTRICT_NAMES = list(DISTRICTS) + ["G"]
-# 텍스처를 크게 담는 구역: 처음 들어오는 광장이 걸친 칸들 (네모 [서, 동, 남, 북]과 겹치는 칸)
-HQ_RECT = (345.0, 470.0, 440.0, 520.0)
-HQ_DISTRICTS = {name for name, ((x0, x1, y0, y1),) in DISTRICTS.items()
-                if x0 < HQ_RECT[1] and x1 > HQ_RECT[0] and y0 < HQ_RECT[3] and y1 > HQ_RECT[2]}
+HQ_DISTRICTS = set() if HQ_RECT is None else {
+    name for name, ((x0, x1, y0, y1),) in DISTRICTS.items()
+    if x0 < HQ_RECT[1] and x1 > HQ_RECT[0] and y0 < HQ_RECT[3] and y1 > HQ_RECT[2]}
 
 
 def district_of(x, y):
@@ -136,33 +176,6 @@ def district_of(x, y):
     row = np.clip(((y - WALK_ZONE[2]) / TILE_M).astype(int), 0, TILE_ROWS - 1)
     return (row * TILE_COLS + col).astype(np.int16)
 
-
-# 입장 위치 (skp 좌표, m)
-SPAWN = (428.0, 470.0)
-# 문 동쪽 광장의 한 점: 훑어보기 지도에서 여기와 이어진 바닥(포장 + 잔디)을 걷는 구역으로 본다
-PLAZA_SEED = (418.0, 486.0)
-ROAD_MATERIAL = "DP2_mat_004"   # 차도의 아스팔트
-WALK_CELL = 0.25                # 걷는 구역 격자 한 칸의 크기(m)
-
-# 줄일 때 허용하는 모양의 어긋남(m): 가까울수록 엄격하다
-SIMPLIFY_ERROR = {"gate": 0.012, "near": 0.05, "mid": 0.25, "far": 1.5, "lo": 0.4}
-
-# 텍스처의 긴 변 최대 화소: 문은 크게, 걷는 곳에서 멀수록 작게
-TEXTURE_SIZE = {"gate": 1024, "zone": 512, "near": 256, "mid": 128}
-# 걷는 곳에서 이 거리(m) 안에 쓰인 재질은 'zone' 크기로, 그다음 거리 안은 'near' 크기로, 나머지는 'mid' 크기로 담는다
-TEXTURE_ZONE_M, TEXTURE_NEAR_M = 3.0, 22.0
-
-# 이 넓이(m²)보다 적게 쓰인 재질은 텍스처 없이 단색으로 칠한다(재질 수를 줄이려는 것)
-FLAT_BELOW_AREA = {"gate": 0.5, "near": 8.0, "mid": 120.0, "lo": 150.0}
-
-LAYER_GATE = "02. 건물_흥인지문"
-LAYERS_BUILDING = ("02. 건물", "02. 건물_더미", "04. 외곽 평면 건물")
-LAYERS_SHOP = ("05. 소품 : 상가",)
-LAYERS_PROP = ("05. 소품 : 도로", "05. 소품")
-LAYERS_STREAM = ("01. 청계천", "03. 돌")
-LAYER_GROUND = "00. 대지"
-LAYER_PLANT = "03. 식물"
-LAYER_LIGHT = "99. 조명 빛"
 
 t_start = time.time()
 
@@ -240,9 +253,13 @@ def load_scan():
     walk_z, walk_mat = data["walk_z"], data["walk_mat"]
     has_floor = walk_z != grid["nodata"]
     floor_z = np.where(has_floor, walk_z, 0).astype(np.float32) / 100.0 + grid["z_base"]
-    road = has_floor & (walk_mat == names.index(ROAD_MATERIAL))
-    white = has_floor & (walk_mat == names.index(WHITE_PAINT))
-    floor = ndimage.binary_closing(has_floor & ~road & ~white, iterations=1)
+    road = has_floor & np.isin(walk_mat, [names.index(n) for n in ROAD_MATERIALS if n in names])
+    white = has_floor & np.isin(walk_mat, [names.index(n) for n in WHITE_PAINTS if n in names])
+    floor = has_floor & ~road & ~white
+    if WALK_Y_BAND is not None:
+        # 높이가 맞는 바닥만 걷는 곳이다(강물, 둑 위의 도로는 뺀다)
+        floor &= (floor_z >= ORIGIN[2] + WALK_Y_BAND[0]) & (floor_z <= ORIGIN[2] + WALK_Y_BAND[1])
+    floor = ndimage.binary_closing(floor, iterations=1)
 
     # 에셋의 땅이 있는 범위(빈틈을 메운 것)에서 가장자리를 조금 깎는다
     land = ndimage.binary_fill_holes(ndimage.binary_closing(has_floor, iterations=3))
@@ -251,12 +268,14 @@ def load_scan():
     # 차도: 흰 칠과 점이 안 찍힌 틈을 메워 한 덩어리로 본다
     road_full = ndimage.binary_closing(road | white, iterations=2)
     # 넓은 차도 = 반지름 ALLEY_WIDTH_M/2 인 원이 들어가는 곳. 나머지 좁은 아스팔트는 골목이다.
-    r = int(ALLEY_WIDTH_M / 2 / cell)
-    yy, xx = np.mgrid[-r:r + 1, -r:r + 1]
-    disk = (xx * xx + yy * yy) <= r * r
-    wide = ndimage.binary_dilation(ndimage.binary_erosion(road_full, structure=disk), structure=disk)
-    alley = road_full & ~ndimage.binary_dilation(wide, iterations=3)
-    alley = ndimage.binary_opening(alley, iterations=2)
+    alley = np.zeros_like(road_full)
+    if ALLEY_WIDTH_M > 0:
+        r = int(ALLEY_WIDTH_M / 2 / cell)
+        yy, xx = np.mgrid[-r:r + 1, -r:r + 1]
+        disk = (xx * xx + yy * yy) <= r * r
+        wide = ndimage.binary_dilation(ndimage.binary_erosion(road_full, structure=disk), structure=disk)
+        alley = road_full & ~ndimage.binary_dilation(wide, iterations=3)
+        alley = ndimage.binary_opening(alley, iterations=2)
 
     # 횡단보도: 3.5m 창 안에서 흰 칠의 비율이 높은 곳(차선은 가늘어서 비율이 낮다)
     seen = ndimage.uniform_filter(has_floor.astype(np.float32), size=7)
@@ -284,8 +303,12 @@ def load_scan():
         crossings |= polygon_mask(corners, grid["x0"], grid["y0"], cell, grid["width"], grid["height"])
 
     allowed = (floor | alley | crossings) & inner
-    # 물길: 길보다 2m 넘게 낮은 바닥이 있는 곳(둑, 화단 길, 산책로, 물). 틈을 메우고 조금 넓힌다
-    low = ndimage.binary_dilation(ndimage.binary_closing(has_floor & (floor_z < -2.0), iterations=3), iterations=3)
+    if CLIP_TO_ZONE:
+        ys, xs = np.mgrid[0:grid["height"], 0:grid["width"]]
+        sx, sy = grid["x0"] + (xs + 0.5) * cell, grid["y0"] + (ys + 0.5) * cell
+        allowed &= (sx >= WALK_ZONE[0]) & (sx <= WALK_ZONE[1]) & (sy >= WALK_ZONE[2]) & (sy <= WALK_ZONE[3])
+    # 물길: 길보다 낮은 바닥이 있는 곳(둑, 화단 길, 산책로, 물). 틈을 메우고 조금 넓힌다
+    low = ndimage.binary_dilation(ndimage.binary_closing(has_floor & (floor_z < LOW_BELOW_Z), iterations=3), iterations=3)
     # 언덕: 바닥이 높은 곳의 높이(빈 칸은 이웃 값으로 메우고 조금 고르게 한다)
     filled = floor_z.copy()
     for _ in range(4):
@@ -304,16 +327,17 @@ def under_ground_rects(block_m=2.0):
     모델의 땅에 틈이 있어도 이 판이 받쳐 주고, 물길은 덮지 않아서 물이 보인다. 돌려주는 값은 skp 좌표의 [서, 동, 남, 북].
     """
     cell = SCAN_GRID["cell"]
-    step = int(round(block_m / cell))
-    x_lo = int((ZONE[0] - SCAN_GRID["x0"]) / cell)
-    y_lo = int((ZONE[2] - SCAN_GRID["y0"]) / cell)
-    nx = int(np.ceil((ZONE[1] - ZONE[0]) / block_m))
-    ny = int(np.ceil((ZONE[3] - ZONE[2]) / block_m))
+    step = int(np.ceil(block_m / cell - 1e-6))
+    x_lo = int((LAND[0] - SCAN_GRID["x0"]) / cell)
+    y_lo = int((LAND[2] - SCAN_GRID["y0"]) / cell)
+    nx = int(np.ceil((LAND[1] - LAND[0]) / block_m))
+    ny = int(np.ceil((LAND[3] - LAND[2]) / block_m))
     low = ndimage.binary_dilation(SCAN_LOW_ALL, iterations=2)
     cover = np.ones((ny, nx), dtype=bool)
     for by in range(ny):
         for bx in range(nx):
-            y0, x0 = max(y_lo + by * step, 0), max(x_lo + bx * step, 0)
+            y0 = max(y_lo + int(round(by * block_m / cell)), 0)
+            x0 = max(x_lo + int(round(bx * block_m / cell)), 0)
             if low[y0:y0 + step, x0:x0 + step].any():
                 cover[by, bx] = False
     # 줄마다 이어진 토막을 찾고, 위아래 줄에서 같은 토막이 이어지면 하나의 네모로 합친다
@@ -326,8 +350,8 @@ def under_ground_rects(block_m=2.0):
         for run in list(open_runs):
             if run not in runs:
                 start = open_runs.pop(run)
-                rects.append([ZONE[0] + run[0] * block_m, min(ZONE[0] + run[1] * block_m, ZONE[1]),
-                              ZONE[2] + start * block_m, min(ZONE[2] + by * block_m, ZONE[3])])
+                rects.append([LAND[0] + run[0] * block_m, min(LAND[0] + run[1] * block_m, LAND[1]),
+                              LAND[2] + start * block_m, min(LAND[2] + by * block_m, LAND[3])])
         for run in runs:
             open_runs.setdefault(run, by)
     return rects
@@ -353,6 +377,8 @@ def tall_building_mask(min_x, min_z, width, height):
     # 구멍을 메우고, 가는 것(가로등, 전봇대)은 뺀다
     tall = ndimage.binary_opening(ndimage.binary_closing(tall, iterations=4), iterations=4)
     # 흥인지문은 덩어리로 치지 않는다(문 둘레에서 카메라가 답답하게 당겨지지 않게)
+    if GATE_SKP is None:
+        return tall
     gate_x, gate_z = GATE_SKP[0] - ORIGIN[0], ORIGIN[1] - GATE_SKP[1]
     return tall & (np.hypot(web_x - gate_x, web_z - gate_z) > TALL_GATE_CLEAR_M)
 
@@ -378,16 +404,12 @@ for _corners in AUTO_CROSSWALKS:
         continue
     _auto_count += 1
     CROSSWALKS.append(("auto-%d" % _auto_count, [(float(x), float(y)) for x, y in _corners]))
-_ys, _xs = np.mgrid[0:SCAN_GRID["height"], 0:SCAN_GRID["width"]]
-_scan_x = SCAN_GRID["x0"] + (_xs + 0.5) * SCAN_GRID["cell"]
-_scan_y = SCAN_GRID["y0"] + (_ys + 0.5) * SCAN_GRID["cell"]
-_in_zone_rect = (_scan_x >= ZONE[0]) & (_scan_x <= ZONE[1]) & (_scan_y >= ZONE[2]) & (_scan_y <= ZONE[3])
 # 걷는 곳의 대강의 모양(0.5m 칸): 자동으로 찾은 바닥과 골목 + 횡단보도 + 손으로 정한 골목 + 물가 산책로
 SCAN_WALK = SCAN_ALLOWED.copy()
-SCAN_WALK |= scan_polygon(ALLEY_BLOCK) | scan_polygon(ALLEY_MOUTH)
+for _polygon in list(WALK_ALSO) + list(NEAR_ALSO):
+    SCAN_WALK |= scan_polygon(_polygon)
 for _name, _corners in CROSSWALKS:
     SCAN_WALK |= scan_polygon(_corners)
-SCAN_WALK |= scan_polygon([(CHANNEL["x0"], 323.5), (CHANNEL["x1"], 323.5), (CHANNEL["x1"], CHANNEL["y1"]), (CHANNEL["x0"], CHANNEL["y1"])])
 _walk_distance = ndimage.distance_transform_edt(~SCAN_WALK) * SCAN_GRID["cell"]
 
 
@@ -414,7 +436,7 @@ for _fx in np.linspace(0.0, 1.0, 13):
         place_dist[_big] = np.minimum(place_dist[_big], walk_distance(_x, _y))
 place_dist = place_dist.astype(np.float32)
 place_district = district_of(_cx, _cy)
-place_district[place_layer == LAYER[LAYER_GATE]] = DISTRICT_NAMES.index("G")
+place_district[np.isin(place_layer, [LAYER[n] for n in LAYERS_GATE if n in LAYER])] = DISTRICT_NAMES.index("G")
 log("walk shape: %.0f m2 (rough), crosswalks: %d (auto %d)" % (SCAN_WALK.sum() * SCAN_GRID["cell"] ** 2, len(CROSSWALKS), _auto_count))
 log("loaded: %d meshes, %d triangles, %d placements" % (len(mesh_tri_offset) - 1, len(tri_pos), len(place_mesh)))
 
@@ -429,20 +451,23 @@ size = (place_box[:, 3:] - place_box[:, :3]).max(axis=1)
 top_z = place_box[:, 5]
 d = place_dist
 
-is_gate = in_layers(LAYER_GATE)
+is_gate = in_layers(*LAYERS_GATE)
 in_zone = d <= 1.0
 keep = is_gate.copy()
 
 # 건물: 가까우면 전부, 멀면 큰 덩어리만. 아주 멀리는 높은 건물만 남겨 하늘선을 만든다.
-building = in_layers(*LAYERS_BUILDING) | (place_layer == -1)
+no_layer = place_layer == -1
+building = in_layers(*LAYERS_BUILDING) | (no_layer if NO_LAYER_AS == "building" else False)
 keep |= building & ((d <= MID_M) | ((d <= 220) & (size >= 6.5)) | ((d <= 600) & (top_z >= 35) & (size >= 10.0)))
 
-# 땅
-keep |= in_layers(LAYER_GROUND) & (d <= 300)
+# 땅. 땅 층에 든 작은 조각(말뚝, 경계석 같은 것)은 거리 소품의 규칙으로 고른다.
+ground_layer = in_layers(LAYER_GROUND)
+ground_small = ground_layer & (size < GROUND_SMALL_M)
+keep |= ground_layer & ~ground_small & ((d <= 300) | ((d <= GROUND_FAR_M) & (size >= 40.0)))
 
-# 청계천 쪽 구조물과 돌: 잘게 나뉜 조각이 많아서 멀수록 큰 것만
+# 잘게 나뉜 구조물(청계천의 난간과 돌, 한강의 다리): 조각이 많아서 멀수록 큰 것만
 keep |= in_layers(*LAYERS_STREAM) & (((d <= 4.0) & (size >= 0.6)) | ((d <= NEAR_M) & (size >= 1.0))
-                                     | ((d <= MID_M) & (size >= 2.5)) | ((d <= 220) & (size >= 10.0)))
+                                     | ((d <= MID_M) & (size >= 2.5)) | ((d <= STREAM_FAR_M) & (size >= 10.0)))
 
 # 가게 소품(간판, 차양 등)과 거리 소품: 멀수록 큰 것만
 # 시장 건물 앞에는 손바닥만 한 물건이 수만 개 놓여 있다. 전부 담으면 삼각형이 백만 개를 넘으므로,
@@ -452,8 +477,14 @@ _thin = (np.arange(len(place_mesh)) * 2654435761 % 100) < 35
 keep |= in_layers(*LAYERS_SHOP) & (((d <= 6.0) & ((size >= 0.6) | ((size >= 0.4) & _thin)))
                                    | ((d <= NEAR_M) & (size >= 1.2))
                                    | ((d <= MID_M) & (size >= 2.5)) | ((d <= 200) & (size >= 6.0)))
-keep |= in_layers(*LAYERS_PROP) & ((in_zone & (size >= 0.25)) | ((d <= NEAR_M) & (size >= 0.8))
-                                   | ((d <= MID_M) & (size >= 2.0)) | ((d <= 200) & (size >= 6.0)))
+prop = in_layers(*LAYERS_PROP) | ground_small | (no_layer if NO_LAYER_AS == "prop" else False)
+keep |= prop & ((in_zone & (size >= 0.25)) | ((d <= NEAR_M) & (size >= 0.8))
+                | ((d <= MID_M) & (size >= 2.0)) | ((d <= 200) & (size >= 6.0)))
+
+# 머리 위 높이 떠 있는 것(다리 위의 난간, 가로등의 작은 부품)은 큰 것만 남긴다. 밑에서는 보이지 않는다.
+if HIGH_ABOVE_M is not None:
+    _high = (place_box[:, 2] - ORIGIN[2] > HIGH_ABOVE_M) & (size < HIGH_MIN_SIZE)
+    keep &= ~_high | is_gate | building | (ground_layer & ~ground_small)
 
 # 구간: 0 문, 1 가까이, 2 중간, 3 멀리
 place_group = np.where(is_gate, 0, np.where(d <= NEAR_M, 1, np.where(d <= MID_M, 2, 3))).astype(np.int8)
@@ -463,7 +494,7 @@ log("kept %d of %d placements" % (len(kept), len(keep)))
 # 굽는 목록: 남긴 것 전부 + '가까이'에 속한 것들의 가벼운 판(구간 4).
 # 가벼운 판에는 큰 것만 넣는다(멀리서 보일 때 쓰는 것이라 작은 소품은 필요 없다).
 near_kept = kept[place_group[kept] == 1]
-lo_pick = near_kept[building[near_kept] | in_layers(LAYER_GROUND)[near_kept] | (size[near_kept] >= 2.5)]
+lo_pick = near_kept[building[near_kept] | (ground_layer & ~ground_small)[near_kept] | (size[near_kept] >= 2.5)]
 gate_kept = kept[place_group[kept] == 0]
 lo_pick = np.concatenate([lo_pick, gate_kept[size[gate_kept] >= 1.5]])
 item_place = np.concatenate([kept, lo_pick])
@@ -596,7 +627,7 @@ _near_count = np.bincount(place_mesh[_near_items], minlength=len(_mesh_triangles
 mesh_heavy = (_mesh_triangles * _near_count > HEAVY_TRIANGLES) & ~mesh_coarse
 # 한두 번만 놓인 큰 덩어리(땅, 큰 건물)는 그대로 둔다. 특히 땅을 거칠게 줄이면 걷는 바닥이 망가진다.
 mesh_heavy &= _near_count >= 8
-mesh_heavy[np.unique(place_mesh[in_layers(LAYER_GROUND)])] = False
+mesh_heavy[np.unique(place_mesh[ground_layer & ~ground_small])] = False
 mesh_size = np.zeros(len(_mesh_triangles))
 np.maximum.at(mesh_size, place_mesh[_near_items], size[_near_items])
 log("heavy meshes (simplified harder): %d, %d triangles before"
@@ -1078,11 +1109,11 @@ def build_walk_grid():
 
     # 1) 칸마다 가장 낮은 수평면 (길 높이 근처만 본다. 청계천 바닥 같은 깊은 곳은 아래에서 따로 정한다)
     for cell, y, horizontal, _is_gate in samples():
-        pick = horizontal & (y > -1.0)
+        pick = horizontal & (y > FLOOR_MIN_Y)
         np.minimum.at(low, cell[pick], y[pick])
     # 2) 그보다 조금 위(턱, 잔디)까지를 바닥으로 본다
     for cell, y, horizontal, _is_gate in samples():
-        pick = horizontal & (y > -1.0) & (y <= low[cell] + 0.35)
+        pick = horizontal & (y > FLOOR_MIN_Y) & (y <= low[cell] + 0.35)
         np.maximum.at(ground, cell[pick], y[pick])
 
     # 2-1) 청계천 물길 안: 가장 위에 있는 평평한 면이 바닥이다(계단의 디딤판, 화단 길, 산책로).
@@ -1094,13 +1125,15 @@ def build_walk_grid():
     # 훑어보기 지도(0.5m 칸)의 값을 이 격자로 옮길 때 쓰는 칸 번호
     gx = np.clip(((skp_x - SCAN_GRID["x0"]) / SCAN_GRID["cell"]).astype(np.int32), 0, SCAN_GRID["width"] - 1)
     gy = np.clip(((skp_y - SCAN_GRID["y0"]) / SCAN_GRID["cell"]).astype(np.int32), 0, SCAN_GRID["height"] - 1)
-    channel = ((skp_x >= CHANNEL["x0"]) & (skp_x <= CHANNEL["x1"]) & (skp_y >= CHANNEL["y0"]) & (skp_y <= CHANNEL["y1"]))
+    channel = np.zeros((height, width), dtype=bool)
+    if CHANNEL is not None:
+        channel = ((skp_x >= CHANNEL["x0"]) & (skp_x <= CHANNEL["x1"]) & (skp_y >= CHANNEL["y0"]) & (skp_y <= CHANNEL["y1"]))
     # 물길의 나머지 구간(오간수교 서쪽, 걷는 다리 동쪽): 길보다 낮은 바닥이 있는 곳
     channel |= SCAN_LOW[gy, gx]
     channel_flat = channel.ravel()
     top = np.full(cells, -np.inf, dtype=np.float32)
     for cell, y, horizontal, _is_gate in samples():
-        pick = horizontal & channel_flat[cell] & (y <= 0.5) & (y > -7.3)
+        pick = horizontal & channel_flat[cell] & (y <= CHANNEL_Y[1]) & (y > CHANNEL_Y[0])
         np.maximum.at(top, cell[pick], y[pick])
     ground[channel_flat] = top[channel_flat]
 
@@ -1154,7 +1187,7 @@ def build_walk_grid():
         g = ground[cell]
         pick = (y > g + 0.4) & (y < g + 2.0)
         blocked[cell[pick]] = True
-        if not is_gate:
+        if GATE_ROOFS_COUNT or not is_gate:
             np.add.at(roof_hits, cell[horizontal & (y >= g + 2.0)], 1)
 
     has_ground = np.isfinite(ground).reshape(height, width)
@@ -1162,9 +1195,13 @@ def build_walk_grid():
     blocked = blocked.reshape(height, width)
     indoors = ndimage.binary_closing((roof_hits >= 3).reshape(height, width), iterations=2)
     # 물길 안은 길 아래로 파인 곳이라 머리 위의 것을 지붕으로 잘못 볼 수 있다. 건물 안으로 치지 않는다.
-    indoors &= ~channel
-    # 걷는 다리는 위로 아치가 지나가서 지붕 밑처럼 보이지만 바깥이다.
-    indoors &= ~web_mask(rect(*FOOTBRIDGE))
+    if CHANNEL_NEVER_INDOORS:
+        indoors &= ~channel
+    # 다리 밑이나 아치 밑은 위로 무언가 지나가서 지붕 밑처럼 보이지만 바깥이다.
+    open_sky = np.zeros((height, width), dtype=bool)
+    for polygon in OPEN_SKY:
+        open_sky |= web_mask(polygon)
+    indoors &= ~open_sky
     # 물에는 들어가지 못한다.
     water = channel & (ground < WATER_BELOW - ORIGIN[2])
     has_ground |= force
@@ -1173,7 +1210,11 @@ def build_walk_grid():
 
     # 걸어도 되는 곳: 훑어보기 지도(0.5m 칸, skp 좌표)에서 자동으로 찾은 바닥과 골목을 이 격자로 옮기고, 직접 정한 도형을 더한다
     allowed = SCAN_ALLOWED[gy, gx] & ~water
-    allowed |= web_mask(ALLEY_BLOCK) | web_mask(ALLEY_MOUTH) | (channel & ~water) | force
+    for polygon in WALK_ALSO:
+        allowed |= web_mask(polygon) & ~water
+    if CHANNEL is not None:
+        allowed |= channel & ~water
+    allowed |= force
     crossing = np.zeros((height, width), dtype=bool)
     for _name, corners in CROSSWALKS:
         crossing |= web_mask(corners)
@@ -1237,7 +1278,7 @@ def build_walk_grid():
     # 스캔 자료에서 지붕이 바닥보다 12m 넘게 높은 곳을 찾아 덩어리에 더한다(흥인지문 서쪽 끝은 그대로 둔다).
     solid |= tall_building_mask(min_x, min_z, width, height) & ~walkable
     # 걷는 다리의 난간과 아치는 덩어리가 아니다(카메라가 다리 위에서 캐릭터 코앞까지 당겨지지 않게 한다).
-    solid &= ~web_mask(rect(*FOOTBRIDGE))
+    solid &= ~open_sky
     # 뒤에 카메라가 설 자리가 있도록, 건물과 벽에서 9m 넘게 떨어진 칸 중에서 고른다
     clearance = ndimage.distance_transform_edt(~solid) * WALK_CELL
     roomy = walkable & (clearance >= 9.0)
@@ -1268,7 +1309,7 @@ def build_walk_grid():
         "walkable_m2": float(walkable.sum() * WALK_CELL ** 2),
         "maxStep": MAX_STEP,
         "stairs": stairs_out,
-        "channel": web_rect([CHANNEL["x0"], CHANNEL["x1"], CHANNEL["y0"], CHANNEL["y1"]]),
+        "channel": web_rect([CHANNEL["x0"], CHANNEL["x1"], CHANNEL["y0"], CHANNEL["y1"]]) if CHANNEL is not None else [0, 0, 0, 0],
         "crosswalks": [{"name": name, "corners": [[round(x, 2), round(z, 2)] for x, z in web_xz(corners)]}
                        for name, corners in CROSSWALKS],
         "districts": {name: [web_rect(r) for r in DISTRICTS[name]] for name in USED_DISTRICTS},
@@ -1277,6 +1318,8 @@ def build_walk_grid():
                                                np.array([ORIGIN[1] - (min_z + (sz + 0.5) * WALK_CELL)]))[0])],
         # 에셋의 땅이 있는 범위 [minX, maxX, minZ, maxZ]
         "land": web_rect([ZONE[0], ZONE[1], ZONE[2], ZONE[3]]),
+        # 에셋의 땅 전체 [minX, maxX, minZ, maxZ]. 바깥 눈밭과 물이 이 범위를 기준으로 깔린다(걷는 구역보다 넓은 맵에서만 land와 다르다)
+        "outer": web_rect(LAND),
         # 모델 밑에 까는 눈밭 판(물길만 비운다)의 네모들 [minX, maxX, minZ, maxZ]
         "under": [[round(v, 2) for v in web_rect(r)] for r in under_ground_rects()],
     }
@@ -1327,7 +1370,7 @@ def cluster_boxes(mask, cell=1.0):
 
 
 trees = []
-for x, y, z, height, radius in cluster_boxes(in_layers(LAYER_PLANT) & (d <= 160)):
+for x, y, z, height, radius in cluster_boxes(in_layers(*LAYERS_PLANT) & (d <= 160)):
     # 키가 3m를 넘고 너무 넓지 않은 덩어리만 나무로 본다(낮은 것은 풀과 울타리 나무)
     if height >= 3.0 and radius <= 9.0:
         p = to_web(np.array([x, y, z]))
