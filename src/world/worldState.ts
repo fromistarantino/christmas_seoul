@@ -27,7 +27,6 @@ import {
 import {
   addFootprint,
   enterSpot,
-  footprintSeconds,
   getFootprints,
   getFootprintSerial,
   leaveSpot,
@@ -568,10 +567,6 @@ export const world = {
   },
   getFootprints,
   getFootprintSerial,
-  /** 발자국이 남아 있는 시간(초). 눈이 많이 올수록 빨리 덮인다 */
-  getFootprintSeconds(nowMs: number = worldNow()): number {
-    return footprintSeconds(snowAmountAt(nowMs))
-  },
 
   // ---------- 눈사람 ----------
 

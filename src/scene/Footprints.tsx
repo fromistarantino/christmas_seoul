@@ -1,12 +1,13 @@
 /**
  * 눈 위의 발자국.
- * 걸음마다 작고 어두운 자국이 찍히고, 1~2분에 걸쳐 새 눈에 덮여 사라진다(눈이 많이 오면 더 빨리).
- * 눈이 쌓여 있지 않으면 찍히지 않는다. 자국은 월드 상태에 있고, 여기서는 한 번에 모아 그린다.
+ * 걸음마다 작고 어두운 자국이 찍히고, 3초 동안 또렷하다가 1.5초에 걸쳐 흐려져 사라진다(막 지나온 길만 보인다).
+ * 눈이 쌓여 있지 않거나 눈을 치운 차도 위이면 찍히지 않는다. 자국은 월드 상태에 있고, 여기서는 한 번에 모아 그린다.
+ * 칸을 돌려 가며 쓰고(오래된 것부터 덮어쓴다) 새로 찍힌 칸만 고쳐서, 사람이 많아도 느려지지 않는다.
  */
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { InstancedBufferAttribute, Object3D, PlaneGeometry, ShaderMaterial, type InstancedMesh } from 'three'
-import { FOOTPRINT_CAPACITY } from '../world/activity'
+import { FOOTPRINT_CAPACITY, FOOTPRINT_FADE_SECONDS, FOOTPRINT_HOLD_SECONDS } from '../world/activity'
 import { groundHeight } from '../world/walkArea'
 import { world } from '../world/worldState'
 import { env } from './env'
@@ -15,16 +16,18 @@ import { worldNow } from '../world/time'
 const vertexShader = /* glsl */ `
   attribute float aBorn;
   uniform float uNow;
-  uniform float uLife;
+  uniform float uHold;
+  uniform float uFadeTime;
   varying vec2 vUv;
   varying float vFade;
 
   void main() {
     vUv = uv;
-    float age = (uNow - aBorn) / uLife;
-    // 찍힌 직후가 가장 또렷하고, 천천히 옅어진다.
-    vFade = aBorn < 0.0 ? 0.0 : (1.0 - smoothstep(0.35, 1.0, age));
-    gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+    float age = uNow - aBorn;
+    // 찍힌 뒤 uHold초 동안은 또렷하고, 그 뒤 uFadeTime초에 걸쳐 흐려져 사라진다.
+    vFade = aBorn < 0.0 ? 0.0 : (1.0 - smoothstep(uHold, uHold + uFadeTime, age));
+    // 다 사라진 자국은 화면 밖으로 보내 아예 그리지 않는다.
+    gl_Position = vFade <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
   }
 `
 
@@ -62,7 +65,12 @@ export function Footprints() {
       new ShaderMaterial({
         vertexShader,
         fragmentShader,
-        uniforms: { uNow: { value: 0 }, uLife: { value: 100 }, uCover: { value: 1 } },
+        uniforms: {
+          uNow: { value: 0 },
+          uHold: { value: FOOTPRINT_HOLD_SECONDS },
+          uFadeTime: { value: FOOTPRINT_FADE_SECONDS },
+          uCover: { value: 1 },
+        },
         transparent: true,
         depthWrite: false,
         polygonOffset: true,
@@ -75,16 +83,18 @@ export function Footprints() {
   useFrame(() => {
     const now = worldNow()
     material.uniforms.uNow.value = (now - baseMs) / 1000
-    material.uniforms.uLife.value = world.getFootprintSeconds(now)
     // 눈이 거의 녹았으면 자국도 보이지 않는다.
     material.uniforms.uCover.value = Math.min(Math.max((env.snowCover - 0.1) / 0.25, 0), 1)
 
-    // 새 발자국이 생겼을 때만 자리를 다시 채운다.
+    // 새 발자국이 생겼을 때만, 새로 찍힌 칸만 고친다(칸은 찍힌 순서대로 돌려 가며 쓴다).
     const serial = world.getFootprintSerial()
     if (serial === seen.current || !mesh.current) return
-    seen.current = serial
     const prints = world.getFootprints()
-    for (let i = 0; i < FOOTPRINT_CAPACITY; i++) {
+    const first = seen.current < 0 ? 0 : Math.max(seen.current, serial - FOOTPRINT_CAPACITY)
+    const last = seen.current < 0 ? FOOTPRINT_CAPACITY : serial
+    seen.current = serial
+    for (let n = first; n < last; n++) {
+      const i = n % FOOTPRINT_CAPACITY
       const print = prints[i]
       if (!print) {
         born.setX(i, -1)

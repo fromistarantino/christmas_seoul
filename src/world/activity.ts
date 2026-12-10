@@ -110,12 +110,15 @@ export interface Footprint {
   bornMs: number
 }
 
-/** 화면에 남겨 두는 발자국의 최대 개수. 넘으면 오래된 것부터 덮어쓴다 */
+/**
+ * 화면에 남겨 두는 발자국의 최대 개수. 칸을 돌려 가며 써서, 넘으면 가장 오래된 것부터 덮어쓴다(개수가 늘어도 느려지지 않는다).
+ * 발자국 하나가 4.5초 남으니, 420칸이면 화면 안에서 40명쯤이 함께 걸어도 모자라지 않는다
+ */
 export const FOOTPRINT_CAPACITY = 420
 
 const footprints: (Footprint | null)[] = new Array(FOOTPRINT_CAPACITY).fill(null)
 let footprintNext = 0
-/** 발자국이 더해진 횟수. 화면이 '새 발자국이 생겼는지' 알아채는 데 쓴다 */
+/** 발자국이 더해진 횟수. 화면이 '새 발자국이 생겼는지' 알아채는 데 쓴다. (횟수 % 칸 수)가 다음에 쓸 칸이다 */
 let footprintSerial = 0
 
 /** 발자국 하나를 찍는다. 돌려받는 값은 저장된 칸의 번호다. */
@@ -135,9 +138,6 @@ export function getFootprintSerial(): number {
   return footprintSerial
 }
 
-/**
- * 발자국이 남아 있는 시간(초): 눈이 그쳤으면 2분, 조금 오면 1분 반, 펑펑 오면 40초 만에 새 눈에 덮인다.
- */
-export function footprintSeconds(snowAmount: number): number {
-  return 120 - 80 * Math.min(Math.max(snowAmount, 0), 1)
-}
+/** 발자국은 찍힌 뒤 이 시간(초) 동안 또렷하게 남아 있다가, 그 뒤 FOOTPRINT_FADE_SECONDS 동안 서서히 흐려져 사라진다 */
+export const FOOTPRINT_HOLD_SECONDS = 3
+export const FOOTPRINT_FADE_SECONDS = 1.5
