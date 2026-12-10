@@ -23,6 +23,7 @@ import {
 import { BIG_TREES, bigTreeRadius, BONFIRES, busArrival, HUB_DECOR, hubClearZones, hubObstacles, STAGES, STALLS, STOVES } from '../world/places'
 import { ACTIVE_MAP, arrivedByBus, mapFile } from '../maps'
 import { seededRandom } from './layout'
+import { loadRoadMap } from './roadMap'
 import { snowUniforms } from './snowMaterial'
 import { LAMP_COLOR, refreshWarmMap, setWarmMapArea, warmSources } from './warmLight'
 
@@ -189,6 +190,9 @@ export async function loadSceneData(): Promise<void> {
     .filter((l) => l[3] === 1)
     .map(([x, y, z]) => ({ x, y: isWalkable(x, z) ? groundHeight(x, z) : y, z }))
     .filter((post) => !inHub(post))
+
+  // 제설한 도로 지도: 차도가 있는 맵에서만 읽는다(walk.json에 정보가 있어서 걷는 구역 지도 다음에 읽는다).
+  await loadRoadMap(walkMeta.road)
 
   // 새로 놓은 계단이 강가의 난간을 지나는 틈: 도시 모델의 재질이 이 상자 안을 그리지 않는다.
   const gap = walkMeta.stairs[0]?.railGap

@@ -3,12 +3,14 @@
  * 기존 재질(MeshStandardMaterial)의 셰이더에 몇 줄을 끼워 넣는 방식이라, 재질의 다른 성질은 그대로 남는다.
  *
  *  - 눈: 위를 향한 면(지붕, 바닥, 담장 위)이 눈으로 하얗게 덮인다. 눈이 오면 두꺼워지고 그치면 줄어든다.
+ *  - 제설한 도로: 차도와 횡단보도는 눈을 치운 것처럼 바닥이 드러나고, 가장자리에 밀려난 눈이 군데군데 쌓인다(roadMap.ts의 도로 지도를 읽는다).
  *  - 따뜻한 빛: 가로등과 전구의 빛이 주변 표면에 묻는다(warmLight.ts의 빛 지도를 읽는다).
  *  - 눈 반짝임: 눈 표면에 작은 반짝임이 인다. 낮에는 햇빛에, 밤에는 가까운 조명에.
  *  - 창문 불빛: 밤에 건물 창문에 불이 켜진다. 켜진 비율은 시간대에 따라 달라진다.
  */
 import { Color, Vector4, type MeshStandardMaterial } from 'three'
 import { ACTIVE_MAP } from '../maps'
+import { roadUniforms } from './roadMap'
 import { SPOT_COUNT, warmUniforms } from './warmLight'
 
 /** 모든 재질이 함께 쓰는 값. 매 프레임 한 번만 갱신하면 전부에 적용된다. */
@@ -27,6 +29,7 @@ export const snowUniforms = {
   /** 1이면 밝고 푸른 그림(하늘이 비친 유리 벽)에도 창문 불빛을 켠다. 맵 묶음의 skyGlass가 정한다 */
   uSkyGlass: { value: ACTIVE_MAP.skyGlass ? 1 : 0 },
   ...warmUniforms,
+  ...roadUniforms,
 }
 
 interface SceneShadingOptions {
@@ -48,6 +51,8 @@ interface SceneShadingOptions {
   rim?: number
   /** uCutBox 상자 안은 그리지 않는다 (도시 모델용) */
   cut?: boolean
+  /** 차도의 눈을 치우고 가장자리에 밀려난 눈을 그린다 (도시 모델용) */
+  road?: boolean
 }
 
 /**
@@ -66,6 +71,7 @@ export function addSnow(material: MeshStandardMaterial, options: SceneShadingOpt
   if (options.saturation !== undefined) defines.SCENE_SATURATION = options.saturation.toFixed(3)
   if (options.rim) defines.SCENE_RIM = options.rim.toFixed(3)
   if (options.cut) defines.SCENE_CUT = ''
+  if (options.road) defines.SCENE_ROAD = ''
   defines.SPOT_COUNT = SPOT_COUNT
   material.defines = defines
 
@@ -102,7 +108,20 @@ export function addSnow(material: MeshStandardMaterial, options: SceneShadingOpt
         uniform vec3 uSpotColor[SPOT_COUNT];
         uniform vec3 uFlash;
         uniform float uSceneTime;
-        uniform vec4 uCutBox;`,
+        uniform vec4 uCutBox;
+        #ifdef SCENE_ROAD
+          uniform sampler2D uRoadMap;
+          uniform vec4 uRoadRect;
+          uniform vec4 uRoadScale;
+          // 자리마다 다른 값(0~1)이 부드럽게 이어지는 무늬. 눈이 남은 자리와 쌓인 자리를 고르는 데 쓴다.
+          float roadHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+          float roadNoise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(roadHash(i), roadHash(i + vec2(1.0, 0.0)), f.x), mix(roadHash(i + vec2(0.0, 1.0)), roadHash(i + vec2(1.0, 1.0)), f.x), f.y);
+          }
+        #endif`,
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -132,7 +151,54 @@ export function addSnow(material: MeshStandardMaterial, options: SceneShadingOpt
           #ifdef SCENE_SNOW_AMOUNT
             snowMask *= float(SCENE_SNOW_AMOUNT);
           #endif
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.93, 0.98), snowMask * 0.94);
+          vec3 snowColor = vec3(0.9, 0.93, 0.98);
+          #ifdef SCENE_ROAD
+            // ---------- 제설한 도로 ----------
+            // 도로 지도에서 '차도 가장자리까지의 거리'와 '차도 바닥의 높이'를 읽는다.
+            vec2 roadUv = (vSnowWorld.xz - uRoadRect.xy) * uRoadRect.zw;
+            vec4 roadTexel = textureLod(uRoadMap, roadUv, 0.0);
+            float roadIn = uRoadScale.w * step(0.0, roadUv.x) * step(roadUv.x, 1.0) * step(0.0, roadUv.y) * step(roadUv.y, 1.0);
+            // 차도 바닥 높이 근처의 면만 다룬다(차 지붕, 육교, 다리 밑의 바닥은 그대로 둔다).
+            float roadY = uRoadScale.y + roadTexel.g * uRoadScale.z;
+            roadIn *= 1.0 - smoothstep(0.4, 0.75, abs(vSnowWorld.y - roadY));
+            // 가장자리가 자로 그은 듯하지 않게 거리를 조금 흔든다. (+ 차도 안쪽, - 바깥쪽, m)
+            float roadWobble = (roadNoise(vSnowWorld.xz * 0.9) - 0.5) * 0.5 + (roadNoise(vSnowWorld.xz * 2.9 + 3.0) - 0.5) * 0.14;
+            float roadDist = (roadTexel.r * 255.0 - 128.0) / 127.0 * uRoadScale.x + roadWobble;
+
+            // 1) 차도 안: 눈을 걷어 낸다. 얇게 남은 눈이 군데군데 얼룩처럼 보이고, 눈이 내리는 동안에는 조금 더 남는다.
+            float roadClear = smoothstep(0.0, 0.4, roadDist) * roadIn;
+            float roadLeft = smoothstep(0.42, 0.85, roadNoise(vSnowWorld.xz * 0.27) * 0.65 + roadNoise(vSnowWorld.xz * 0.71 + 5.0) * 0.35);
+            roadLeft = (0.03 + 0.2 * roadLeft) * (0.55 + 0.75 * uSnowCover);
+            snowMask *= mix(1.0, roadLeft, roadClear);
+            // 눈 녹은 물에 젖은 아스팔트: 조금 어둡고 덜 거칠다.
+            diffuseColor.rgb *= 1.0 - 0.2 * roadClear;
+            roughnessFactor = mix(roughnessFactor, 0.72, roadClear * 0.6);
+
+            // 2) 차도 바깥 0~1.5m: 밀려난 눈. 몇 미터씩 이어지다 끊기고, 띠의 가운데가 가장 높다.
+            float bankT = clamp(-roadDist / 1.5, 0.0, 1.0);
+            float bankHere = smoothstep(0.36, 0.6, roadNoise(vSnowWorld.xz * 0.23 + 17.0));
+            float bank = sin(bankT * 3.1416) * bankHere * step(roadDist, 0.0) * roadIn * smoothstep(0.35, 0.7, snowNormal.y);
+            if (bank > 0.002) {
+              // 옆 칸과의 거리 차이로 '차도 쪽 방향'을 알아내, 눈 더미의 비탈이 빛을 다르게 받게 한다(실제로 솟지는 않는다).
+              float bankGx = textureLod(uRoadMap, roadUv + vec2(uRoadRect.z, 0.0), 0.0).r - roadTexel.r;
+              float bankGz = textureLod(uRoadMap, roadUv + vec2(0.0, uRoadRect.w), 0.0).r - roadTexel.r;
+              vec2 bankDir = vec2(bankGx, bankGz) / max(length(vec2(bankGx, bankGz)), 1e-4);
+              // (비탈을 너무 세우면 밤에 빛을 등진 쪽이 검은 줄로 보여서 완만하게 둔다)
+              float bankSlope = cos(bankT * 3.1416) * smoothstep(0.0, 0.35, bank) * 0.5;
+              vec3 bankNormal = normalize(vec3(bankDir.x * bankSlope, 1.0, bankDir.y * bankSlope) + vec3(roadNoise(vSnowWorld.xz * 2.3) - 0.5, 0.0, roadNoise(vSnowWorld.zx * 2.3) - 0.5) * 0.25);
+              normal = normalize(mix(normal, (viewMatrix * vec4(bankNormal, 0.0)).xyz, smoothstep(0.0, 0.3, bank)));
+              snowNormal = inverseTransformDirection(normal, viewMatrix);
+            }
+            // 밀려난 눈은 내린 눈이 줄어든 뒤에도 남는다.
+            float bankMask = smoothstep(0.08, 0.45, bank) * (0.72 + 0.28 * smoothstep(0.0, 0.3, uSnowCover));
+            snowMask = max(snowMask, bankMask);
+            // 차도 끝에 닿은 눈은 흙탕물이 튀어 잿빛이다.
+            float roadSlush = (1.0 - smoothstep(0.0, 0.32, abs(roadDist + 0.05))) * roadIn;
+            snowColor = mix(snowColor, vec3(0.66, 0.67, 0.7), roadSlush * 0.55);
+            // 더미의 볼록한 느낌: 가운데가 조금 더 밝고 발치가 조금 어둡다.
+            snowColor *= 1.0 + (bank - 0.35) * 0.1 * bankMask;
+          #endif
+          diffuseColor.rgb = mix(diffuseColor.rgb, snowColor, snowMask * 0.94);
           roughnessFactor = mix(roughnessFactor, 1.0, snowMask);
           totalEmissiveRadiance *= 1.0 - snowMask * 0.85;
         #endif

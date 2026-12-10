@@ -10,6 +10,7 @@
  * 청계천 물가처럼 길보다 낮은 곳도 있어서, 옆 칸과 높이 차가 크면(축대) 넘어갈 수 없고 계단으로만 오르내린다.
  */
 import { ACTIVE_MAP, mapFile } from '../maps'
+import type { RoadMeta } from './roads'
 
 /** 걷는 구역 지도에 함께 적혀 있는 자리들 (모델을 만들 때 정한 것) */
 export interface WalkMeta {
@@ -44,6 +45,8 @@ export interface WalkMeta {
   outer: [number, number, number, number]
   /** 모델 밑에 까는 눈밭 판의 네모들 [minX, maxX, minZ, maxZ]. 물길 자리만 비어 있다 */
   under: [number, number, number, number][]
+  /** 제설한 도로 지도(road.png)의 정보. 차도가 없는 맵에는 없다 (scene/roadMap.ts가 읽는다) */
+  road?: RoadMeta
 }
 
 export const walkMeta: WalkMeta = { stairs: [], crosswalks: [], districts: {}, channel: [0, 0, 0, 0], home: '', land: [0, 0, 0, 0], outer: [0, 0, 0, 0], under: [] }
@@ -146,6 +149,7 @@ export async function loadWalkArea(): Promise<void> {
   walkMeta.land = meta.land ?? walkBounds()
   walkMeta.outer = meta.outer ?? walkMeta.land
   walkMeta.under = meta.under ?? []
+  walkMeta.road = meta.road
 }
 
 /** 걷는 구역 지도가 덮는 네모 [minX, maxX, minZ, maxZ] */

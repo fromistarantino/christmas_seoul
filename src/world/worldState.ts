@@ -52,6 +52,7 @@ import { closeMapSelect, isMapSelectOpen, openMapSelect, subscribeMapSelect } fr
 import { closeLetter, drawLetter, getLetter, GIFT_OPEN_SECONDS, giftOpenedAt, markGiftOpened, subscribeLetter } from './gifts'
 import { interactableOnRay, nearestInteractable, type Interactable } from './interact'
 import { forgetRider, getShown, passengerOf, rearSeatOf, setRide, tickRiders } from './bikes'
+import { isOnRoad } from './roads'
 import { groundHeight } from './walkArea'
 import { remote, type WorldSnapshot } from './remote'
 import {
@@ -558,10 +559,11 @@ export const world = {
 
   // ---------- 눈 발자국 ----------
 
-  /** 눈 위에 발자국을 하나 찍는다. 눈이 쌓여 있지 않으면 찍히지 않는다. */
+  /** 눈 위에 발자국을 하나 찍는다. 눈이 쌓여 있지 않거나 눈을 치운 차도 위이면 찍히지 않는다. */
   addFootprint(x: number, z: number, heading: number) {
     const now = worldNow()
     if (snowCoverAt(now) < 0.12) return
+    if (isOnRoad(x, z, groundHeight(x, z))) return
     addFootprint(x, z, heading, now)
   },
   getFootprints,

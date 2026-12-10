@@ -64,6 +64,8 @@ function prepare(scene: Object3D): MeshStandardMaterial[] {
       windows: group === 'gate' || isGlass ? undefined : material.map ? 'glass' : group === 'near' ? undefined : 'grid',
       // 새로 놓은 계단이 강가의 난간을 지나는 자리는 난간을 그리지 않는다.
       cut: true,
+      // 차도와 횡단보도는 눈을 치운 것처럼 바닥이 드러난다.
+      road: true,
     })
 
     if (group === 'gate' && !material.transparent) {
