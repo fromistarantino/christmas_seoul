@@ -33,6 +33,7 @@ import {
   type Mesh,
 } from 'three'
 import { env } from '../scene/env'
+import { Fireworks } from '../scene/Fireworks'
 import { BRIDGE_START, ride } from './rideState'
 
 const BRIDGE_URL = `${import.meta.env.BASE_URL}bus/bridge.glb`
@@ -902,12 +903,23 @@ export function RideScenery() {
       <Sky />
       <OutdoorLight />
       {ride.plan.kind === 'bridge' ? <BridgeRoute /> : <RiversideRoute />}
+      {/* 불꽃놀이 시간에 버스를 타면 강 위의 불꽃이 창밖으로 보인다(소리는 나지 않는다) */}
+      <Fireworks silent site={rideFireworksSite} />
       <SnowStreaks />
     </>
   )
 }
 
 const scratchColor = new Color()
+
+/** 버스에서 보는 불꽃놀이의 자리: 강 쪽으로 멀리. 멀리 있는 것이라 달려도 천천히 뒤로 간다 */
+const fireworksPlace = { x: 0, z: 0, waterY: 0, angle: Math.PI / 2 }
+function rideFireworksSite() {
+  fireworksPlace.x = ride.plan.riverSide * 430
+  fireworksPlace.z = 320 - ride.dist * 0.22
+  fireworksPlace.waterY = ride.plan.kind === 'bridge' ? RIVER_Y_BRIDGE : RIVER_Y_ROAD
+  return fireworksPlace
+}
 
 /** 바깥의 빛: 세계의 하늘빛과 해(달)빛을 그대로 쓴다 */
 function OutdoorLight() {

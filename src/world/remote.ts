@@ -40,6 +40,8 @@ export interface WorldSnapshot {
   snowCover: { amount: number; atMs: number }
   music: { trackIndex: number; serial: number }
   midnightStartedAt: number | null
+  /** 관리자가 분수를 바로 시작한 시각 (예전 서버는 알려 주지 않는다) */
+  fountainStartedAt?: number | null
 }
 
 interface NetCharacter {
@@ -554,7 +556,7 @@ export const remote = {
     send({ type: 'admin-login', password })
   },
 
-  sendAdmin(action: 'snow' | 'freeze' | 'resume' | 'track' | 'midnight', detail: Record<string, unknown> = {}) {
+  sendAdmin(action: 'snow' | 'freeze' | 'resume' | 'track' | 'midnight' | 'fountain', detail: Record<string, unknown> = {}) {
     send({ type: 'admin', action, ...detail })
   },
 }

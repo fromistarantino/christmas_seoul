@@ -36,6 +36,7 @@ import {
 } from './activity'
 import { initCats, listCats, tickCats } from './cats'
 import { CYCLE_SECONDS, phaseAt, wrapCycle, type PhaseInfo } from './clock'
+import { fountainLevel, secondsUntilFountain, setFountainStart, startFountainNow } from './fountain'
 import { BUS_STOP, type Spot } from './places'
 import {
   fireworksOn,
@@ -186,6 +187,7 @@ function applySnapshot(snapshot: WorldSnapshot) {
   snowCover = { ...snapshot.snowCover }
   music = { ...snapshot.music }
   setMidnightStart(snapshot.midnightStartedAt)
+  setFountainStart(snapshot.fountainStartedAt ?? null)
   notify()
 }
 
@@ -671,6 +673,22 @@ export const world = {
   /** 자정(불꽃놀이)까지 남은 시간(하루 안 시각, 초) */
   getSecondsUntilMidnight(nowMs: number = worldNow()): number {
     return secondsUntilMidnight(cycleSecondsAt(nowMs))
+  },
+
+  /** 달빛무지개분수가 켜진 정도(0~1)와, 다음 분수까지 남은 시간(초) */
+  getFountainLevel(nowMs: number = worldNow()): number {
+    return fountainLevel(nowMs, cycleSecondsAt(nowMs), midnightElapsed(nowMs) !== null)
+  },
+  getSecondsUntilFountain(nowMs: number = worldNow()): number {
+    return secondsUntilFountain(cycleSecondsAt(nowMs))
+  },
+  /** 관리자: 분수를 지금 바로 켠다(2분) */
+  startFountain() {
+    if (remote.isOnline()) {
+      remote.sendAdmin('fountain')
+      return
+    }
+    startFountainNow(worldNow())
   },
 
   /** 자정 이벤트를 지금 바로 시작한다. (관리자 기능, 확인용) */

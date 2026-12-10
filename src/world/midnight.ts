@@ -1,77 +1,28 @@
 /**
- * 월드 상태의 일부: 자정 이벤트.
+ * 월드 상태의 일부: 자정 이벤트(종소리, 큰 트리, 불꽃놀이).
  *
- * 하루(30분)에 한 번, 시계가 자정(0:00)을 넘어가는 순간 시작한다.
- *   0초   낮고 긴 종소리. 큰 트리가 꺼진다
- *   5초   트리가 평소보다 밝게 다시 켜진다
- *   6초~  1분 동안 불꽃놀이
- *   75초  끝. 트리가 평소 밝기로 돌아온다
+ * 하루(30분)에 한 번, 밤 한가운데(시계로 0:00, 하루의 20분째)에 시작한다. 때와 길이는 world/schedule.ts에서 정한다.
+ *   0초    낮고 긴 종소리. 큰 트리가 꺼진다
+ *   5초    트리가 평소보다 밝게 다시 켜진다
+ *   6초~   불꽃놀이 90초 (world/fireworksShow.ts의 시간표대로)
+ *   100초  끝. 트리가 평소 밝기로 돌아온다
  * 진행은 실제 시간(초)을 따른다. 그래서 관리자가 시간을 멈춰 두어도 되풀이되지 않고,
  * 시계가 '흐르다가' 자정을 넘을 때만 시작한다. 모두가 같은 시계를 쓰므로 모두에게 같은 순간에 시작된다.
  */
-import { clockHoursToCycle, CYCLE_SECONDS, wrapCycle } from './clock'
+import { CYCLE_SECONDS, wrapCycle } from './clock'
+import { FIREWORKS_EVENT_SECONDS, SCHEDULE } from './schedule'
 
 /** 자정의 하루 안 시각(초) */
-export const MIDNIGHT_CYCLE = clockHoursToCycle(0)
-/** 이벤트 전체 길이(초)와, 그 안에서 트리가 다시 켜지는 때, 불꽃놀이가 시작하고 끝나는 때 */
-export const EVENT_SECONDS = 75
-export const TREE_RELIGHT_AT = 5
-export const FIREWORKS_FROM = 6
-export const FIREWORKS_TO = 66
-/** 자정 몇 초(하루 안 시각) 전부터 예고를 띄우는지: 2분 */
+export const MIDNIGHT_CYCLE = SCHEDULE.fireworks.startMinute * 60
+/** 이벤트 전체 길이(초)와, 그 안에서 불꽃놀이가 시작하고 끝나는 때 */
+export const EVENT_SECONDS = FIREWORKS_EVENT_SECONDS
+export const FIREWORKS_FROM = SCHEDULE.fireworks.introSeconds
+export const FIREWORKS_TO = SCHEDULE.fireworks.introSeconds + SCHEDULE.fireworks.seconds - 8
+/** 자정 몇 초(하루 안 시각) 전부터 화면 구석에 예고를 띄우는지: 2분 */
 export const NOTICE_SECONDS = 120
 
 let startedAtMs: number | null = null
 let lastCycle: number | null = null
-
-/** 불꽃 한 발: 터지는 때(이벤트 시작 뒤 몇 초)와 자리, 색 */
-export interface Shell {
-  at: number
-  x: number
-  y: number
-  z: number
-  color: [number, number, number]
-  /** 퍼지는 크기 (1이 기준) */
-  size: number
-}
-
-const SHELL_COLORS: [number, number, number][] = [
-  [1.0, 0.72, 0.3], // 금색
-  [1.0, 0.35, 0.3], // 빨강
-  [0.45, 1.0, 0.55], // 초록
-  [0.55, 0.75, 1.0], // 하늘색
-  [1.0, 0.55, 0.85], // 분홍
-  [1.0, 0.9, 0.7], // 흰 금색
-]
-
-/** 0~1 사이의 정해진 값: 번호가 같으면 누구에게나 같은 값이 나온다 */
-function hash(n: number): number {
-  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453
-  return s - Math.floor(s)
-}
-
-/**
- * 불꽃 일정. 미리 정해 둔 것이라 모든 접속자가 같은 불꽃을 본다.
- * 흥인지문과 큰 트리 뒤쪽(북서쪽) 하늘에서 터지고, 끝으로 갈수록 잦아진다.
- */
-export const SHELLS: Shell[] = (() => {
-  const list: Shell[] = []
-  const count = 46
-  for (let k = 0; k < count; k++) {
-    // 끝으로 갈수록 간격이 좁아진다(마지막 10초는 연달아 터진다).
-    const progress = Math.pow(k / (count - 1), 0.82)
-    list.push({
-      at: FIREWORKS_FROM + progress * (FIREWORKS_TO - FIREWORKS_FROM - 3) + hash(k) * 0.5,
-      // 걷는 구역에서 100m 남짓 떨어진 높이 40~65m: 고개를 조금만 들면 화면에 들어온다.
-      x: -150 + hash(k + 50) * 115,
-      y: 40 + hash(k + 100) * 25,
-      z: -135 + hash(k + 150) * 75,
-      color: SHELL_COLORS[Math.floor(hash(k + 200) * SHELL_COLORS.length)],
-      size: 0.8 + hash(k + 250) * 0.6,
-    })
-  }
-  return list
-})()
 
 /**
  * 매 프레임 부른다. 시계가 흐르다가 자정을 넘으면 이벤트를 시작한다.
@@ -107,7 +58,9 @@ export function secondsUntilMidnight(cycleSeconds: number): number {
 }
 
 /** 동시 접속: 서버가 알려 준 시작 시각을 그대로 쓴다(진행 중이 아니면 null). */
-export function setMidnightStart(atMs: number | null) {
+export function setMidnightStart(atMs: number | null, nowMs: number = Date.now()) {
+  // 예전 서버는 이벤트를 75초로 알고 있어서 불꽃이 끝나기 전에 '끝났다'고 알려 올 수 있다. 진행 중이면 끝까지 둔다.
+  if (atMs === null && startedAtMs !== null && nowMs - startedAtMs < EVENT_SECONDS * 1000) return
   startedAtMs = atMs
 }
 

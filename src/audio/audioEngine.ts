@@ -8,7 +8,9 @@ import playlist, { type Track } from 'virtual:playlist'
 import { createMood, sampleMood } from '../scene/mood'
 import { world } from '../world/worldState'
 import { getTrip } from '../world/busTrip'
-import { playBikeBell, playChime, playDeepBell, playDingDong, playFireworkBoom, playSnowStep, startBells, startBusRide, startCityHum } from './ambient'
+import { playBikeBell, playChime, playDeepBell, playDingDong, playFireworkBoom,
+  playFireworkCrackle,
+  playFireworkLaunch, playSnowStep, startBells, startBusRide, startCityHum } from './ambient'
 import { createEnsemblePlayer, type EnsemblePlayer } from './ensemblePlayer'
 import { createSpatialSounds, type SpatialSounds } from './spatial'
 
@@ -60,6 +62,9 @@ let muffle: BiquadFilterNode | null = null
 let humVolume: GainNode | null = null
 let musicElement: HTMLAudioElement | null = null
 let musicGain: GainNode | null = null
+/** 불꽃놀이 동안 음악을 낮추는 정도(0~1)와, 마지막으로 '펑' 소리를 잡아 둔 때 */
+let musicDuck = 0
+let lastBoomAt = 0
 let ensemble: EnsemblePlayer | null = null
 let spatial: SpatialSounds | null = null
 /** 듣는 자리: 내 캐릭터의 위치와 화면이 보는 방향. 위치가 있는 소리의 크기와 좌우를 정하는 데 쓴다 */
@@ -183,7 +188,7 @@ function createGraph() {
     ensemble.update(listener.x, listener.z)
     spatial?.update(listener)
     // 합주가 가까이 들릴 때는 배경 음악을 줄여 합주가 주인공이 되게 한다.
-    musicGain.gain.setTargetAtTime(0.8 * (1 - 0.8 * Math.min(ensemble.presence() * 1.6, 1)), ctx.currentTime, 0.6)
+    musicGain.gain.setTargetAtTime(0.8 * (1 - 0.35 * musicDuck) * (1 - 0.8 * Math.min(ensemble.presence() * 1.6, 1)), ctx.currentTime, 0.6)
   }, 100)
 
   syncWithWorld()
@@ -331,9 +336,30 @@ export const audioEngine = {
   },
 
   /** 불꽃이 터지는 소리 */
-  fireworkBoom(size: number) {
+  fireworkBoom(size: number, delay = 0.3, loudness = 1) {
     if (!ctx || !muffle || !state.on) return
-    playFireworkBoom(ctx, muffle, size)
+    // 연달아 터질 때 소리가 한꺼번에 몰리지 않게, 아주 가까운 때의 것은 건너뛴다
+    const at = ctx.currentTime + delay
+    if (at - lastBoomAt < 0.11 && size < 0.9) return
+    lastBoomAt = at
+    playFireworkBoom(ctx, muffle, size, delay, loudness)
+  },
+
+  /** 불꽃을 쏘아 올리는 소리와 지글거리는 소리 (delay초 뒤에 들린다: 멀수록 늦다) */
+  fireworkLaunch(delay: number, loudness: number) {
+    if (!ctx || !muffle || !state.on) return
+    playFireworkLaunch(ctx, muffle, delay, loudness)
+  },
+  fireworkCrackle(delay: number, loudness: number, seconds: number) {
+    if (!ctx || !muffle || !state.on) return
+    playFireworkCrackle(ctx, muffle, delay, loudness, seconds)
+  },
+
+  /** 불꽃놀이 동안 배경음악을 살짝 낮춘다 (0 = 평소, 1 = 낮춤) */
+  setMusicDuck(amount: number) {
+    if (musicDuck === amount) return
+    musicDuck = amount
+    if (ctx && musicGain) musicGain.gain.setTargetAtTime(0.8 * (1 - 0.35 * musicDuck), ctx.currentTime, 1.2)
   },
 
   /** 낮고 긴 종소리 (자정) */

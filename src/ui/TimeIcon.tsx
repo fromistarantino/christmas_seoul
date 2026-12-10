@@ -29,7 +29,7 @@ function readIconState(): IconState {
     along: Math.round((angle / 180) * 200) / 200,
     label: world.getPhase().label,
     // 자정 2분 전부터 작은 예고를 띄우고, 불꽃놀이 중에는 하늘을 보라고 알려 준다.
-    notice: world.getMidnightElapsed() !== null ? '하늘을 보세요' : world.isMidnightSoon() ? '곧 자정이에요' : '',
+    notice: world.getMidnightElapsed() !== null ? '하늘을 보세요' : world.isMidnightSoon() ? '곧 불꽃놀이예요' : '',
   }
 }
 

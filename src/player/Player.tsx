@@ -178,6 +178,7 @@ export function Player() {
     rideTrack: 0,
     /** 불꽃놀이가 시작될 때 시점을 들어 올리는 연출에 쓰는 값 */
     fireworksSeen: false,
+    seatedLift: false,
     liftPitchUntil: 0,
     /** 관리자의 날아다니기: 지난 장면에 날고 있었는지, 카메라의 자리, 내려다보는 각도 */
     flying: false,
@@ -250,6 +251,13 @@ export function Player() {
     s.fireworksSeen = fireworks
     if (now < s.liftPitchUntil && turn.y === 0 && drag.y === 0) {
       s.cameraPitch = MathUtils.damp(s.cameraPitch, Math.min(s.cameraPitch, -0.22), 2.5, dt)
+    }
+    // 불꽃놀이 동안 자리에 앉으면(벤치, 그네, 눈밭) 시점이 하늘 쪽으로 조금 더 올라간다.
+    const seatedNow = world.getLocalSpot()?.kind === 'seat'
+    if (fireworks && seatedNow && !s.seatedLift) s.liftPitchUntil = Math.max(s.liftPitchUntil, now + 3000)
+    s.seatedLift = fireworks && seatedNow
+    if (s.seatedLift && now < s.liftPitchUntil && turn.y === 0 && drag.y === 0) {
+      s.cameraPitch = MathUtils.damp(s.cameraPitch, Math.min(s.cameraPitch, -0.36), 2.5, dt)
     }
 
     // 자리에서 일어난다: 앉아 있었다면 의자 앞으로 나온다.

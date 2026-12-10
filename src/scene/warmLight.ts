@@ -61,6 +61,9 @@ texture.generateMipmaps = false
 texture.flipY = false
 
 /** 모든 재질의 셰이더가 함께 쓰는 값 */
+/** 강물에 비치게 할 불꽃의 수 */
+export const BURST_COUNT = 3
+
 export const warmUniforms = {
   uWarmMap: { value: texture },
   /** (지도의 왼쪽 위 x, z, 1 / 한 변의 길이, 화소 하나의 크기) */
@@ -78,8 +81,11 @@ export const warmUniforms = {
   uSpotPos: { value: Array.from({ length: SPOT_COUNT }, () => new Vector4(0, -1000, 0, 1)) },
   /** 따로 계산하는 빛의 색 x 세기 */
   uSpotColor: { value: Array.from({ length: SPOT_COUNT }, () => new Vector3()) },
-  /** 화면 전체에 잠깐 더해지는 빛 (불꽃놀이 같은 순간에 쓴다) */
+  /** 주변에 은은하게 물드는 빛 (불꽃놀이가 터질 때) */
   uFlash: { value: new Color(0, 0, 0) },
+  /** 강물에 비치는 불꽃: 가장 밝은 것 셋의 자리와 (색 x 세기) */
+  uBurstPos: { value: Array.from({ length: BURST_COUNT }, () => new Vector3(0, -1000, 0)) },
+  uBurstColor: { value: Array.from({ length: BURST_COUNT }, () => new Vector3()) },
 }
 
 /**

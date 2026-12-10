@@ -60,9 +60,10 @@ export function phaseAt(cycleSeconds: number): PhaseInfo {
 /**
  * 가상의 시계.
  * 하루 30분을 실제 겨울 하루의 시각에 대응시켜 "밤 10시"처럼 말할 수 있게 한다.
- * 각 시간대가 시작하는 시계 시각(시): 낮 7:30, 초저녁 17:00, 밤 19:00, 새벽 5:30
+ * 각 시간대가 시작하는 시계 시각(시): 낮 7:30, 초저녁 17:00, 밤 19:00, 새벽 5:00
+ * (밤이 19시부터 5시까지라서, 밤의 한가운데인 하루의 20분째가 꼭 0시가 된다: 불꽃놀이가 시작하는 때다)
  */
-const PHASE_CLOCK_START: Record<PhaseId, number> = { day: 7.5, dusk: 17, night: 19, dawn: 5.5 }
+const PHASE_CLOCK_START: Record<PhaseId, number> = { day: 7.5, dusk: 17, night: 19, dawn: 5 }
 
 function nextPhase(index: number): PhaseDef {
   return PHASES[(index + 1) % PHASES.length]

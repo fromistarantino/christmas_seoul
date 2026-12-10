@@ -80,7 +80,7 @@ const skyFragmentShader = /* glsl */ `
     col += uCityLow * pow(low, 9.0) + uCityHigh * pow(low, 3.0);
 
     // 불꽃이 터지는 순간 하늘이 그 색으로 잠깐 밝아진다.
-    col += uFlash * 0.9;
+    col += uFlash * 0.3;
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

@@ -17,7 +17,7 @@ import { Color, ShaderMaterial, UniformsLib, UniformsUtils, Vector3 } from 'thre
 import { ACTIVE_MAP } from '../../maps'
 import { env } from '../env'
 import { walkMeta } from '../../world/walkArea'
-import { SPOT_COUNT, warmUniforms } from '../warmLight'
+import { SPOT_COUNT, warmUniforms, BURST_COUNT } from '../warmLight'
 
 /** 물의 높이(m). 맵 묶음에 적혀 있다(첫 맵은 에셋의 물 높이 -6.9보다 살짝 위, 물가의 아랫단 -6.5보다 아래). 물이 없는 맵은 null */
 const WATER_Y = ACTIVE_MAP.waterHeight
@@ -44,6 +44,8 @@ const fragmentShader = /* glsl */ `
   uniform vec4 uSpotPos[SPOT_COUNT];
   uniform vec3 uSpotColor[SPOT_COUNT];
   uniform vec3 uFlash;
+  uniform vec3 uBurstPos[BURST_COUNT];
+  uniform vec3 uBurstColor[BURST_COUNT];
   uniform vec3 uSky;
   uniform vec3 uDeep;
   uniform vec3 uOrbDir;
@@ -111,8 +113,13 @@ const fragmentShader = /* glsl */ `
     // 해와 달의 윤슬
     float glint = pow(max(dot(mirror, uOrbDir), 0.0), 90.0);
     color += uOrbColor * glint;
-    // 불꽃놀이가 터지는 순간 물도 함께 밝아진다.
+    // 불꽃놀이: 물 전체가 은은하게 물들고, 터진 불꽃이 물결에 길게 부서져 비친다.
     color += uFlash * (0.25 + 0.75 * fresnel);
+    for (int i = 0; i < BURST_COUNT; i++) {
+      vec3 toBurst = normalize(uBurstPos[i] - vWorld);
+      float shine = pow(max(dot(mirror, toBurst), 0.0), 55.0);
+      color += uBurstColor[i] * shine * (0.35 + 0.65 * fresnel);
+    }
 
     gl_FragColor = vec4(color, 1.0);
     #include <tonemapping_fragment>
@@ -127,7 +134,7 @@ export function Water() {
       new ShaderMaterial({
         vertexShader,
         fragmentShader,
-        defines: { SPOT_COUNT },
+        defines: { SPOT_COUNT, BURST_COUNT },
         fog: true,
         uniforms: {
           ...UniformsUtils.clone(UniformsLib.fog),
@@ -138,6 +145,8 @@ export function Water() {
           uSpotPos: warmUniforms.uSpotPos,
           uSpotColor: warmUniforms.uSpotColor,
           uFlash: warmUniforms.uFlash,
+          uBurstPos: warmUniforms.uBurstPos,
+          uBurstColor: warmUniforms.uBurstColor,
           uSky: { value: new Color() },
           uDeep: { value: new Color() },
           uOrbDir: { value: new Vector3(0, 1, 0) },

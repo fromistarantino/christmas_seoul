@@ -199,15 +199,16 @@ export function playDeepBell(ctx: AudioContext, output: AudioNode, loudness = 0.
  * 불꽃이 터지는 소리: 멀리서 '펑' 하고 울린 뒤 잘게 타닥거린다.
  * @param size 불꽃의 크기 (1이 기준). 클수록 낮고 크게 울린다
  */
-export function playFireworkBoom(ctx: AudioContext, output: AudioNode, size = 1) {
-  // 빛보다 소리가 조금 늦게 온다.
-  const when = ctx.currentTime + 0.25 + Math.random() * 0.15
+export function playFireworkBoom(ctx: AudioContext, output: AudioNode, size = 1, delay = 0.3, loudness = 1) {
+  // 빛보다 소리가 늦게 온다(거리만큼).
+  const when = ctx.currentTime + delay + Math.random() * 0.06
+  size = Math.min(Math.max(size, 0.4), 1.6)
   const thump = ctx.createOscillator()
   thump.frequency.setValueAtTime(95 / size, when)
   thump.frequency.exponentialRampToValueAtTime(34, when + 0.5)
   const thumpGain = ctx.createGain()
   thumpGain.gain.setValueAtTime(0, when)
-  thumpGain.gain.linearRampToValueAtTime(0.32 * size, when + 0.015)
+  thumpGain.gain.linearRampToValueAtTime(0.26 * size * loudness, when + 0.015)
   thumpGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.9)
   thump.connect(thumpGain).connect(output)
   thump.start(when)
@@ -229,9 +230,70 @@ export function playFireworkBoom(ctx: AudioContext, output: AudioNode, size = 1)
   filter.frequency.value = 2400
   filter.Q.value = 0.6
   const gain = ctx.createGain()
-  gain.gain.value = 0.1 * size
+  gain.gain.value = 0.07 * size * loudness
   source.connect(filter).connect(gain).connect(output)
   source.start(when + 0.05)
+}
+
+/**
+ * 불꽃을 쏘아 올리는 소리: 멀리서 '툭' 하고 나서 가늘게 '슈욱' 올라간다.
+ * 음원 파일 없이 만든 임시 소리다(효과음 파일을 받으면 바꾼다).
+ */
+export function playFireworkLaunch(ctx: AudioContext, output: AudioNode, delay = 0.3, loudness = 1) {
+  const when = ctx.currentTime + delay
+  const thud = ctx.createOscillator()
+  thud.frequency.setValueAtTime(70, when)
+  thud.frequency.exponentialRampToValueAtTime(40, when + 0.18)
+  const thudGain = ctx.createGain()
+  thudGain.gain.setValueAtTime(0, when)
+  thudGain.gain.linearRampToValueAtTime(0.09 * loudness, when + 0.01)
+  thudGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.28)
+  thud.connect(thudGain).connect(output)
+  thud.start(when)
+  thud.stop(when + 0.3)
+
+  const length = 1.1
+  const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * length), ctx.sampleRate)
+  const data = buffer.getChannelData(0)
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+  const hiss = ctx.createBufferSource()
+  hiss.buffer = buffer
+  const filter = ctx.createBiquadFilter()
+  filter.type = 'bandpass'
+  filter.Q.value = 6
+  filter.frequency.setValueAtTime(900, when)
+  filter.frequency.exponentialRampToValueAtTime(2600, when + length)
+  const gain = ctx.createGain()
+  gain.gain.setValueAtTime(0, when)
+  gain.gain.linearRampToValueAtTime(0.02 * loudness, when + 0.15)
+  gain.gain.exponentialRampToValueAtTime(0.0001, when + length)
+  hiss.connect(filter).connect(gain).connect(output)
+  hiss.start(when)
+}
+
+/**
+ * 지글거리는 소리: 반짝이 불꽃과 금빛 폭포가 타닥타닥 타는 소리.
+ * @param seconds 이어지는 시간(초)
+ */
+export function playFireworkCrackle(ctx: AudioContext, output: AudioNode, delay = 0.3, loudness = 1, seconds = 1.8) {
+  const when = ctx.currentTime + delay
+  const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * seconds), ctx.sampleRate)
+  const data = buffer.getChannelData(0)
+  for (let i = 0; i < data.length; i++) {
+    const f = i / data.length
+    // 처음에 일어났다가 천천히 잦아드는 잘디잔 터짐
+    const shape = Math.min(f * 6, 1) * Math.pow(1 - f, 1.2)
+    data[i] = (Math.random() * 2 - 1) * (Math.random() < 0.05 ? 1 : 0.06) * shape
+  }
+  const source = ctx.createBufferSource()
+  source.buffer = buffer
+  const filter = ctx.createBiquadFilter()
+  filter.type = 'highpass'
+  filter.frequency.value = 2200
+  const gain = ctx.createGain()
+  gain.gain.value = 0.09 * loudness
+  source.connect(filter).connect(gain).connect(output)
+  source.start(when)
 }
 
 /**

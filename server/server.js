@@ -62,16 +62,18 @@ const MAX_SNOWMEN = 40
 // ---------- 정해 둔 값 (화면 쪽 코드와 같아야 한다) ----------
 /** 하루의 길이(초). src/world/clock.ts의 CYCLE_SECONDS */
 const CYCLE_SECONDS = 1800
-/** 자정의 하루 안 시각(초). src/world/midnight.ts의 MIDNIGHT_CYCLE (밤 780초 시작 + 400초) */
-const MIDNIGHT_CYCLE = 1180
-/** 자정 이벤트의 길이(초). src/world/midnight.ts의 EVENT_SECONDS */
-const EVENT_SECONDS = 75
+/** 자정(불꽃놀이)의 하루 안 시각(초). src/world/schedule.ts의 fireworks.startMinute × 60 */
+const MIDNIGHT_CYCLE = 1200
+/** 자정 이벤트의 길이(초). src/world/schedule.ts의 FIREWORKS_EVENT_SECONDS (종소리 6 + 불꽃 90 + 4) */
+const EVENT_SECONDS = 100
+/** 관리자가 바로 시작한 분수가 이어지는 시간(초). src/world/schedule.ts의 fountain.seconds */
+const FOUNTAIN_SECONDS = 120
 /** 가장 빠른 이동 속도(m/s): 달리기. src/player/Player.tsx의 RUN_SPEED */
 const RUN_SPEED = 3.2
 /** 자전거를 탔을 때의 가장 빠른 속도(m/s). src/world/bikes.ts의 TANDEM_PAIR_SPEED */
 const BIKE_SPEED = 5.4
 /** 서버의 판 번호: 화면이 '무엇을 아는 서버인지' 가리는 데 쓴다 (2 = 자전거, 3 = 맵마다 다른 방, 4 = 관리자가 날다가 내려서기, 5 = 짧은 위치 신호와 전체 정원, 6 = 한 방에 300명, 7 = 펑펑의 2배·3배 눈) */
-const SERVER_VERSION = 11
+const SERVER_VERSION = 12
 /** 웃기 키를 한 번 누르면 웃는 시간(초). src/world/characters.ts의 SMILE_SECONDS */
 const SMILE_SECONDS = 3
 /** 눈: src/world/worldState.ts와 같은 값 */
@@ -154,6 +156,8 @@ const world = {
   music: { trackIndex: 0, serial: 0 },
   /** 자정 이벤트가 시작한 시각(밀리초). 진행 중이 아니면 null */
   midnightStartedAt: null,
+  /** 관리자가 분수를 바로 시작한 시각(정해진 시각의 분수는 화면이 시계를 보고 스스로 켠다) */
+  fountainStartedAt: null,
 }
 
 function wrapCycle(seconds) {
@@ -194,6 +198,7 @@ function worldSnapshot() {
     snowCover: world.snowCover,
     music: world.music,
     midnightStartedAt: world.midnightStartedAt,
+    fountainStartedAt: world.fountainStartedAt,
   }
 }
 
@@ -551,6 +556,9 @@ const handlers = {
       world.music = { trackIndex: message.index, serial: world.music.serial + 1 }
     } else if (message.action === 'midnight') {
       world.midnightStartedAt = now
+      world.fountainStartedAt = null
+    } else if (message.action === 'fountain') {
+      world.fountainStartedAt = now
     } else {
       return
     }
@@ -851,6 +859,7 @@ setInterval(() => {
   updateSnowCover(now)
 
   if (world.midnightStartedAt !== null && now - world.midnightStartedAt > EVENT_SECONDS * 1000) world.midnightStartedAt = null
+  if (world.fountainStartedAt !== null && now - world.fountainStartedAt > FOUNTAIN_SECONDS * 1000) world.fountainStartedAt = null
   const cycle = cycleSecondsAt(now)
   if (!world.time.frozen && lastCycle !== null && world.midnightStartedAt === null) {
     // 시계가 흐르다가 자정을 넘는 순간에만 이벤트를 시작한다(멈춘 시간에서는 시작하지 않는다).
