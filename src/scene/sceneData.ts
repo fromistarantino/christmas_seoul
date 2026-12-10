@@ -183,7 +183,12 @@ export async function loadSceneData(): Promise<void> {
   const inHub = (p: { x: number; z: number }, gap = 0) =>
     keepClear.some((k) => Math.hypot(k.x - p.x, k.z - p.z) < k.radius + gap)
   sceneData.trees = trees.map(([x, y, z, height, radius]) => ({ x, y, z, height, radius })).filter((t) => !inHub(t))
-  sceneData.lights = lights.map(([x, y, z]) => ({ x, y, z }))
+  // 넷째 값이 1인 줄은 불빛이 아니라 '여기에 가로등을 세운다'는 자리다(모델의 가로등을 빼고 넘겨받은 자리).
+  sceneData.lights = lights.filter((l) => l[3] !== 1).map(([x, y, z]) => ({ x, y, z }))
+  const modelPosts: LampPost[] = lights
+    .filter((l) => l[3] === 1)
+    .map(([x, y, z]) => ({ x, y: isWalkable(x, z) ? groundHeight(x, z) : y, z }))
+    .filter((post) => !inHub(post))
 
   // 새로 놓은 계단이 강가의 난간을 지나는 틈: 도시 모델의 재질이 이 상자 안을 그리지 않는다.
   const gap = walkMeta.stairs[0]?.railGap
@@ -229,10 +234,11 @@ export async function loadSceneData(): Promise<void> {
   })
   const lampTaken = [
     ...sceneData.lights.filter((l) => l.y < 8),
+    ...modelPosts,
     ...BIG_TREES.map((t) => ({ x: t.x, z: t.z })),
     { x: SPAWN_POINT.x, z: SPAWN_POINT.z },
   ]
-  sceneData.lampPosts = pickSpaced(shuffle(lampCandidates, rand), 13, Math.round(150 * areaScale), lampTaken)
+  sceneData.lampPosts = [...modelPosts, ...pickSpaced(shuffle(lampCandidates, rand), 13, Math.round(150 * areaScale), lampTaken)]
   for (const post of sceneData.lampPosts) {
     sceneData.lights.push({ x: post.x, y: post.y + LAMP_POST_HEIGHT, z: post.z })
   }
