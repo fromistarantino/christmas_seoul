@@ -35,6 +35,9 @@ import { PhotoZones } from './scene/props/PhotoZones'
 import { RainbowFountain } from './scene/props/RainbowFountain'
 import { SkateRink } from './scene/props/SkateRink'
 import { SledHill } from './scene/props/SledHill'
+import { IceSculptures } from './scene/props/IceSculptures'
+import { LightFestival } from './scene/props/LightFestival'
+import { SnowGlobeProp } from './scene/props/SnowGlobe'
 import { Snowplow } from './scene/props/Snowplow'
 import { Stores } from './scene/props/Store'
 import { Swings } from './scene/props/Swings'
@@ -52,6 +55,7 @@ import { KeyHints } from './ui/KeyHints'
 import { Letter } from './ui/Letter'
 import { LoadingScreen } from './ui/LoadingScreen'
 import { MapSelect } from './ui/MapSelect'
+import { SnowGlobeView } from './ui/SnowGlobeView'
 import { MusicCredits } from './ui/MusicCredits'
 import { SoundControl } from './ui/SoundControl'
 import { TimeIcon } from './ui/TimeIcon'
@@ -184,6 +188,9 @@ export default function App() {
           {/* 제설차(도로에 차가 다니는 맵), 거리의 악사와 산타 */}
           <Snowplow />
           <StreetNpcs />
+          <LightFestival />
+          <IceSculptures />
+          <SnowGlobeProp />
 
           <Snowfall />
           {/* 캐릭터들과 그들이 만든 것 */}
@@ -216,6 +223,7 @@ export default function App() {
       <HelpPanel />
       <Letter />
       <MapSelect />
+      <SnowGlobeView />
 
       {/* 확인용: 주소 뒤에 ?debug=1 을 붙이면 서버 연결 상태를 알려 준다 */}
       {isDebugMode() && <ConnectionStatus />}

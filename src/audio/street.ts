@@ -228,3 +228,45 @@ export function playHorn(ctx: AudioContext, output: AudioNode, loudness: number,
     osc.stop(when + 0.45)
   }
 }
+
+/**
+ * 빛 조형물에 다가갔을 때의 소리: 유리잔을 문지른 듯한 맑은 음 둘이 잇달아 울린다.
+ * step은 조형물의 번호로, 조형물마다 음이 다르다(5음 음계라 어느 것이 겹쳐도 어울린다).
+ */
+export function playLightTone(ctx: AudioContext, output: AudioNode, step: number, loudness = 0.05, pan = 0) {
+  const scale = [523.25, 587.33, 659.25, 783.99, 880, 1046.5]
+  const panner = ctx.createStereoPanner()
+  panner.pan.value = pan
+  panner.connect(output)
+  const first = scale[((step % scale.length) + scale.length) % scale.length]
+  ;[first, first * 1.5].forEach((frequency, i) => {
+    const when = ctx.currentTime + 0.03 + i * 0.22
+    for (const [ratio, level] of [[1, 1], [2, 0.3], [3.01, 0.08]] as const) {
+      const osc = ctx.createOscillator()
+      osc.frequency.value = frequency * ratio
+      const gain = ctx.createGain()
+      gain.gain.setValueAtTime(0, when)
+      gain.gain.linearRampToValueAtTime(loudness * level, when + 0.05)
+      gain.gain.exponentialRampToValueAtTime(0.0001, when + 1.8)
+      osc.connect(gain).connect(panner)
+      osc.start(when)
+      osc.stop(when + 1.9)
+    }
+  })
+}
+
+/** 스노우볼을 흔드는 소리: 작은 방울 같은 높은 음 몇 개가 흩어져 울린다 */
+export function playGlobeShake(ctx: AudioContext, output: AudioNode, loudness = 0.03) {
+  for (let i = 0; i < 7; i++) {
+    const when = ctx.currentTime + 0.02 + i * 0.07 + Math.random() * 0.04
+    const osc = ctx.createOscillator()
+    osc.frequency.value = 2200 + Math.random() * 2600
+    const gain = ctx.createGain()
+    gain.gain.setValueAtTime(0, when)
+    gain.gain.linearRampToValueAtTime(loudness * (0.5 + Math.random() * 0.5), when + 0.004)
+    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.5)
+    osc.connect(gain).connect(output)
+    osc.start(when)
+    osc.stop(when + 0.55)
+  }
+}

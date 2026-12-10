@@ -4,7 +4,7 @@
  * 브라우저는 사용자가 무언가 누르기 전에는 소리를 내지 못하게 막는다.
  * 그래서 start()는 반드시 버튼 클릭 같은 사용자 동작 안에서 불러야 한다.
  */
-import { createBusker, playClap, playCoin, playHandBell, playHorn, playPlowBeep, playSlurp } from './street'
+import { createBusker, playClap, playCoin, playGlobeShake, playHandBell, playHorn, playLightTone, playPlowBeep, playSlurp } from './street'
 import { BUSKER, BUSKER_HEAR_DISTANCE, SANTA } from '../world/streetNpc'
 import playlist, { type Track } from 'virtual:playlist'
 import { createMood, sampleMood } from '../scene/mood'
@@ -396,6 +396,16 @@ export const audioEngine = {
     if (!ctx || !muffle || !state.on) return
     const near = Math.max(1 - Math.hypot(x - listener.x, z - listener.z) / 55, 0)
     if (near > 0) playPlowBeep(ctx, muffle, 0.035 * near * near, sideOf(x, z))
+  },
+  /** 빛 조형물에 다가갔을 때의 맑은 소리 */
+  lightTone(step: number, x: number, z: number) {
+    if (!ctx || !muffle || !state.on) return
+    playLightTone(ctx, muffle, step, 0.05, sideOf(x, z))
+  },
+  /** 스노우볼을 흔드는 소리 */
+  globeShake() {
+    if (!ctx || !muffle || !state.on) return
+    playGlobeShake(ctx, muffle)
   },
   horn(x: number, z: number) {
     if (!ctx || !muffle || !state.on) return

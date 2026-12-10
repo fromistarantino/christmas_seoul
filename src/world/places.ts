@@ -26,6 +26,33 @@ export const PHOTO_ZONES = here.photoZones
 export const BIKE_RACKS = here.bikeRacks
 export const SWINGS = here.swings ?? []
 export const STORES = here.stores ?? []
+export const LIGHT_FESTIVAL = here.lightFestival ?? null
+export const ICE_GARDEN = here.iceGarden ?? null
+export const SNOW_GLOBE = here.snowGlobe ?? null
+
+/** 빛의 터널: 아치의 반지름과 아치 사이의 간격(m) */
+export const LIGHT_TUNNEL = { radius: 1.5, gap: 2 }
+
+/** 얼음 조각의 종류. 가운데에 궁궐 문이 서고, 나머지 여섯이 둘레에 둥글게 선다 */
+export type IceShape = 'gate' | 'deer' | 'snowflake' | 'star' | 'tree' | 'bear' | 'cat'
+export const ICE_RING_RADIUS = 5.6
+const ICE_RING: IceShape[] = ['deer', 'snowflake', 'tree', 'bear', 'star', 'cat']
+
+/** 얼음 조각들의 자리. heading은 조각의 앞이 보는 방향(둘레의 조각은 바깥을 본다) */
+export const ICE_SCULPTURES: { shape: IceShape; x: number; z: number; heading: number }[] = ICE_GARDEN
+  ? [
+      { shape: 'gate' as IceShape, x: ICE_GARDEN.x, z: ICE_GARDEN.z, heading: ICE_GARDEN.heading },
+      ...ICE_RING.map((shape, i) => {
+        const angle = ICE_GARDEN.heading + (i / ICE_RING.length) * Math.PI * 2 + Math.PI / 6
+        return {
+          shape,
+          x: ICE_GARDEN.x + Math.sin(angle) * ICE_RING_RADIUS,
+          z: ICE_GARDEN.z + Math.cos(angle) * ICE_RING_RADIUS,
+          heading: angle,
+        }
+      }),
+    ]
+  : []
 
 /** 포장마차 줄마다의 가운데 자리 */
 export const STALL_GROUPS: { x: number; z: number; count: number }[] = (() => {
@@ -428,6 +455,15 @@ export function hubObstacles(): { x: number; z: number; radius: number }[] {
     }
     list.push({ ...stage.pole, radius: 0.2 })
   }
+  // 얼음 조각의 받침대 (가운데의 궁궐 문은 옆으로 길어서 원 셋으로 막는다)
+  for (const ice of ICE_SCULPTURES) {
+    if (ice.shape === 'gate') {
+      for (const side of [-1.1, 0, 1.1]) {
+        list.push({ x: ice.x + Math.cos(ice.heading) * side, z: ice.z - Math.sin(ice.heading) * side, radius: 0.75 })
+      }
+    } else list.push({ x: ice.x, z: ice.z, radius: 0.8 })
+  }
+  if (SNOW_GLOBE) list.push({ ...SNOW_GLOBE, radius: 0.5 })
   return list
 }
 
@@ -449,6 +485,8 @@ export function hubClearZones(): { x: number; z: number; radius: number }[] {
     ...STORES.map((store) => ({ ...storePoint(store, 0, 2), radius: 7.5 })),
     // 가게 뒤: 지붕 위로 나무가 솟아 보이지 않게 비워 둔다
     ...STORES.map((store) => ({ ...storePoint(store, 0, -4), radius: 6.5 })),
+    ...(ICE_GARDEN ? [{ x: ICE_GARDEN.x, z: ICE_GARDEN.z, radius: ICE_RING_RADIUS + 3.5 }] : []),
+    ...(SNOW_GLOBE ? [{ ...SNOW_GLOBE, radius: 2.5 }] : []),
     // 버스 정류장의 보도
     { ...busStopPoint(0, 3.6), radius: 7 },
     { ...busStopPoint(4.5, 3.2), radius: 4 },

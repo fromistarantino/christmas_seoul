@@ -64,6 +64,7 @@ import { interactableOnRay, nearestInteractable, type Interactable } from './int
 import { SLED_HEADING, sledRearSeat } from './sled'
 import { tickStreetNpcs } from './streetNpc'
 import { addAngel, angelSpot, angelsVersion, listAngels, pruneAngels, setLie } from './angels'
+import { closeSnowGlobe, isSnowGlobeOpen, openSnowGlobe, subscribeSnowGlobe } from './snowGlobe'
 import { tickSwings } from './swing'
 import { forgetRider, getLeftBikes, getShown, leftBikeIdOf, passengerOf, rearSeatOf, ringBell, setRide, tickRiders } from './bikes'
 import { isOnRoad } from './roads'
@@ -534,6 +535,12 @@ export const world = {
       openMapSelect()
       return true
     }
+    if (item.kind === 'globe') {
+      // 스노우볼: 그쪽을 돌아보고, 유리 안을 들여다보는 화면을 연다.
+      me.heading = Math.atan2(item.x - me.x, item.z - me.z)
+      openSnowGlobe()
+      return true
+    }
     if (item.kind === 'donate') {
       // 모금 냄비: 동전을 넣고 꾸벅 인사한다. 냄비 위에 작은 반짝임. (산타의 답례는 streetNpc.ts가 이 인사를 보고 한다)
       if (!startGesture(LOCAL_ID, 'bow', now)) return false
@@ -639,6 +646,9 @@ export const world = {
   isMapSelectOpen,
   closeMapSelect,
   subscribeMapSelect,
+  isSnowGlobeOpen,
+  closeSnowGlobe,
+  subscribeSnowGlobe,
   /** 버스 안에서 내가 앉은 자리(서버가 정해 준 번호, 없으면 -1)와 자리 옮기기 */
   getBusSeat: () => remote.getBusSeat(),
   subscribeBusSeat: (listener: () => void) => remote.subscribeBusSeat(listener),

@@ -140,8 +140,17 @@ subscribeRide(() => {
   locked = isRiding()
 })
 
+/** 화면을 덮는 판(스노우볼 안 보기)이 열려 있는 동안에는 키를 받지 않는다 */
+let covered = false
+
+/** 화면을 덮는 판이 열리고 닫힐 때 알린다. 열리면 누르고 있던 키도 모두 뗀 것으로 본다. */
+export function setInputCovered(value: boolean) {
+  covered = value
+  if (value) releaseAll()
+}
+
 function onKeyDown(e: KeyboardEvent) {
-  if (locked) return
+  if (locked || covered) return
   if (e.ctrlKey || e.metaKey || e.altKey) return
   if (isFormField(e.target)) return
   if (!HANDLED_KEYS.has(e.code)) return

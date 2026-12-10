@@ -238,4 +238,6 @@ export const places: MapPlaces = {
   bikeRacks: BIKE_RACKS,
   // 강을 바라보는 그네: 반포대교의 무지개분수와 불꽃놀이가 보이는 물가
   swings: [{ x: 28.5, z: -85, heading: Math.PI }],
+  iceGarden: { x: -0.5, z: 59.5, heading: 0 },
+  snowGlobe: { x: 92, z: -118 },
 }

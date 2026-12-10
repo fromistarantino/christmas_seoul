@@ -145,6 +145,26 @@ export interface StorePlace {
   heading: number
 }
 
+/** 빛 축제 조형물의 모양 */
+export type LightShape = 'star' | 'moon' | 'snowflake' | 'deer' | 'gift' | 'lantern'
+
+/**
+ * 빛 축제: 물길을 따라 물 위에 띄운 조형물들과, 물가 통로에 세운 빛의 터널.
+ * 조형물은 목록의 순서대로(상류에서 하류로) 초저녁에 하나씩 켜진다.
+ */
+export interface LightFestivalPlace {
+  sculptures: { shape: LightShape; x: number; z: number }[]
+  /** 빛의 터널: 동서로 놓인 통로 위. x0에서 x1까지, 가운데 줄이 z */
+  tunnel?: { x0: number; x1: number; z: number }
+}
+
+/** 얼음 조각 공원: 조각들이 (x, z)를 가운데로 반달 모양으로 늘어선다. heading은 조각들이 바라보는 방향 */
+export interface IceGardenPlace {
+  x: number
+  z: number
+  heading: number
+}
+
 /** 맵 하나에 놓는 거점의 목록 전부. 목록의 순서가 자리의 이름(번호)이 되므로, 새 자리는 끝에 더한다. */
 export interface MapPlaces {
   bigTrees: BigTreePlace[]
@@ -165,4 +185,10 @@ export interface MapPlaces {
   swings?: SwingPlace[]
   /** 편의점과 라면 조리기 (없는 맵도 있다) */
   stores?: StorePlace[]
+  /** 빛 축제 조형물 (청계천에만 있다) */
+  lightFestival?: LightFestivalPlace
+  /** 얼음 조각 공원 (없는 맵도 있다) */
+  iceGarden?: IceGardenPlace
+  /** 스노우볼: 눈에 잘 띄지 않는 곳에 하나. 들여다보면 지금 맵의 작은 모형이 들어 있다 */
+  snowGlobe?: { x: number; z: number }
 }

@@ -296,4 +296,5 @@ export const places: MapPlaces = {
   swings: [{ x: -13.5, z: -82.5, heading: Math.PI }],
   // 작은 편의점: 물빛광장 북쪽의 빈터. 앞면이 남쪽(광장 쪽)을 본다
   stores: [{ x: 32, z: -58.4, heading: 0 }],
+  snowGlobe: { x: 262, z: -20 },
 }

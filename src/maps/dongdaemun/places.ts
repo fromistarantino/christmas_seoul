@@ -349,4 +349,23 @@ export const places: MapPlaces = {
   giftBoxes: GIFT_BOXES,
   photoZones: PHOTO_ZONES,
   bikeRacks: BIKE_RACKS,
+  // 빛 축제: 청계천 물 위에 서쪽(상류)에서 동쪽(하류)으로. z는 그 자리 물길의 가운데(걷는 구역 지도로 쟀다)
+  lightFestival: {
+    sculptures: [
+      { shape: 'star', x: -245, z: 161.5 },
+      { shape: 'moon', x: -200, z: 158.2 },
+      { shape: 'snowflake', x: -155, z: 155.5 },
+      { shape: 'deer', x: -110, z: 153.8 },
+      { shape: 'gift', x: -20, z: 154.5 },
+      { shape: 'lantern', x: 25, z: 154 },
+      { shape: 'star', x: 70, z: 153.8 },
+      { shape: 'moon', x: 115, z: 153 },
+      { shape: 'snowflake', x: 160, z: 152.5 },
+      { shape: 'deer', x: 205, z: 152.5 },
+      { shape: 'gift', x: 250, z: 151.8 },
+      { shape: 'lantern', x: 295, z: 152 },
+    ],
+    tunnel: { x0: 40, x1: 70, z: 143.8 },
+  },
+  snowGlobe: { x: 196, z: 161 },
 }

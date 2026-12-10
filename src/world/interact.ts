@@ -5,7 +5,7 @@
  */
 import { groundHeight } from './walkArea'
 
-export type InteractKind = 'gift' | 'bike' | 'tandem' | 'ride' | 'bus' | 'spin' | 'sled' | 'sledback' | 'donate'
+export type InteractKind = 'gift' | 'bike' | 'tandem' | 'ride' | 'bus' | 'spin' | 'sled' | 'sledback' | 'donate' | 'globe'
 
 export interface Interactable {
   id: string
