@@ -5,7 +5,8 @@
  *   ?time=night    그 시간대 한가운데에 시간을 멈춘다 (day / dusk / night / dawn)
  *   ?time=600      하루 중 600초 시점에 시간을 멈춘다
  *   ?snow=heavy    눈의 단계를 정한다 (none / light / heavy / heavy2 / heavy3. 뒤의 둘은 펑펑의 2배, 3배)
- *   ?debug=1       화면 위에 서버 연결 상태가 나온다. 개발자 도구에서 window.__world(월드 상태), window.__scene(소품 자리)도 볼 수 있다
+ *   ?festival=0    빛 축제 조형물, 얼음 조각, 스노우볼을 그리지 않는다 (얼마나 무거운지 견줄 때)
+ *   ?debug=1       화면 위에 서버 연결 상태가 나온다. 개발자 도구에서 window.__world(월드 상태), window.__scene(소품 자리), window.__stats(한 장을 그리는 데 든 그리기 횟수와 삼각형 수)도 볼 수 있다
  *   ?city=0        큰 도시 모델 없이 소품만 그린다 (App.tsx에서 읽는다)
  *   ?look=방위,기울기  카메라가 그 쪽을 보며 시작한다. 방위는 도(0 북, 90 동, 180 남, 270 서) (Player.tsx에서 읽는다)
  *   ?midnight=1    들어오자마자 자정 이벤트를 시작한다
@@ -18,6 +19,7 @@
  * 이 옵션들은 화면을 빠르게 확인하기 위한 것이다.
  * 동시 접속 버전에서는 시간과 날씨를 서버가 정하므로 speed, time, snow, midnight 옵션은 듣지 않는다.
  */
+import { loadedSfxNames } from '../audio/sfx'
 import { PHASES, PHASE_START, type PhaseId } from '../world/clock'
 import { getVehicles, plow, sendPlowNow } from '../scene/props/traffic'
 import { sceneData } from '../scene/sceneData'
@@ -37,6 +39,7 @@ export function applyDevParams() {
     ;(debug as unknown as { __cars: () => unknown }).__cars = () => getVehicles('car')
     ;(debug as unknown as { __walk: typeof walkArea }).__walk = walkArea
     ;(debug as unknown as { __plow: typeof plow }).__plow = plow
+    ;(debug as unknown as { __sfx: typeof loadedSfxNames }).__sfx = loadedSfxNames
   }
   // ?plow=1 이면 제설차를 바로 내보낸다(제설차는 각자의 화면에서 움직이는 배경이라 동시 접속에서도 쓸 수 있다).
   if (params.has('plow')) {

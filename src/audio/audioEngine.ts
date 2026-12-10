@@ -4,6 +4,7 @@
  * 브라우저는 사용자가 무언가 누르기 전에는 소리를 내지 못하게 막는다.
  * 그래서 start()는 반드시 버튼 클릭 같은 사용자 동작 안에서 불러야 한다.
  */
+import { loadSfx, playSfx, sfxSound } from './sfx'
 import { createBusker, playClap, playCoin, playGlobeShake, playHandBell, playHorn, playLightTone, playPlowBeep, playSlurp } from './street'
 import { BUSKER, BUSKER_HEAR_DISTANCE, SANTA } from '../world/streetNpc'
 import playlist, { type Track } from 'virtual:playlist'
@@ -82,6 +83,8 @@ let skate: ReturnType<typeof startSkate> | null = null
 let busker: ReturnType<typeof createBusker> | null = null
 /** 악사에게 가까운 정도(0~1)와, 산타의 종을 마지막으로 울린 박자 */
 let buskerNear = 0
+/** 악사의 색소폰을 파일로 받았을 때: 되풀이해 트는 소리와 그 크기 */
+let saxLoop: { source: AudioBufferSourceNode; gain: GainNode } | null = null
 let lastBellBeat = -1
 
 // 버스를 타고 맵을 옮길 때 화면을 새로 열어도 음악이 이어지도록, 듣던 곡과 자리를 같은 탭 안에만 적어 둔다.
@@ -167,6 +170,8 @@ function createGraph() {
   muffle.type = 'lowpass'
   muffle.frequency.value = 18000
   muffle.connect(master)
+  // 받은 효과음 파일이 있으면 미리 받아 둔다(없으면 코드로 만든 소리를 쓴다).
+  void loadSfx(ctx)
 
   // 음악
   musicElement = new Audio()
@@ -201,8 +206,24 @@ function createGraph() {
     if (BUSKER && muffle) {
       const distance = Math.hypot(BUSKER.x - listener.x, BUSKER.z - listener.z)
       buskerNear = state.on ? Math.min(Math.max((BUSKER_HEAR_DISTANCE - distance) / (BUSKER_HEAR_DISTANCE - 4), 0), 1) : 0
-      if (buskerNear > 0 && !busker) busker = createBusker(ctx, muffle)
-      busker?.update(worldNow(), buskerNear)
+      const sax = sfxSound('buskerSax')
+      if (sax) {
+        // 받은 색소폰 음원: 모두의 시계에 맞춘 자리에서 시작해 되풀이한다. 가까울수록 크게.
+        if (buskerNear > 0 && !saxLoop) {
+          const source = ctx.createBufferSource()
+          source.buffer = sax.buffer
+          source.loop = true
+          const gain = ctx.createGain()
+          gain.gain.value = 0
+          source.connect(gain).connect(muffle)
+          source.start(0, (worldNow() / 1000) % sax.buffer.duration)
+          saxLoop = { source, gain }
+        }
+        saxLoop?.gain.gain.setTargetAtTime(0.5 * sax.gain * buskerNear, ctx.currentTime, 0.5)
+      } else {
+        if (buskerNear > 0 && !busker) busker = createBusker(ctx, muffle)
+        busker?.update(worldNow(), buskerNear)
+      }
     }
     // 산타의 손종: 2.4초마다 "딸랑딸랑". 가까울수록 크게 들린다.
     if (SANTA && muffle && state.on) {
@@ -210,7 +231,7 @@ function createGraph() {
       const distance = Math.hypot(SANTA.x - listener.x, SANTA.z - listener.z)
       if (beat !== lastBellBeat && distance < 38) {
         const near = 1 - distance / 38
-        playHandBell(ctx, muffle, 0.06 * near * near, sideOf(SANTA.x, SANTA.z))
+        if (!playSfx(ctx, muffle, 'handBell', near * near, sideOf(SANTA.x, SANTA.z))) playHandBell(ctx, muffle, 0.06 * near * near, sideOf(SANTA.x, SANTA.z))
       }
       lastBellBeat = beat
     }
@@ -316,13 +337,13 @@ export const audioEngine = {
   busChime(x: number, z: number) {
     if (!ctx || !muffle || !state.on) return
     const near = Math.max(1 - Math.hypot(x - listener.x, z - listener.z) / 40, 0)
-    if (near > 0) playDingDong(ctx, muffle, 0.11 * near)
+    if (near > 0 && !playSfx(ctx, muffle, 'dingDong', near)) playDingDong(ctx, muffle, 0.11 * near)
   },
 
   /** 버스 안에서 듣는 안내음(내릴 때) */
   dingDong() {
     if (!ctx || !muffle || !state.on) return
-    playDingDong(ctx, muffle, 0.08)
+    if (!playSfx(ctx, muffle, 'dingDong', 0.75)) playDingDong(ctx, muffle, 0.08)
   },
 
   /** 소리를 켜거나 끈다. */
@@ -376,41 +397,44 @@ export const audioEngine = {
     if (near <= 0) return
     // 화면의 오른쪽 방향(카메라는 yaw 쪽에 있고, 화면은 그 반대쪽을 본다)
     const side = distance < 0.5 ? 0 : (-dx * Math.cos(listener.yaw) + dz * Math.sin(listener.yaw)) / distance
-    playBikeBell(ctx, muffle, 0.09 * near * near, Math.max(-0.8, Math.min(0.8, side)))
+    const pan = Math.max(-0.8, Math.min(0.8, side))
+    if (!playSfx(ctx, muffle, 'bikeBell', near * near, pan)) playBikeBell(ctx, muffle, 0.09 * near * near, pan)
   },
 
   /** 동전 소리(모금 냄비)와 박수 소리. 내가 했을 때만 낸다 */
   coin() {
-    if (ctx && muffle && state.on) playCoin(ctx, muffle)
+    if (ctx && muffle && state.on && !playSfx(ctx, muffle, 'coin')) playCoin(ctx, muffle)
   },
   clap() {
-    if (ctx && muffle && state.on) playClap(ctx, muffle)
+    if (ctx && muffle && state.on && !playSfx(ctx, muffle, 'clap')) playClap(ctx, muffle)
   },
   /** 라면을 먹는 소리. 내가 먹을 때만 낸다 */
   slurp() {
-    if (ctx && muffle && state.on) playSlurp(ctx, muffle)
+    if (ctx && muffle && state.on && !playSfx(ctx, muffle, 'slurp')) playSlurp(ctx, muffle)
   },
 
   /** 제설차의 "삐-" 소리와 경적. (x, z)에서 난다 */
   plowBeep(x: number, z: number) {
     if (!ctx || !muffle || !state.on) return
     const near = Math.max(1 - Math.hypot(x - listener.x, z - listener.z) / 55, 0)
-    if (near > 0) playPlowBeep(ctx, muffle, 0.035 * near * near, sideOf(x, z))
+    if (near > 0 && !playSfx(ctx, muffle, 'plowBeep', near * near, sideOf(x, z))) playPlowBeep(ctx, muffle, 0.035 * near * near, sideOf(x, z))
   },
   /** 빛 조형물에 다가갔을 때의 맑은 소리 */
   lightTone(step: number, x: number, z: number) {
     if (!ctx || !muffle || !state.on) return
-    playLightTone(ctx, muffle, step, 0.05, sideOf(x, z))
+    // 파일로 받았을 때는 조형물마다 빠르기(음 높이)를 조금씩 달리한다.
+    const rate = [1, 1.122, 1.26, 1.498, 1.682, 2][((step % 6) + 6) % 6]
+    if (!playSfx(ctx, muffle, 'lightTone', 1, sideOf(x, z), 0, rate)) playLightTone(ctx, muffle, step, 0.05, sideOf(x, z))
   },
   /** 스노우볼을 흔드는 소리 */
   globeShake() {
     if (!ctx || !muffle || !state.on) return
-    playGlobeShake(ctx, muffle)
+    if (!playSfx(ctx, muffle, 'globeShake')) playGlobeShake(ctx, muffle)
   },
   horn(x: number, z: number) {
     if (!ctx || !muffle || !state.on) return
     const near = Math.max(1 - Math.hypot(x - listener.x, z - listener.z) / 70, 0)
-    if (near > 0) playHorn(ctx, muffle, 0.09 * near, sideOf(x, z))
+    if (near > 0 && !playSfx(ctx, muffle, 'horn', near, sideOf(x, z))) playHorn(ctx, muffle, 0.09 * near, sideOf(x, z))
   },
 
   /** 고양이 울음. (x, z)에서 난다: 멀수록 작게 */
@@ -422,13 +446,14 @@ export const audioEngine = {
     const near = Math.max(1 - distance / 22, 0)
     if (near <= 0) return
     const side = distance < 0.5 ? 0 : (-dx * Math.cos(listener.yaw) + dz * Math.sin(listener.yaw)) / distance
-    playMeow(ctx, muffle, 0.075 * near * near, Math.max(-0.8, Math.min(0.8, side)))
+    const pan = Math.max(-0.8, Math.min(0.8, side))
+    if (!playSfx(ctx, muffle, 'meow', near * near, pan)) playMeow(ctx, muffle, 0.075 * near * near, pan)
   },
 
   /** 작고 맑은 종소리 (트리에 불이 켜질 때) */
   chime() {
     if (!ctx || !muffle || !state.on) return
-    playChime(ctx, muffle)
+    if (!playSfx(ctx, muffle, 'chime')) playChime(ctx, muffle)
   },
 
   /** 불꽃이 터지는 소리 */
@@ -438,17 +463,17 @@ export const audioEngine = {
     const at = ctx.currentTime + delay
     if (at - lastBoomAt < 0.11 && size < 0.9) return
     lastBoomAt = at
-    playFireworkBoom(ctx, muffle, size, delay, loudness)
+    if (!playSfx(ctx, muffle, 'fireworkBoom', Math.min(size, 1.4) * loudness, 0, delay)) playFireworkBoom(ctx, muffle, size, delay, loudness)
   },
 
   /** 불꽃을 쏘아 올리는 소리와 지글거리는 소리 (delay초 뒤에 들린다: 멀수록 늦다) */
   fireworkLaunch(delay: number, loudness: number) {
     if (!ctx || !muffle || !state.on) return
-    playFireworkLaunch(ctx, muffle, delay, loudness)
+    if (!playSfx(ctx, muffle, 'fireworkLaunch', loudness, 0, delay)) playFireworkLaunch(ctx, muffle, delay, loudness)
   },
   fireworkCrackle(delay: number, loudness: number, seconds: number) {
     if (!ctx || !muffle || !state.on) return
-    playFireworkCrackle(ctx, muffle, delay, loudness, seconds)
+    if (!playSfx(ctx, muffle, 'fireworkCrackle', loudness, 0, delay)) playFireworkCrackle(ctx, muffle, delay, loudness, seconds)
   },
 
   /** 불꽃놀이 동안 배경음악을 살짝 낮춘다 (0 = 평소, 1 = 낮춤) */
@@ -461,7 +486,7 @@ export const audioEngine = {
   /** 낮고 긴 종소리 (자정) */
   deepBell() {
     if (!ctx || !muffle || !state.on) return
-    playDeepBell(ctx, muffle)
+    if (!playSfx(ctx, muffle, 'deepBell')) playDeepBell(ctx, muffle)
   },
 
 }

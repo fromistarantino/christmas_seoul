@@ -56,6 +56,7 @@ import { Letter } from './ui/Letter'
 import { LoadingScreen } from './ui/LoadingScreen'
 import { MapSelect } from './ui/MapSelect'
 import { SnowGlobeView } from './ui/SnowGlobeView'
+import { RenderStats, STATS_ON } from './dev/RenderStats'
 import { MusicCredits } from './ui/MusicCredits'
 import { SoundControl } from './ui/SoundControl'
 import { TimeIcon } from './ui/TimeIcon'
@@ -68,6 +69,8 @@ import { world } from './world/worldState'
 const EFFECTS_ON = new URLSearchParams(window.location.search).get('fx') !== '0'
 /** 테스트용: 주소에 ?city=0 을 붙이면 큰 도시 모델 없이 소품만 그린다(빨리 뜬다) */
 const CITY_ON = new URLSearchParams(window.location.search).get('city') !== '0'
+// 확인용: ?festival=0 이면 빛 축제 조형물, 얼음 조각, 스노우볼을 그리지 않는다(얼마나 무거운지 견줄 때 쓴다).
+const FESTIVAL_ON = new URLSearchParams(window.location.search).get('festival') !== '0'
 
 /** 달빛무지개분수의 자리와 지금 모습(프레임마다 묻는다) */
 const banpoFountain = () => BANPO_FOUNTAIN
@@ -188,9 +191,14 @@ export default function App() {
           {/* 제설차(도로에 차가 다니는 맵), 거리의 악사와 산타 */}
           <Snowplow />
           <StreetNpcs />
-          <LightFestival />
-          <IceSculptures />
-          <SnowGlobeProp />
+          {/* 청계천의 빛 축제 조형물, 세빛섬의 얼음 조각, 맵마다 하나씩 있는 스노우볼 */}
+          {FESTIVAL_ON && (
+            <>
+              <LightFestival />
+              <IceSculptures />
+              <SnowGlobeProp />
+            </>
+          )}
 
           <Snowfall />
           {/* 캐릭터들과 그들이 만든 것 */}
@@ -209,6 +217,7 @@ export default function App() {
           {ACTIVE_MAP.id === FOUNTAIN_MAP && <RainbowFountain shape={banpoFountain} now={fountainNow} lightWater />}
 
           {EFFECTS_ON && qualityLevel < 2 && <Effects />}
+          {STATS_ON && <RenderStats />}
         </Canvas>
       )}
 
