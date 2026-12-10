@@ -61,8 +61,25 @@ npx @gltf-transform/cli meshopt step1.glb public/models/city-base.glb --level me
 
 모델 파일은 합쳐서 97MB쯤이다. 다시 만들 때마다 저장소의 기록이 그만큼 커지므로, 꼭 필요할 때만 다시 만들어 올린다.
 
-그다음 작업 폴더의 walk.png, walk.json, trees.json, lights.json을 `public/models/`로,
+그다음 작업 폴더의 walk.png, walk.json, road.png, trees.json, lights.json을 `public/models/`로,
 walk-mask.bin을 `server/`로 옮긴다.
+
+### 제설한 도로 지도 (road.png)
+
+차도와 횡단보도의 눈을 걷어 낸 것처럼 보이게 하려고, '어디가 차도인지'를 작은 그림으로 함께 만든다(사이트의 눈 셰이더가 읽는다).
+차도의 재질(`ROAD_MATERIALS`)과 흰 칠(`WHITE_PAINTS`)이 깔린 바닥을 모아, 가장자리에서의 거리(빨강)와 바닥 높이(초록)를 적는다.
+그림의 자리와 값의 뜻은 walk.json의 `road` 항목에 들어간다. 차도가 없는 맵은 그림을 만들지 않는다.
+
+| 설정 | 뜻 |
+|---|---|
+| `ROAD_MAP_MARGIN_M` | 걷는 구역의 둘레에서 이 거리(m)까지의 차도를 담는다 |
+| `ROAD_MAX_HALF_WIDTH_M`, `ROAD_WIDE_MIN_AREA_M2` | 차도 재질이 아주 넓게 깔린 곳(건물 터의 바닥)은 차도에서 뺀다. 넓은 도로나 주차장도 치우려면 맵 설정에서 크게 준다(반포) |
+
+모델은 그대로 두고 도로 지도만 다시 만들 때는 다섯째 인자로 `road`를 준다(20초쯤). 작업 폴더의 road.png와 walk.json의 `road` 항목만 바뀐다.
+
+```bash
+python scripts/build_model.py <묶음의 data 폴더> <훑어보기 폴더> <작업 폴더> <맵 이름> road
+```
 
 ### 걷는 곳을 정하는 방법
 

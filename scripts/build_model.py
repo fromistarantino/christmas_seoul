@@ -155,6 +155,11 @@ STREAM_FAR_M = 220.0
 BUILDING_DETAIL = []
 # 가까운 건물의 가벼운 판(멀리서 볼 때 쓰는 것)에는 이 크기(m)보다 큰 부품만 넣는다. 0이면 모두 넣는다
 LO_BUILDING_MIN_SIZE = 0.0
+# 제설한 도로 지도(road.png): 걷는 구역의 둘레에서 이 거리(m)까지의 차도를 담는다
+ROAD_MAP_MARGIN_M = 120.0
+# 차도 재질이 이보다 넓게(가운데에서 가장자리까지의 거리, m) 깔린 곳은 차도가 아니라 건물 터의 바닥으로 보고 뺀다
+ROAD_MAX_HALF_WIDTH_M = 20.0
+ROAD_WIDE_MIN_AREA_M2 = 1500.0
 # 걷는 곳의 높이를 적을 때의 가장 낮은 높이(m, 사이트 좌표). 이보다 낮은 바닥은 이 높이로 잘리므로,
 # 원점보다 7.5m 넘게 낮은 곳을 걷는 맵은 더 낮게 적는다(여의도의 강가 맨 아래 단이 -8.1m다).
 HEIGHT_BASE = -7.5
@@ -375,6 +380,101 @@ def under_ground_rects(block_m=2.0):
         for run in runs:
             open_runs.setdefault(run, by)
     return rects
+
+
+# 제설한 도로 지도의 값: 가장자리에서의 거리는 -ROAD_RANGE_M ~ +ROAD_RANGE_M 를 1~255에, 높이는 ROAD_Y_BASE부터 ROAD_Y_STEP씩 적는다
+ROAD_RANGE_M, ROAD_Y_BASE, ROAD_Y_STEP = 4.0, -10.0, 0.15
+
+
+def write_road_map():
+    """
+    차도가 어디인지 적은 작은 그림(road.png, 0.5m 칸, 북쪽이 위)을 만든다. 사이트의 눈 셰이더가 읽어서
+    차도와 횡단보도의 눈을 걷어 내고, 차도 가장자리에 밀려난 눈을 그린다.
+      빨강 = 차도 가장자리에서의 거리(128이 가장자리, 클수록 차도 안쪽, 작을수록 바깥. 한 단계 = ROAD_RANGE_M / 127 m)
+      초록 = 그 차도 바닥의 높이(사이트 좌표의 y = ROAD_Y_BASE + 값 x ROAD_Y_STEP). 차 지붕이나 다리 밑 바닥과 가르는 데 쓴다
+    돌려주는 것: walk.json에 적을 정보(차도가 없으면 None).
+    """
+    scan = json.load(open(os.path.join(SCAN_DIR, "scan.json"), encoding="utf-8"))
+    grid = scan["grid"]
+    cell = grid["cell"]
+    data = np.load(os.path.join(SCAN_DIR, "scan.npz"))
+    names = [m["name"] for m in scan["materials"]]
+    walk_z, walk_mat = data["walk_z"], data["walk_mat"]
+    has_floor = walk_z != grid["nodata"]
+    paint = has_floor & np.isin(walk_mat, [names.index(n) for n in list(ROAD_MATERIALS) + list(WHITE_PAINTS) if n in names])
+    # 차선과 점이 안 찍힌 틈을 메우고, 작은 조각(200m2 미만)은 버린다. 차도는 길게 이어져 있어서 작은 조각은 차도가 아니다
+    road = ndimage.binary_closing(paint, iterations=2)
+    labels, count = ndimage.label(road)
+    if count:
+        sizes = ndimage.sum(road, labels, index=np.arange(1, count + 1)) * cell * cell
+        road = np.isin(labels, np.flatnonzero(sizes >= 200.0) + 1)
+    # 차도 안의 작은 구멍(다른 색 표시, 맨홀, 서 있는 차 밑)은 차도로 메운다.
+    # 건물 크기의 구멍까지 메운 그림에서 '너무 넓은 곳'을 찾아 뺀다: 차도 재질로 깐 건물 터의 바닥이다.
+    holes, count = ndimage.label(~road)
+    wide_test = road
+    if count:
+        sizes = ndimage.sum(~road, holes, index=np.arange(1, count + 1)) * cell * cell
+        road = road | np.isin(holes, np.flatnonzero(sizes < 60.0) + 1)
+        wide_test = road | np.isin(holes, np.flatnonzero(sizes < 1500.0) + 1)
+    # 넓은 곳의 속(가장자리에서 ROAD_MAX_HALF_WIDTH_M 넘게 들어간 칸)이 큰 덩어리일 때만 뺀다. 큰 교차로의 한가운데는 속이 작아서 남는다
+    core = ndimage.distance_transform_edt(wide_test) * cell > ROAD_MAX_HALF_WIDTH_M
+    labels, count = ndimage.label(core)
+    if count:
+        sizes = ndimage.sum(core, labels, index=np.arange(1, count + 1)) * cell * cell
+        core = np.isin(labels, np.flatnonzero(sizes >= ROAD_WIDE_MIN_AREA_M2) + 1)
+    if core.any():
+        road = road & (ndimage.distance_transform_edt(~core) * cell > ROAD_MAX_HALF_WIDTH_M + 3.0)
+        # 빼고 남은 부스러기를 다시 버린다
+        labels, count = ndimage.label(road)
+        if count:
+            sizes = ndimage.sum(road, labels, index=np.arange(1, count + 1)) * cell * cell
+            road = np.isin(labels, np.flatnonzero(sizes >= 200.0) + 1)
+    # 담는 범위: 걷는 구역의 둘레에서 ROAD_MAP_MARGIN_M 까지 (스캔 범위 안에서)
+    ix0 = max(int((ZONE[0] - ROAD_MAP_MARGIN_M - grid["x0"]) / cell), 0)
+    ix1 = min(int(np.ceil((ZONE[1] + ROAD_MAP_MARGIN_M - grid["x0"]) / cell)), grid["width"])
+    iy0 = max(int((ZONE[2] - ROAD_MAP_MARGIN_M - grid["y0"]) / cell), 0)
+    iy1 = min(int(np.ceil((ZONE[3] + ROAD_MAP_MARGIN_M - grid["y0"]) / cell)), grid["height"])
+    road = road[iy0:iy1, ix0:ix1]
+    if not road.any():
+        return None
+    floor_y = (np.where(has_floor, walk_z, 0).astype(np.float32) / 100.0 + grid["z_base"] - ORIGIN[2])[iy0:iy1, ix0:ix1]
+    inside = ndimage.distance_transform_edt(road) * cell
+    outside, nearest = ndimage.distance_transform_edt(~road, return_indices=True)
+    outside *= cell
+    signed = np.where(road, inside - cell * 0.5, -(outside - cell * 0.5))
+    red = np.clip(np.round(128.0 + signed / ROAD_RANGE_M * 127.0), 1, 255).astype(np.uint8)
+    # 높이: 차도 칸은 제 높이(바닥이 안 찍힌 칸은 둘레의 가운데값), 바깥 칸은 가장 가까운 차도의 높이
+    y = np.where(road & has_floor[iy0:iy1, ix0:ix1], floor_y, np.nan)
+    y_filled = ndimage.generic_filter(y, np.nanmedian, size=3, mode="nearest") if np.isnan(y[road]).any() else y
+    y = np.where(np.isnan(y), y_filled, y)
+    y = np.where(np.isnan(y), 0.0, y)
+    y = y[nearest[0], nearest[1]]
+    green = np.clip(np.round((y - ROAD_Y_BASE) / ROAD_Y_STEP), 0, 255).astype(np.uint8)
+    green[outside > ROAD_RANGE_M + 1.0] = 0
+    # 스캔은 남쪽이 첫 줄이고 사이트는 북쪽(-z)이 첫 줄이다
+    image = np.stack([red, green, np.zeros_like(red)], axis=-1)[::-1]
+    Image.fromarray(np.ascontiguousarray(image), "RGB").save(os.path.join(WORK_DIR, "road.png"), optimize=True)
+    return {
+        "minX": grid["x0"] + ix0 * cell - ORIGIN[0], "minZ": ORIGIN[1] - (grid["y0"] + iy1 * cell),
+        "cell": cell, "width": int(ix1 - ix0), "height": int(iy1 - iy0),
+        "range": ROAD_RANGE_M, "heightBase": ROAD_Y_BASE, "heightStep": ROAD_Y_STEP,
+        "road_m2": float(road.sum() * cell * cell),
+    }
+
+
+# 다섯째 인자로 road를 주면 도로 지도만 다시 만들고 끝낸다(모델은 그대로 두고 지도만 고칠 때).
+# 작업 폴더에 이미 있는 walk.json의 road 항목도 함께 고친다.
+if len(sys.argv) > 5 and sys.argv[5] == "road":
+    road_meta = write_road_map()
+    walk_json = os.path.join(WORK_DIR, "walk.json")
+    meta = json.load(open(walk_json, encoding="utf-8"))
+    if road_meta is None:
+        meta.pop("road", None)
+    else:
+        meta["road"] = road_meta
+    json.dump(meta, open(walk_json, "w"))
+    print("road:", road_meta)
+    sys.exit(0)
 
 
 def tall_building_mask(min_x, min_z, width, height):
@@ -1378,6 +1478,10 @@ def build_walk_grid():
         # 모델 밑에 까는 눈밭 판(물길만 비운다)의 네모들 [minX, maxX, minZ, maxZ]
         "under": [[round(v, 2) for v in web_rect(r)] for r in under_ground_rects()],
     }
+    # 제설한 도로 지도(road.png)의 자리와 값의 뜻. 차도가 없는 맵에는 이 항목이 없다
+    road_meta = write_road_map()
+    if road_meta is not None:
+        meta["road"] = road_meta
     json.dump(meta, open(os.path.join(WORK_DIR, "walk.json"), "w"))
     # 눈으로 확인하는 그림: 흰색 = 걸을 수 있음, 빨강 = 막힘, 파랑 = 건물 안, 노랑 = 횡단보도, 하늘색 = 물가
     preview = np.zeros((height, width, 3), dtype=np.uint8) + 40
