@@ -71,7 +71,7 @@ const RUN_SPEED = 3.2
 /** 자전거를 탔을 때의 가장 빠른 속도(m/s). src/world/bikes.ts의 TANDEM_PAIR_SPEED */
 const BIKE_SPEED = 5.4
 /** 서버의 판 번호: 화면이 '무엇을 아는 서버인지' 가리는 데 쓴다 (2 = 자전거, 3 = 맵마다 다른 방, 4 = 관리자가 날다가 내려서기, 5 = 짧은 위치 신호와 전체 정원, 6 = 한 방에 300명, 7 = 펑펑의 2배·3배 눈) */
-const SERVER_VERSION = 10
+const SERVER_VERSION = 11
 /** 웃기 키를 한 번 누르면 웃는 시간(초). src/world/characters.ts의 SMILE_SECONDS */
 const SMILE_SECONDS = 3
 /** 눈: src/world/worldState.ts와 같은 값 */
@@ -100,6 +100,17 @@ const MAPS = [
   { id: 'yeouido', dir: 'maps/yeouido', mask: 'masks/yeouido.bin' },
 ]
 const DEFAULT_MAP = MAPS[0].id
+
+// ---------- 버스 (달리는 동안에만 있는 임시 방) ----------
+/**
+ * 버스의 방 이름: 'bus:출발맵>도착맵:버스번호'. 같은 버스를 탄 사람끼리 같은 방에 들어가 서로 보인다.
+ * 버스 안에서는 걷지 않는다. 위치의 x 칸에 앉은 자리의 번호(0~11)를 넣어 전한다.
+ */
+const BUS_ROOM = new RegExp(`^bus:(${MAPS.map((map) => map.id).join('|')})>(${MAPS.map((map) => map.id).join('|')}):\\d{1,12}$`)
+/** 버스 한 대의 정원. 넘치면 같은 이름의 버스가 한 대 더 생긴다 */
+const BUS_CAPACITY = 12
+/** 버스 안에서 받아 주는 신호 */
+const BUS_ALLOWED = new Set(['gesture', 'smile', 'seat', 'ping', 'login', 'admin'])
 
 // ---------- 걷는 구역 지도 (이동 검사에 쓴다) ----------
 const here = dirname(fileURLToPath(import.meta.url))
@@ -198,15 +209,19 @@ let peopleCount = 0
 
 /** 그 맵의 방 가운데 사람이 가장 많으면서 자리가 남은 방을 고른다. 없으면 새 방을 만든다. */
 function pickRoom(mapId) {
+  const bus = BUS_ROOM.test(mapId)
+  const capacity = bus ? BUS_CAPACITY : ROOM_CAPACITY
   let best = null
   for (const room of rooms.values()) {
-    if (room.map !== mapId || room.clients.size >= ROOM_CAPACITY) continue
+    if (room.map !== mapId || room.clients.size >= capacity) continue
     if (!best || room.clients.size > best.clients.size) best = room
   }
   if (best) return best
   const room = {
     id: `room-${++roomSerial}`,
     map: mapId,
+    /** 버스의 방인지 */
+    bus,
     clients: new Map(),
     snowmen: [],
     nextSnowmanId: 1,
@@ -335,6 +350,16 @@ const handlers = {
     client.z = z
     client.heading = h
     client.movedAt = now
+    client.dirty = true
+  },
+
+  /** 버스 안에서 다른 빈 자리로 옮겨 앉는다. 0.4초에 한 번까지 */
+  seat(client, message, now) {
+    const room = client.room
+    if (!room.bus || !Number.isInteger(message.seat) || message.seat < 0 || message.seat >= BUS_CAPACITY) return
+    if (!allowEvery(client, 'seat', 400, now)) return
+    for (const other of room.clients.values()) if (other !== client && other.x === message.seat) return
+    client.x = message.seat
     client.dirty = true
   },
 
@@ -540,7 +565,10 @@ const http = createServer((request, response) => {
   let people = 0
   for (const room of rooms.values()) people += room.clients.size
   response.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' })
-  response.end(JSON.stringify({ ok: true, v: SERVER_VERSION, maps: MAPS.map((map) => map.id), rooms: rooms.size, people, max: MAX_PEOPLE }))
+  // 맵마다 지금 있는 사람 수(버스 노선도에 보여 준다). 버스를 타고 있는 사람은 세지 않는다.
+  const byMap = Object.fromEntries(MAPS.map((map) => [map.id, 0]))
+  for (const room of rooms.values()) if (!room.bus) byMap[room.map] += room.clients.size
+  response.end(JSON.stringify({ ok: true, v: SERVER_VERSION, maps: MAPS.map((map) => map.id), rooms: rooms.size, people, byMap, max: MAX_PEOPLE }))
 })
 
 const wss = new WebSocketServer({ server: http, maxPayload: 2048 })
@@ -591,11 +619,12 @@ wss.on('connection', (ws, request) => {
       if (!COLOR.test(look.scarfColor) || !COLOR.test(look.hatColor)) return
       // 어느 맵에 있는지. 알리지 않으면(예전 화면) 기본 맵이다. 서버가 모르는 맵이면 받지 않는다(화면은 혼자 접속한 채로 남는다).
       const mapId = message.map === undefined ? DEFAULT_MAP : message.map
-      if (typeof mapId !== 'string' || !walks.has(mapId)) {
+      const onBus = typeof mapId === 'string' && BUS_ROOM.test(mapId)
+      if (typeof mapId !== 'string' || (!onBus && !walks.has(mapId))) {
         ws.close(4004, 'unknown map')
         return
       }
-      if (!isNumber(message.x) || !isNumber(message.z) || !nearWalkable(mapId, message.x, message.z)) return
+      if (!onBus && (!isNumber(message.x) || !isNumber(message.z) || !nearWalkable(mapId, message.x, message.z))) return
       // 정원이 다 찼으면 받지 않는다. 화면은 혼자 접속한 채로 있다가 30초마다 다시 물어본다.
       if (peopleCount >= MAX_PEOPLE) {
         ws.close(4005, 'full')
@@ -605,6 +634,13 @@ wss.on('connection', (ws, request) => {
       clearTimeout(helloTimer)
       const room = pickRoom(mapId)
       const serial = ++clientSerial
+      // 버스에서는 빈 자리 가운데 번호가 가장 작은 자리에 앉힌다.
+      let seat = -1
+      if (room.bus) {
+        const taken = new Set([...room.clients.values()].map((other) => other.x))
+        seat = 0
+        while (taken.has(seat)) seat++
+      }
       // 방 안의 빈 자리 번호를 하나 받는다. 전에 그 번호를 쓰던 사람의 기록은 지운다.
       const slot = room.slots.indexOf(null)
       for (let other = 0; other < ROOM_CAPACITY; other++) {
@@ -619,9 +655,9 @@ wss.on('connection', (ws, request) => {
         ws,
         room,
         look: { scarfColor: look.scarfColor, hatColor: look.hatColor, ...(name && { name }) },
-        x: message.x,
-        z: message.z,
-        heading: isNumber(message.h) ? message.h : 0,
+        x: room.bus ? seat : message.x,
+        z: room.bus ? 0 : message.z,
+        heading: !room.bus && isNumber(message.h) ? message.h : 0,
         gesture: null,
         gestureStartedMs: 0,
         spotId: null,
@@ -648,6 +684,7 @@ wss.on('connection', (ws, request) => {
         v: SERVER_VERSION,
         room: room.id,
         map: room.map,
+        ...(room.bus && { seat }),
         now,
         world: worldSnapshot(),
         characters: [...room.clients.values()].map(publicCharacter),
@@ -665,6 +702,8 @@ wss.on('connection', (ws, request) => {
       return
     }
 
+    // 버스 안에서는 앉은 채로 할 수 있는 것만 받는다.
+    if (client.room.bus && !BUS_ALLOWED.has(message.type)) return
     const handler = handlers[message.type]
     if (handler) handler(client, message, now)
   })

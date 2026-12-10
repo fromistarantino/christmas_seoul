@@ -8,6 +8,7 @@
  * 한 번 본 뒤에는 브라우저에 기억해 두고 다시 보여 주지 않는다(개인정보는 아니고 '봤음' 표시 하나뿐이다).
  */
 import { MathUtils } from 'three'
+import { getTrip } from '../world/busTrip'
 
 const STORAGE_KEY = 'christmas-seoul-intro-seen'
 /** 연출의 길이(초) */
@@ -18,6 +19,8 @@ function shouldPlay(): boolean {
   // 테스트용: ?intro=1 이면 언제나 보고, ?intro=0 이나 시간을 고정한 확인용 주소에서는 건너뛴다.
   if (params.get('intro') === '1') return true
   if (params.get('intro') === '0' || params.has('time')) return false
+  // 버스를 타고 다른 맵에 온 것은 첫 접속이 아니다.
+  if (getTrip()) return false
   try {
     return localStorage.getItem(STORAGE_KEY) === null
   } catch {

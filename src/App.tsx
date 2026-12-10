@@ -1,8 +1,10 @@
 import { Suspense, useEffect, useState, useSyncExternalStore } from 'react'
 import { Canvas } from '@react-three/fiber'
+import { useProgress } from '@react-three/drei'
 import { AdminPanel, isAdminMode } from './admin/AdminPanel'
 import { audioEngine } from './audio/audioEngine'
 import { Breath } from './character/Breath'
+import { BusRide } from './bus/BusRide'
 import { OtherCharacters } from './character/OtherCharacters'
 import { Player } from './player/Player'
 import { Atmosphere } from './scene/Atmosphere'
@@ -45,6 +47,7 @@ import { MapSelect } from './ui/MapSelect'
 import { MusicCredits } from './ui/MusicCredits'
 import { SoundControl } from './ui/SoundControl'
 import { TimeIcon } from './ui/TimeIcon'
+import { getTrip, isRiding, subscribeRide } from './world/busTrip'
 import { world } from './world/worldState'
 
 /** 테스트용: 주소에 ?fx=0 을 붙이면 후처리 효과 없이 그린다 */
@@ -52,12 +55,34 @@ const EFFECTS_ON = new URLSearchParams(window.location.search).get('fx') !== '0'
 /** 테스트용: 주소에 ?city=0 을 붙이면 큰 도시 모델 없이 소품만 그린다(빨리 뜬다) */
 const CITY_ON = new URLSearchParams(window.location.search).get('city') !== '0'
 
+/** 이 화면이 버스를 타고 온 것인지: 그러면 로딩 화면 대신 버스 안 장면(bus/BusRide.tsx)을 보여 준다 */
+const CAME_BY_BUS = getTrip() !== null
+
+/**
+ * 맵을 다 불러왔는지: 준비 자료를 읽었고, 모델과 텍스처 읽기가 끝난 채로 1.2초가 지났을 때.
+ * (버스 안 장면이 읽는 작은 파일 때문에 '다 읽었다'가 잠깐 먼저 켜질 수 있어서, 조금 기다려 확인한다)
+ */
+function useMapReady(dataReady: boolean): boolean {
+  const { active, loaded, total } = useProgress()
+  const finished = dataReady && total > 0 && loaded >= total && !active
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    if (!finished || ready) return
+    const timer = window.setTimeout(() => setReady(true), 1200)
+    return () => window.clearTimeout(timer)
+  }, [finished, ready])
+  return ready
+}
+
 export default function App() {
   const uiHidden = useSyncExternalStore(uiState.subscribe, uiState.isHidden)
   // 걷는 구역 지도와 나무·불빛 자리를 먼저 읽은 뒤에 3D 화면을 띄운다.
   const [ready, setReady] = useState(false)
   // 화질 단계: 컴퓨터가 버거워하면 스스로 낮아진다(scene/quality.ts).
   const qualityLevel = useSyncExternalStore(quality.subscribe, quality.getLevel)
+  // 버스를 타고 오는 중인지, 그동안 맵을 다 불러왔는지
+  const riding = useSyncExternalStore(subscribeRide, isRiding)
+  const mapReady = useMapReady(ready)
   useEffect(() => {
     let cancelled = false
     loadSceneData().then(() => {
@@ -97,6 +122,9 @@ export default function App() {
           shadows="percentage"
           dpr={quality.pixelRatio()}
           camera={{ fov: 55, near: 0.1, far: 2000 }}
+          // 버스 안 장면이 보이는 동안에는 맵을 불러오기만 하고 그리지 않는다. 다 불러오면 미리 그리기 시작해서,
+          // 버스에서 내리는 순간에 화면이 끊기지 않게 한다.
+          frameloop={riding && !mapReady ? 'never' : 'always'}
         >
           {/* 시간과 날씨를 읽어 이번 프레임의 환경 값을 계산한다 */}
           <EnvDriver />
@@ -170,7 +198,8 @@ export default function App() {
       {isAdminMode() && <AdminPanel />}
 
       {/* 모델을 받는 동안 화면을 덮는 로딩 화면. 다 받으면 저절로 걷힌다 */}
-      <LoadingScreen dataReady={ready} />
+      {/* 버스를 타고 왔으면 로딩 화면 대신 버스 안 장면이 그 시간을 채운다 */}
+      {CAME_BY_BUS ? <BusRide mapReady={mapReady} effects={EFFECTS_ON && qualityLevel < 2} /> : <LoadingScreen dataReady={ready} />}
     </>
   )
 }

@@ -17,6 +17,8 @@
  */
 
 /** 키 하나로 하는 행동 */
+import { isRiding, subscribeRide } from '../world/busTrip'
+
 export type Action = 'wave' | 'bow' | 'smile' | 'build' | 'use' | 'fly' | 'bell'
 
 const ACTION_KEYS: Record<string, Action> = { KeyQ: 'wave', KeyE: 'bow', KeyR: 'smile', KeyF: 'build', Space: 'use', KeyV: 'fly', KeyB: 'bell' }
@@ -131,7 +133,14 @@ function isFormField(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(target.tagName)
 }
 
+// 버스를 타고 있는 동안에는 캐릭터를 움직이는 키를 받지 않는다(버스 안 장면이 따로 받는다).
+let locked = isRiding()
+subscribeRide(() => {
+  locked = isRiding()
+})
+
 function onKeyDown(e: KeyboardEvent) {
+  if (locked) return
   if (e.ctrlKey || e.metaKey || e.altKey) return
   if (isFormField(e.target)) return
   if (!HANDLED_KEYS.has(e.code)) return

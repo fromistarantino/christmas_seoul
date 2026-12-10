@@ -36,6 +36,7 @@ import {
   TANDEM_PAIR_SPEED,
   TANDEM_SPEED,
 } from '../world/bikes'
+import { getTrip } from '../world/busTrip'
 import { randomLook } from '../world/characters'
 import {
   canStand,
@@ -52,6 +53,7 @@ import {
   SPAWN_POINT,
   terrainAbove,
 } from '../world/walkArea'
+import { BUS_STOP, BUS_STOP_SHAPE, busStopPoint } from '../world/places'
 import { viewPoint } from '../world/viewPoint'
 import { world, type Interactable } from '../world/worldState'
 import { worldNow } from '../world/time'
@@ -112,12 +114,19 @@ function shortestAngle(from: number, to: number): number {
  * 테스트용: 주소에 ?look=방위,기울기 를 붙이면 카메라가 그 쪽을 보며 시작한다.
  * 방위는 도(0 = 북, 90 = 동, 180 = 남, 270 = 서), 기울기는 내려다보는 각도(도)다.
  */
+/** 처음 서는 자리. 버스를 타고 왔으면 정류장의 문 앞에서, 대기소 쪽을 보며 시작한다 */
+function startPose(): { x: number; z: number; heading: number } {
+  if (!getTrip()) return SPAWN_POINT
+  const door = busStopPoint(BUS_STOP_SHAPE.board.forward, BUS_STOP_SHAPE.board.right)
+  return { x: door.x, z: door.z, heading: BUS_STOP.heading + Math.PI }
+}
+
 function startView(): { yaw: number; pitch: number } {
   const param = new URLSearchParams(window.location.search).get('look')
   const [compass, tilt] = param ? param.split(',').map(Number) : [NaN, NaN]
   return {
     // 따로 정하지 않으면 캐릭터의 등 뒤에서 본다(첫 맵에서는 동쪽에 서서 서쪽의 흥인지문을 본다).
-    yaw: Number.isFinite(compass) ? (-compass * Math.PI) / 180 : SPAWN_POINT.heading + Math.PI,
+    yaw: Number.isFinite(compass) ? (-compass * Math.PI) / 180 : startPose().heading + Math.PI,
     pitch: Number.isFinite(tilt) ? (tilt * Math.PI) / 180 : 0.17,
   }
 }
@@ -127,20 +136,20 @@ export function Player() {
   const group = useRef<Group>(null)
   const marker = useRef<Mesh>(null)
 
-  // 입장할 때 목도리와 모자 색이 무작위로 정해진다.
-  const look = useMemo(() => randomLook(), [])
+  // 입장할 때 목도리와 모자 색이 무작위로 정해진다. 버스를 타고 왔으면 타기 전의 차림 그대로다.
+  const look = useMemo(() => getTrip()?.look ?? randomLook(), [])
   const motion = useMemo(createMotion, [])
   const feel = useMemo(createFeel, [])
 
   const state = useRef({
-    position: new Vector3(SPAWN_POINT.x, 0, SPAWN_POINT.z),
+    position: new Vector3(startPose().x, 0, startPose().z),
     /** 캐릭터가 바라보는 방향. 0이면 +z(남쪽), -파이/2면 -x(서쪽, 흥인지문 쪽) */
-    heading: SPAWN_POINT.heading,
+    heading: startPose().heading,
     /** 카메라가 캐릭터 둘레의 어느 쪽에 있는지. 파이/2면 동쪽에 서서 서쪽(흥인지문)을 본다. */
     cameraYaw: startView().yaw,
     cameraPitch: startView().pitch,
     /** 부드럽게 따라가는 카메라 중심점 */
-    cameraTarget: new Vector3(SPAWN_POINT.x, CAMERA_TARGET_HEIGHT, SPAWN_POINT.z),
+    cameraTarget: new Vector3(startPose().x, CAMERA_TARGET_HEIGHT, startPose().z),
     lastStep: 0,
     /** 클릭해서 가고 있는 목적지 (없으면 null) */
     goal: null as { x: number; z: number } | null,
@@ -193,7 +202,8 @@ export function Player() {
 
   // 세계에 내 캐릭터를 들여보낸다.
   useEffect(() => {
-    world.enterLocalCharacter(look, SPAWN_POINT.x, SPAWN_POINT.z, SPAWN_POINT.heading)
+    const start = startPose()
+    world.enterLocalCharacter(look, start.x, start.z, start.heading)
     return () => world.leaveLocalCharacter()
   }, [look])
 
@@ -648,7 +658,7 @@ export function Player() {
 
   return (
     <>
-      <group ref={group} position={[SPAWN_POINT.x, 0, SPAWN_POINT.z]} rotation-y={SPAWN_POINT.heading}>
+      <group ref={group} position={[startPose().x, 0, startPose().z]} rotation-y={startPose().heading}>
         <Character look={look} motion={motion} />
         <RiddenBike character={world.getLocalCharacter} drive={motion} />
       </group>

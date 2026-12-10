@@ -2,8 +2,9 @@
  * 맵의 목록과, 지금 고른 맵.
  *
  * 맵은 주소로 고른다: 주소 뒤에 ?map=이름표 가 붙어 있으면 그 맵이고, 없으면 첫 번째 맵이다.
- * 다른 맵으로 갈 때는 주소를 바꿔 화면을 새로 연다(버스 정류장에서 고른다, ui/MapSelect.tsx).
+ * 다른 맵으로 갈 때는 주소를 바꿔 화면을 새로 연다(버스 정류장에서 목적지를 고르고 버스에 오른다, world/busTrip.ts).
  * 화면을 새로 열기 때문에 모델, 걷는 구역 지도, 거점이 모두 새 맵의 것으로 처음부터 다시 만들어진다.
+ * 새로 열린 화면은 로딩 화면 대신 버스 안 장면을 보여 주고, 그동안 뒤에서 맵을 불러온다.
  *
  * 새 맵을 더하는 방법은 docs/맵-추가-안내.md에 있다.
  */
@@ -20,9 +21,6 @@ export const MAPS: MapBundle[] = [
   banpo,
   yeouido,
 ]
-
-/** 앞으로 더할 맵의 수. 맵을 고르는 판에 '준비 중'인 칸으로 나온다. 맵을 하나 더할 때마다 하나씩 줄인다. */
-export const PLANNED_MAPS = 1
 
 export const DEFAULT_MAP = MAPS[0]
 
@@ -71,5 +69,6 @@ export function travelTo(id: string) {
   // 시작 자리를 정하는 시험용 옵션은 새 맵에서 뜻이 없으므로 뗀다.
   url.searchParams.delete('spawn')
   url.searchParams.delete('look')
+  url.searchParams.delete('ride')
   window.location.assign(url.toString())
 }

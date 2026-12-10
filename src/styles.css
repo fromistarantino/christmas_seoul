@@ -766,7 +766,7 @@ body,
   from { opacity: 0; transform: translateY(24px) scaleY(0.2); }
 }
 
-/* ---------- 버스 정류장: 맵을 고르는 판 ---------- */
+/* ---------- 버스 정류장: 노선도 ---------- */
 .map-backdrop {
   position: fixed;
   inset: 0;
@@ -779,120 +779,224 @@ body,
   z-index: 15;
 }
 
-.map-panel {
-  width: min(92vw, 440px);
-  max-height: 86vh;
+/* 노선도 판: 짙은 남색 바탕, 따뜻한 노란색 선, 전구 같은 정류장 점 */
+.route-panel {
+  width: min(94vw, 460px);
+  max-height: 90vh;
   overflow-y: auto;
-  padding: 20px 20px 16px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 16px;
-  background: rgba(16, 22, 48, 0.9);
+  padding: 18px 18px 14px;
+  border: 1px solid rgba(255, 214, 130, 0.22);
+  border-radius: 18px;
+  background: rgba(14, 20, 46, 0.94);
   backdrop-filter: blur(10px);
   color: rgba(255, 255, 255, 0.92);
   font: 400 13px/1.5 system-ui, 'Malgun Gothic', sans-serif;
 }
 
-.map-title {
-  margin: 0;
-  font-size: 17px;
+.route-title {
+  margin: 0 0 10px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #ffd98a;
+}
+
+.route-map {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  border-radius: 14px;
+  background: #101a3c;
+  overflow: hidden;
+}
+
+.route-map svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.route-river {
+  fill: rgba(70, 110, 190, 0.42);
+}
+
+.route-river-name,
+.route-bridge-name,
+.route-north {
+  fill: rgba(190, 210, 255, 0.6);
+  font: 500 11px system-ui, 'Malgun Gothic', sans-serif;
+}
+
+.route-north {
+  fill: rgba(255, 255, 255, 0.45);
+}
+
+.route-line {
+  fill: none;
+  stroke: #f2c462;
+  stroke-width: 4;
+  stroke-linecap: round;
+  opacity: 0.85;
+}
+
+.route-bridge {
+  fill: none;
+  stroke: rgba(255, 240, 200, 0.75);
+  stroke-width: 2;
+}
+
+.route-stop {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 6px 6px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(10, 16, 38, 0.72);
+  color: rgba(255, 255, 255, 0.9);
+  font: inherit;
+  cursor: pointer;
+  /* 전구 점의 가운데가 정류장의 자리에 오게 한다 */
+  transform: translate(-15px, -50%);
+  white-space: nowrap;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+
+/* 이름이 점의 왼쪽에 오는 정류장 */
+.route-stop-left {
+  flex-direction: row-reverse;
+  padding: 6px 6px 6px 10px;
+  transform: translate(calc(-100% + 15px), -50%);
+}
+
+.route-bulb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff1c2;
+  box-shadow: 0 0 10px 3px rgba(255, 210, 120, 0.75);
+  flex: none;
+}
+
+.route-name {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
   font-weight: 600;
 }
 
-.map-sub {
-  margin: 2px 0 14px;
-  color: rgba(255, 255, 255, 0.6);
-  font-size: 12px;
+.route-name em {
+  font-style: normal;
+  font-weight: 400;
+  font-size: 11px;
+  color: #ff9d7a;
 }
 
-.map-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.map-card {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  grid-template-areas: 'name tag' 'note tag';
-  box-sizing: border-box;
-  align-items: center;
-  column-gap: 12px;
-  width: 100%;
-  padding: 11px 14px;
-  border: 1px solid rgba(255, 214, 150, 0.45);
-  border-radius: 12px;
-  background: rgba(255, 190, 110, 0.14);
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background 0.15s ease, transform 0.15s ease;
-}
-
-button.map-card:hover:not(:disabled),
-button.map-card:focus-visible {
-  background: rgba(255, 190, 110, 0.28);
-  transform: translateY(-1px);
+.route-stop:hover:not(:disabled),
+.route-stop:focus-visible {
+  background: rgba(60, 76, 130, 0.92);
+  box-shadow: 0 0 0 1px rgba(255, 214, 130, 0.6);
   outline: none;
 }
 
-.map-name {
-  grid-area: name;
-  font-size: 14px;
+.route-stop:hover:not(:disabled) .route-bulb,
+.route-stop.is-picked .route-bulb {
+  background: #ffffff;
+  box-shadow: 0 0 16px 6px rgba(255, 220, 140, 0.95);
+}
+
+.route-stop.is-picked {
+  background: rgba(96, 74, 30, 0.92);
+  box-shadow: 0 0 0 1px rgba(255, 214, 130, 0.8);
+}
+
+.route-stop.is-here {
+  cursor: default;
+  opacity: 0.92;
+}
+
+.route-stop.is-here .route-bulb {
+  background: #ff8a5e;
+  box-shadow: 0 0 10px 3px rgba(255, 138, 94, 0.7);
+}
+
+.route-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.route-info strong {
+  color: #ffd98a;
   font-weight: 600;
 }
 
-.map-note {
-  grid-area: note;
-  color: rgba(255, 255, 255, 0.62);
-  font-size: 12px;
-}
-
-.map-tag {
-  grid-area: tag;
-  padding: 4px 10px;
+.route-cancel {
+  margin-left: auto;
+  padding: 4px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
   border-radius: 999px;
-  background: rgba(255, 200, 120, 0.9);
-  color: #3a2616;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.85);
+  font: inherit;
+  cursor: pointer;
+}
+
+.route-cancel:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.route-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  color: rgba(255, 255, 255, 0.55);
   font-size: 12px;
-  font-weight: 600;
+}
+
+.route-foot .map-close {
+  margin: 0;
+}
+
+/* 노선도를 닫은 뒤: 고른 버스가 언제 오는지 화면 위에 작게 알려 준다 */
+.bus-wait {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(14, 20, 46, 0.82);
+  color: #ffd98a;
+  font: 600 13px/1.2 system-ui, 'Malgun Gothic', sans-serif;
+  pointer-events: none;
   white-space: nowrap;
 }
 
-/* 지금 있는 맵: 누를 수 없다 */
-.map-card-here {
-  border-color: rgba(255, 255, 255, 0.22);
-  background: rgba(255, 255, 255, 0.07);
-  cursor: default;
+.bus-wait-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ffb347;
+  box-shadow: 0 0 8px 2px rgba(255, 179, 71, 0.8);
 }
 
-.map-card-here .map-tag {
-  background: rgba(255, 255, 255, 0.18);
-  color: rgba(255, 255, 255, 0.85);
-}
-
-/* 아직 만들지 않은 맵: 한 줄로 작게 */
-.map-card-soon {
-  grid-template-areas: 'name tag';
-  padding: 7px 14px;
-  border: 1px dashed rgba(255, 255, 255, 0.2);
-  background: transparent;
-  color: rgba(255, 255, 255, 0.45);
-  cursor: default;
-}
-
-.map-card-soon .map-name {
-  font-size: 13px;
+.bus-wait-note {
+  color: rgba(255, 255, 255, 0.6);
   font-weight: 400;
-}
-
-.map-card-soon .map-tag {
-  background: rgba(255, 255, 255, 0.1);
-  color: rgba(255, 255, 255, 0.55);
-  font-weight: 400;
+  font-size: 12px;
 }
 
 .map-close {
@@ -911,7 +1015,7 @@ button.map-card:focus-visible {
   background: rgba(255, 255, 255, 0.16);
 }
 
-/* 맵을 고른 뒤: 화면이 어두워졌다가 새 맵이 열린다 (시간은 ui/MapSelect.tsx의 FADE_MS와 같다) */
+/* 버스에 오를 때: 화면이 어두워졌다가 버스 안으로 바뀐다 (시간은 world/mapTravel.ts의 BOARD_FADE_MS와 같다) */
 .map-travel-fade {
   position: fixed;
   inset: 0;
@@ -928,4 +1032,98 @@ button.map-card:focus-visible {
 
 @keyframes map-travel-fade {
   from { opacity: 0; }
+}
+
+/* 버스 안 장면: 다른 맵으로 가는 동안 화면 전체를 덮는다 (bus/BusRide.tsx) */
+.ride-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: #0b1020;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  /* 내릴 때 걷히는 시간은 BusRide.tsx의 FADE_MS와 같다 */
+  transition: opacity 0.9s ease;
+}
+
+.ride-layer:active {
+  cursor: grabbing;
+}
+
+.ride-layer.is-leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ride-top {
+  position: absolute;
+  top: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 9px 18px;
+  border-radius: 999px;
+  background: rgba(18, 24, 44, 0.62);
+  color: rgba(255, 255, 255, 0.82);
+  font: 400 13px/1.2 system-ui, 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+}
+
+.ride-top b {
+  color: #ffd98a;
+  font-weight: 600;
+  font-size: 15px;
+}
+
+/* 떠날 때 잠깐 보이는 출발 정류장의 이름 */
+.ride-from {
+  position: absolute;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(255, 255, 255, 0.7);
+  font: 400 12px/1 system-ui, 'Malgun Gothic', sans-serif;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  animation: ride-from 6s ease both;
+}
+
+@keyframes ride-from {
+  0% { opacity: 0; }
+  15%, 70% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.ride-hint {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 32px);
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(18, 24, 44, 0.45);
+  color: rgba(255, 255, 255, 0.72);
+  font: 400 12px/1.3 system-ui, 'Malgun Gothic', sans-serif;
+  text-align: center;
+  pointer-events: none;
+}
+
+.ride-cover {
+  position: absolute;
+  inset: 0;
+  background: #0b1020;
+  pointer-events: none;
+  animation: ride-cover 1.1s ease both;
+}
+
+@keyframes ride-cover {
+  from { opacity: 1; }
+  to { opacity: 0; }
 }

@@ -7,7 +7,8 @@
 import playlist, { type Track } from 'virtual:playlist'
 import { createMood, sampleMood } from '../scene/mood'
 import { world } from '../world/worldState'
-import { playBikeBell, playChime, playDeepBell, playFireworkBoom, playSnowStep, startBells, startCityHum } from './ambient'
+import { getTrip } from '../world/busTrip'
+import { playBikeBell, playChime, playDeepBell, playDingDong, playFireworkBoom, playSnowStep, startBells, startBusRide, startCityHum } from './ambient'
 import { createEnsemblePlayer, type EnsemblePlayer } from './ensemblePlayer'
 import { createSpatialSounds, type SpatialSounds } from './spatial'
 
@@ -64,6 +65,34 @@ let spatial: SpatialSounds | null = null
 /** 듣는 자리: 내 캐릭터의 위치와 화면이 보는 방향. 위치가 있는 소리의 크기와 좌우를 정하는 데 쓴다 */
 const listener = { x: 0, z: 0, yaw: 0 }
 let failedInARow = 0
+/** 버스 안의 소리(엔진, 와이퍼). 타고 있지 않으면 null */
+let busRide: ReturnType<typeof startBusRide> | null = null
+let busRideWanted = false
+
+// 버스를 타고 맵을 옮길 때 화면을 새로 열어도 음악이 이어지도록, 듣던 곡과 자리를 같은 탭 안에만 적어 둔다.
+const TRAVEL_KEY = 'christmas-seoul-music'
+/** 버스를 타고 왔을 때: 이어서 틀 곡과 자리(초) */
+let resumeAt: { trackIndex: number; time: number } | null = null
+/** 버스를 타기 전에 소리가 켜져 있었는지 */
+let resumeOn = false
+try {
+  const saved = JSON.parse(window.sessionStorage.getItem(TRAVEL_KEY) ?? 'null')
+  window.sessionStorage.removeItem(TRAVEL_KEY)
+  if (saved && getTrip() && Date.now() - saved.at < 3 * 60 * 1000 && Number.isInteger(saved.trackIndex) && typeof saved.time === 'number') {
+    resumeAt = { trackIndex: saved.trackIndex, time: saved.time }
+    resumeOn = saved.on === true
+  }
+} catch {
+  // 저장소를 못 쓰면 첫 곡부터 다시 튼다.
+}
+window.addEventListener('pagehide', () => {
+  if (!state.started || !musicElement) return
+  try {
+    window.sessionStorage.setItem(TRAVEL_KEY, JSON.stringify({ trackIndex: state.trackIndex, time: musicElement.currentTime, on: state.on, at: Date.now() }))
+  } catch {
+    // 위와 같다
+  }
+})
 
 function trackUrl(track: Track): string {
   return `${import.meta.env.BASE_URL}audio/${encodeURIComponent(track.file)}`
@@ -74,6 +103,15 @@ function playTrack(index: number) {
   const i = ((index % playlist.length) + playlist.length) % playlist.length
   setState({ trackIndex: i })
   musicElement.src = trackUrl(playlist[i])
+  // 버스를 타고 왔으면 듣던 자리에서 이어서 튼다.
+  if (resumeAt && resumeAt.trackIndex === i) {
+    const time = resumeAt.time
+    const element = musicElement
+    element.addEventListener('loadedmetadata', () => {
+      if (time < element.duration - 1) element.currentTime = time
+    }, { once: true })
+  }
+  resumeAt = null
   // 소리가 꺼져 있으면 곡만 바꿔 두고, 다시 켤 때 재생한다.
   if (!state.on) return
   // 재생이 막히거나 실패해도 오류로 멈추지 않는다.
@@ -176,7 +214,14 @@ export const audioEngine = {
 
   /** 소리를 처음 시작한다. 사용자 동작(클릭) 안에서 불러야 한다. */
   start() {
-    if (state.started) return
+    if (state.started) {
+      // 화면을 새로 연 직후처럼 브라우저가 소리를 막아 두었을 수 있다: 사용자가 무언가 누른 지금 다시 튼다.
+      if (state.on && ctx?.state === 'suspended') {
+        void ctx.resume()
+        if (musicElement?.src && musicElement.paused) musicElement.play().catch(() => {})
+      }
+      return
+    }
     try {
       createGraph()
     } catch {
@@ -185,7 +230,44 @@ export const audioEngine = {
     }
     setState({ started: true, on: true })
     applyMasterVolume()
-    playTrack(state.trackIndex)
+    playTrack(resumeAt ? resumeAt.trackIndex : state.trackIndex)
+    if (busRideWanted) this.setBusRide(true)
+  },
+
+  /**
+   * 버스를 타고 온 화면에서, 타기 전에 소리가 켜져 있었으면 누르지 않아도 바로 이어서 튼다.
+   * 브라우저가 막으면(사용자가 아직 아무것도 누르지 않았다고 보면) 처음 누르는 순간에 이어진다.
+   */
+  resumeAfterTravel() {
+    if (resumeOn && !state.started) this.start()
+  },
+
+  /** 버스 안의 소리(엔진, 와이퍼)를 켜거나 끈다 */
+  setBusRide(on: boolean) {
+    busRideWanted = on
+    if (on && !busRide && ctx && muffle) busRide = startBusRide(ctx, muffle)
+    if (!on && busRide) {
+      busRide.stop()
+      busRide = null
+    }
+  },
+
+  /** 버스의 빠르기(0~1)를 알린다: 엔진 소리가 따라 바뀐다 */
+  setBusSpeed(speed: number) {
+    busRide?.setSpeed(speed)
+  },
+
+  /** 버스 도착 안내음 '띵동'. (x, z)의 정류장에서 울린다: 멀수록 작게 */
+  busChime(x: number, z: number) {
+    if (!ctx || !muffle || !state.on) return
+    const near = Math.max(1 - Math.hypot(x - listener.x, z - listener.z) / 40, 0)
+    if (near > 0) playDingDong(ctx, muffle, 0.11 * near)
+  },
+
+  /** 버스 안에서 듣는 안내음(내릴 때) */
+  dingDong() {
+    if (!ctx || !muffle || !state.on) return
+    playDingDong(ctx, muffle, 0.08)
   },
 
   /** 소리를 켜거나 끈다. */

@@ -153,6 +153,7 @@ skp 읽기 부품은 Windows에서만 돌아가서, 같은 모양의 흉내 모�
 | `placelib.py` | 걷는 구역 지도에서 '둘레가 트이고 바닥이 평평한 가장 가까운 자리'를 찾아 주는 도구 |
 | `banpo_places.py <작업 폴더> <places.ts> <표시.json>` | 반포 맵의 거점 배치를 만든다. 바라는 자리를 적어 두면 트인 자리로 옮겨 `places.ts`를 쓴다 |
 | `yeouido_places.py <작업 폴더> <places.ts> <표시.json>` | 여의도 맵의 거점 배치를 만든다(같은 방식) |
+| `bridge_piece.py <반포 작업 폴더> public/bus/bridge.glb [시작 m] [길이 m]` | 반포대교의 윗길에서 한 토막(기본 120m)을 잘라, 버스 안 장면이 쓰는 작은 모델을 만든다. 다리의 길이·폭·높이·삼각형 수도 알려 준다 |
 
 새 맵의 배치를 만들 때는 `banpo_places.py`나 `yeouido_places.py`를 복사해 자리 목록만 바꾼다.
 모델을 다시 만들면 걷는 구역 지도가 조금 달라질 수 있으므로, 배치 도구도 다시 돌려 `places.ts`를 새로 쓴다.

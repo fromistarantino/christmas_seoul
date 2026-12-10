@@ -112,6 +112,11 @@ function updateEnv() {
 // 화면이 처음 그려지기 전에도 값이 들어 있도록 한 번 계산해 둔다.
 updateEnv()
 
+/** 버스 안 장면처럼 세계를 진행시키지 않는 화면에서: 환경 값(시간, 날씨, 하늘색)만 다시 계산한다. */
+export function refreshEnv() {
+  updateEnv()
+}
+
 /** 장면에 하나만 넣는다. 다른 것들보다 먼저 실행되어 env를 채운다. */
 export function EnvDriver() {
   useFrame((_, delta) => {

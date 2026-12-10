@@ -66,7 +66,7 @@ export const TUNNEL = { arches: 9, gap: 1.25, radius: 1.75, legHeight: 0.85 }
 export const MOON_SEAT_HEIGHT = 0.93
 
 // ---------------------------------------------------------------- 버스 정류장
-/** 버스 정류장: 서 있는 버스의 한가운데와 버스의 앞이 보는 방향 (맵 묶음에 적혀 있다) */
+/** 버스 정류장: 버스가 서는 자리의 한가운데와 버스의 앞이 보는 방향 (맵 묶음에 적혀 있다) */
 export const BUS_STOP = ACTIVE_MAP.busStop
 
 /**
@@ -76,8 +76,15 @@ export const BUS_STOP = ACTIVE_MAP.busStop
 export const BUS_STOP_SHAPE = {
   /** 앞문의 자리 */
   doorForward: 3.6,
-  /** 문 앞에 서는 자리 (여기서 스페이스를 누른다) */
+  /** 문 앞: 버스에 오를 때 걸어가는 자리 */
   board: { forward: 3.6, right: 3.0 },
+  /** 대기소 뒷벽의 노선도 판(대기소의 한가운데에서 앞쪽으로 along)과, 그 앞에 서는 자리(여기서 스페이스를 누른다) */
+  routeBoard: { along: 1.45, width: 1.1 },
+  routeMap: { forward: 0.65, right: 3.75 },
+  /** 대기소 안의 온열 의자: 대기소의 한가운데에서 뒤쪽으로 치우쳐 있다(along은 의자의 가운데, length는 길이) */
+  bench: { along: -0.75, length: 2.5 },
+  /** 대기소 옆의 작은 눈사람(장식) */
+  snowman: { forward: -3.75, right: 4.55 },
   /** 정류장 표지판 */
   sign: { forward: 5.7, right: 2.9 },
   /** 지붕이 있는 대기소의 한가운데, 길이(버스와 나란한 쪽), 깊이 */
@@ -240,7 +247,26 @@ function buildSpots(): Spot[] {
   return spots
 }
 
-export const SPOTS: Spot[] = buildSpots()
+/** 버스 정류장 온열 의자의 자리 이름 */
+export const BUS_BENCH_HUB = 'bus-bench'
+
+/** 버스 정류장의 온열 의자: 두 자리. 버스가 오는 길 쪽을 보고 앉는다 */
+function busBenchSpots(): Spot[] {
+  const { shelter, bench } = BUS_STOP_SHAPE
+  return [-0.55, 0.55].map((offset, i) => ({
+    id: `seat-bus-${i === 0 ? 'a' : 'b'}`,
+    kind: 'seat' as const,
+    hub: BUS_BENCH_HUB,
+    ...busStopPoint(shelter.forward + bench.along + offset, shelter.right + 0.36),
+    heading: BUS_STOP.heading + Math.PI / 2,
+    reach: 1.4,
+    capacity: 1,
+    label: '따뜻한 의자에 앉기',
+    seatHeight: 0.42,
+  }))
+}
+
+export const SPOTS: Spot[] = [...buildSpots(), ...busBenchSpots()]
 
 const SPOT_BY_ID = new Map(SPOTS.map((spot) => [spot.id, spot]))
 
@@ -267,17 +293,20 @@ export function hubObstacles(): { x: number; z: number; radius: number }[] {
     if (fire.snowman) list.push({ ...fire.snowman, radius: 0.5 })
   }
   for (const stove of STOVES) list.push({ ...stove, radius: 0.5 })
-  // 버스 정류장: 서 있는 버스의 몸통, 대기소의 뒷벽과 의자, 표지판
-  for (const forward of [-4.4, -2.2, 0, 2.2, 4.4]) list.push({ ...busStopPoint(forward, 0), radius: 1.3 })
+  // 버스 정류장: 대기소의 뒷벽과 의자, 양옆의 유리벽, 표지판, 작은 눈사람
+  // (버스는 걷지 못하는 차도에 잠깐 섰다 가므로 장애물로 치지 않는다)
   const shelter = BUS_STOP_SHAPE.shelter
   for (let i = 0; i <= 5; i++) {
     const forward = shelter.forward + (i / 5 - 0.5) * (shelter.length - 0.4)
     list.push({ ...busStopPoint(forward, shelter.right + 0.45), radius: 0.42 })
   }
-  // 대기소의 앞 기둥 둘
+  // 대기소의 양옆 유리벽(앞 기둥에서 뒷벽까지)
   for (const end of [-1, 1]) {
-    list.push({ ...busStopPoint(shelter.forward + end * (shelter.length / 2 - 0.1), shelter.right - 0.7), radius: 0.14 })
+    for (const across of [-0.7, -0.25, 0.2]) {
+      list.push({ ...busStopPoint(shelter.forward + end * (shelter.length / 2 - 0.1), shelter.right + across), radius: 0.2 })
+    }
   }
+  list.push({ ...busStopPoint(BUS_STOP_SHAPE.snowman.forward, BUS_STOP_SHAPE.snowman.right), radius: 0.4 })
   list.push({ ...busStopPoint(BUS_STOP_SHAPE.sign.forward, BUS_STOP_SHAPE.sign.right), radius: 0.16 })
   for (const box of GIFT_BOXES) list.push({ ...box, radius: 0.55 })
   for (const zone of PHOTO_ZONES) {

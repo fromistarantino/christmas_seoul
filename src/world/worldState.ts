@@ -47,7 +47,17 @@ import {
   tickMidnight,
 } from './midnight'
 import { initNpcs, setNpcsPresent, tickNpcs } from './npcSim'
-import { closeMapSelect, isMapSelectOpen, openMapSelect, subscribeMapSelect } from './mapTravel'
+import {
+  chooseBusDestination,
+  closeMapSelect,
+  getBoarding,
+  getBusDestination,
+  isMapSelectOpen,
+  openMapSelect,
+  subscribeMapSelect,
+  tickBusBoarding,
+} from './mapTravel'
+import { afterRide, isRiding } from './busTrip'
 import { closeLetter, drawLetter, getLetter, GIFT_OPEN_SECONDS, giftOpenedAt, markGiftOpened, subscribeLetter } from './gifts'
 import { interactableOnRay, nearestInteractable, type Interactable } from './interact'
 import { forgetRider, getLeftBikes, getShown, leftBikeIdOf, passengerOf, rearSeatOf, ringBell, setRide, tickRiders } from './bikes'
@@ -183,6 +193,16 @@ function cycleSecondsAt(nowMs: number): number {
   if (time.frozen) return time.anchorCycleSec
   const elapsedSec = ((nowMs - time.anchorRealMs) / 1000) * time.speed
   return wrapCycle(time.anchorCycleSec + elapsedSec)
+}
+
+let rideHooked = false
+function afterRideOnce() {
+  if (rideHooked || !isRiding()) return
+  rideHooked = true
+  afterRide(() => {
+    remote.rejoin()
+    notify()
+  })
 }
 
 export const world = {
@@ -322,6 +342,8 @@ export const world = {
       holdingUntilMs: 0,
     }
     addCharacter(state)
+    // 버스를 타고 왔으면, 내릴 때 버스의 방에서 나와 이 맵의 방으로 들어간다.
+    afterRideOnce()
     // 서버 주소가 정해져 있으면 방 서버에 들어간다(없으면 혼자 접속한 채로 있는다).
     remote.connect(state, {
       onWorld: applySnapshot,
@@ -457,8 +479,8 @@ export const world = {
       return true
     }
     if (item.kind === 'bus') {
-      // 버스 정류장: 맵을 고르는 판을 연다. 버스 쪽을 돌아본다.
-      me.heading = Math.atan2(BUS_STOP.x - me.x, BUS_STOP.z - me.z)
+      // 버스 정류장: 노선도를 연다. 노선도 판 쪽을 돌아본다.
+      me.heading = BUS_STOP.heading - Math.PI / 2
       openMapSelect()
       return true
     }
@@ -530,6 +552,20 @@ export const world = {
   isMapSelectOpen,
   closeMapSelect,
   subscribeMapSelect,
+  /** 버스 안에서 내가 앉은 자리(서버가 정해 준 번호, 없으면 -1)와 자리 옮기기 */
+  getBusSeat: () => remote.getBusSeat(),
+  subscribeBusSeat: (listener: () => void) => remote.subscribeBusSeat(listener),
+  sendBusSeat: (seat: number) => remote.sendBusSeat(seat),
+  /** 같은 버스에 탄 다른 사람들 (버스를 타고 있을 때만 뜻이 있다) */
+  getBusPassengers(): CharacterState[] {
+    return listCharacters().filter((c) => remote.isRemoteId(c.id))
+  },
+  /** 맵마다 지금 있는 사람 수를 서버에 물어본다. 혼자 접속했거나 예전 서버면 빈 값 */
+  fetchPeopleByMap: () => remote.fetchPeopleByMap(),
+  /** 버스의 목적지: 고른 곳(없으면 null), 고르기(null이면 취소), 올라타는 중인 곳 */
+  getBusDestination,
+  chooseBusDestination,
+  getBoarding,
   getGiftOpenedAt: giftOpenedAt,
 
   /** 내 캐릭터가 지금 쓰고 있는 자리 (없으면 null) */
@@ -632,6 +668,11 @@ export const world = {
     return secondsUntilMidnight(cycleSecondsAt(nowMs)) <= NOTICE_SECONDS
   },
 
+  /** 자정(불꽃놀이)까지 남은 시간(하루 안 시각, 초) */
+  getSecondsUntilMidnight(nowMs: number = worldNow()): number {
+    return secondsUntilMidnight(cycleSecondsAt(nowMs))
+  },
+
   /** 자정 이벤트를 지금 바로 시작한다. (관리자 기능, 확인용) */
   startMidnightEvent() {
     if (remote.isOnline()) {
@@ -698,6 +739,9 @@ export const world = {
     tickNpcs(now, dt, getCharacter(LOCAL_ID))
     tickActivities(now)
     tickRiders(now)
+    // 고른 버스가 서 있고 정류장 가까이에 있으면 올라탄다(자전거를 탄 채로는 탈 수 없다).
+    const me = getCharacter(LOCAL_ID)
+    if (!isRiding()) tickBusBoarding(me, now, !!me?.ride)
     pruneSnowmen(now)
   },
 

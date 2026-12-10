@@ -26,6 +26,7 @@ import { forgetRider, ringBell, setRide } from './bikes'
 import { markGiftOpened } from './gifts'
 import { toNameCode } from './nicknames'
 import { ACTIVE_MAP, DEFAULT_MAP } from '../maps'
+import { isRiding, rideRoomId } from './busTrip'
 import type { FoodKind } from './places'
 import type { Snowman } from './snowmen'
 import { setClockOffset, worldNow } from './time'
@@ -86,6 +87,17 @@ let welcomed = false
 let wrongMap = false
 /** 서버의 정원이 다 찼다. 혼자 접속한 채로 있으면서 가끔 다시 물어본다 */
 let full = false
+/** 버스에서 내려 맵의 방으로 옮겨 가는 중: 연결이 닫히는 대로 바로 다시 잇는다 */
+let rejoining = false
+/** 버스 안에서 내가 앉은 자리의 번호(서버가 정해 준다). 버스를 타고 있지 않거나 혼자 접속했으면 -1 */
+let busSeat = -1
+const seatListeners = new Set<() => void>()
+
+/** 지금 들어가야 하는 방: 버스를 타고 있으면 그 버스의 방, 아니면 지금 맵의 방 */
+function wantedRoom(): string {
+  return rideRoomId() ?? ACTIVE_MAP.id
+}
+
 /** 정원이 찼을 때 다시 물어보는 간격(ms) */
 const FULL_RETRY_MS = 30000
 /** 짧은 위치 신호에서 위치 1m를 적는 정수 (server/server.js의 POSITION_SCALE과 같아야 한다) */
@@ -194,11 +206,14 @@ function onMessage(text: string) {
     case 'welcome': {
       // 서버가 넣어 준 방의 맵이 내가 있는 맵과 다르면(맵을 모르는 예전 서버는 늘 첫 맵이다) 들어가지 않는다.
       // 그대로 두면 다른 맵의 사람들이 엉뚱한 자리에 보이고, 걷는 구역 검사도 맞지 않는다.
-      if ((typeof message.map === 'string' ? message.map : DEFAULT_MAP.id) !== ACTIVE_MAP.id) {
-        wrongMap = true
+      if ((typeof message.map === 'string' ? message.map : DEFAULT_MAP.id) !== wantedRoom()) {
+        // 버스의 방을 모르는 예전 서버라면, 버스에서 내린 뒤에 맵의 방으로 다시 잇는다.
+        if (!isRiding()) wrongMap = true
         socket?.close()
         break
       }
+      busSeat = isRiding() && Number.isInteger(message.seat) ? message.seat : -1
+      for (const listener of seatListeners) listener()
       setClockOffset(message.now - Date.now())
       myId = typeof message.id === 'string' ? message.id : ''
       serverVersion = Number.isInteger(message.v) ? message.v : 0
@@ -319,7 +334,8 @@ function open() {
     trace.opened = true
     // 첫 신호: 차림(색과 닉네임의 번호)과 지금 선 자리. 그 밖의 정보는 보내지 않는다.
     // bin: 2 는 '짧은 위치 신호(숫자 묶음)와, 눈사람의 달라진 것만 알리는 신호를 읽을 줄 안다'는 뜻이다.
-    socket?.send(JSON.stringify({ type: 'hello', map: ACTIVE_MAP.id, bin: 2, look: local!.look, x: local!.x, z: local!.z, h: local!.heading }))
+    // 버스를 타고 있으면 맵 대신 그 버스의 방으로 들어간다(자리는 서버가 정해 준다).
+    socket?.send(JSON.stringify({ type: 'hello', map: wantedRoom(), bin: 2, look: local!.look, x: local!.x, z: local!.z, h: local!.heading }))
     window.clearInterval(pingTimer)
     pingTimer = window.setInterval(() => send({ type: 'ping', t: Date.now() }), 20000)
     window.setTimeout(() => send({ type: 'ping', t: Date.now() }), 1500)
@@ -340,8 +356,17 @@ function open() {
     removeRemoteCharacters()
     if (wasOnline) setClockOffset(0)
     handlers?.onStatus()
-    // 서버가 이 맵을 모른다고 알려 왔으면(4004) 다시 잇지 않는다.
-    if (event.code === 4004) wrongMap = true
+    busSeat = -1
+    // 버스에서 내렸다: 기다리지 않고 바로 맵의 방으로 잇는다.
+    if (rejoining) {
+      rejoining = false
+      window.clearTimeout(retryTimer)
+      open()
+      return
+    }
+    // 서버가 이 맵을 모른다고 알려 왔으면(4004) 다시 잇지 않는다. (버스의 방을 모르는 예전 서버라면 내린 뒤에 다시 잇는다)
+    if (event.code === 4004 && !isRiding()) wrongMap = true
+    if (event.code === 4004 && isRiding()) return
     // 정원이 다 찼다고 알려 왔으면(4005) 서두르지 않고 30초마다 다시 물어본다.
     full = event.code === 4005
     if (full) retryMs = FULL_RETRY_MS
@@ -401,9 +426,61 @@ export const remote = {
     socket?.close()
   },
 
+  /**
+   * 맵마다 지금 있는 사람 수(노선도에 보여 준다). 서버의 상태 주소에 한 번 물어본다.
+   * 개인정보는 오가지 않는다(맵의 이름표와 숫자뿐). 서버가 없거나 예전 서버면 빈 값을 돌려준다.
+   */
+  async fetchPeopleByMap(): Promise<Record<string, number>> {
+    if (!SERVER_URL) return {}
+    try {
+      const response = await fetch(SERVER_URL.replace(/^ws/, 'http'))
+      const status = await response.json()
+      const counts: Record<string, number> = {}
+      for (const [id, count] of Object.entries(status.byMap ?? {})) if (typeof count === 'number') counts[id] = count
+      return counts
+    } catch {
+      return {}
+    }
+  },
+
+  /** 버스에서 내렸을 때: 버스의 방에서 나와 지금 맵의 방으로 들어간다. */
+  rejoin() {
+    if (!SERVER_URL || !local) return
+    wrongMap = false
+    window.clearTimeout(retryTimer)
+    if (socket) {
+      rejoining = true
+      socket.close()
+    } else {
+      open()
+    }
+  },
+
+  /** 버스 안에서 내가 앉은 자리(서버가 정해 준 번호). 없으면 -1 */
+  getBusSeat(): number {
+    return busSeat
+  },
+
+  subscribeBusSeat(listener: () => void): () => void {
+    seatListeners.add(listener)
+    return () => seatListeners.delete(listener)
+  },
+
+  /** 버스 안에서 다른 빈 자리로 옮겨 앉는다. 받아들여지면 서버가 모두에게 내 새 자리를 알린다 */
+  sendBusSeat(seat: number) {
+    if (!welcomed || !isRiding()) return
+    busSeat = seat
+    send({ type: 'seat', seat })
+  },
+
+  /** 다른 접속자의 이름표인지 (NPC나 내 캐릭터가 아닌) */
+  isRemoteId(id: string): boolean {
+    return id.startsWith(PREFIX)
+  },
+
   /** 내 위치를 알린다. 매 프레임 불러도 되고, 실제로는 1초에 10번까지만, 바뀌었을 때만 보낸다. */
   reportMove(x: number, z: number, h: number) {
-    if (!welcomed) return
+    if (!welcomed || isRiding()) return
     const now = worldNow()
     if (now - sent.atMs < 100) return
     if (Math.abs(x - sent.x) < 0.01 && Math.abs(z - sent.z) < 0.01 && Math.abs(h - sent.h) < 0.02) return

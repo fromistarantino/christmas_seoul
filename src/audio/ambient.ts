@@ -233,3 +233,105 @@ export function playFireworkBoom(ctx: AudioContext, output: AudioNode, size = 1)
   source.connect(filter).connect(gain).connect(output)
   source.start(when + 0.05)
 }
+
+/**
+ * 버스 도착 안내음: '띵동'. 높은 음 하나와 조금 낮은 음 하나가 차례로 울린다.
+ * 음원 파일 없이 만든 임시 소리다(효과음 파일을 받으면 바꾼다).
+ */
+export function playDingDong(ctx: AudioContext, output: AudioNode, loudness = 0.1) {
+  const notes = [659.3, 523.3] // 미, 도
+  notes.forEach((frequency, i) => {
+    const when = ctx.currentTime + 0.02 + i * 0.42
+    for (const [ratio, level, decay] of [[1, 1, 1.3], [2, 0.3, 0.8], [3, 0.12, 0.4]] as const) {
+      const osc = ctx.createOscillator()
+      osc.type = 'sine'
+      osc.frequency.value = frequency * ratio
+      const gain = ctx.createGain()
+      gain.gain.setValueAtTime(0, when)
+      gain.gain.linearRampToValueAtTime(level * loudness, when + 0.012)
+      gain.gain.exponentialRampToValueAtTime(0.0001, when + decay)
+      osc.connect(gain).connect(output)
+      osc.start(when)
+      osc.stop(when + decay + 0.1)
+    }
+  })
+}
+
+/**
+ * 버스 안의 소리: 낮게 웅웅거리는 엔진과, 일정한 박자로 유리를 닦는 와이퍼.
+ * 둘 다 작게 깔린다. 돌려받은 함수를 부르면 서서히 멎는다. speed(0~1)로 엔진 소리의 높이를 바꾼다.
+ */
+export function startBusRide(ctx: AudioContext, output: AudioNode): { setSpeed(speed: number): void; stop(): void } {
+  const out = ctx.createGain()
+  out.gain.value = 0
+  out.gain.setTargetAtTime(1, ctx.currentTime, 0.8)
+  out.connect(output)
+
+  // 엔진: 낮은 톱니파 둘을 낮게 걸러 웅웅거리게 한다
+  const engineFilter = ctx.createBiquadFilter()
+  engineFilter.type = 'lowpass'
+  engineFilter.frequency.value = 150
+  const engineGain = ctx.createGain()
+  engineGain.gain.value = 0.05
+  engineFilter.connect(engineGain).connect(out)
+  const engines = [52, 78.5].map((frequency) => {
+    const osc = ctx.createOscillator()
+    osc.type = 'sawtooth'
+    osc.frequency.value = frequency
+    osc.connect(engineFilter)
+    osc.start()
+    return osc
+  })
+
+  // 길을 달리는 소리와 와이퍼에 쓰는 바람 소리(잡음)
+  const length = ctx.sampleRate * 2
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate)
+  const data = buffer.getChannelData(0)
+  for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1
+  const noise = ctx.createBufferSource()
+  noise.buffer = buffer
+  noise.loop = true
+  const roadFilter = ctx.createBiquadFilter()
+  roadFilter.type = 'lowpass'
+  roadFilter.frequency.value = 320
+  const roadGain = ctx.createGain()
+  roadGain.gain.value = 0.02
+  noise.connect(roadFilter).connect(roadGain).connect(out)
+  const wiperFilter = ctx.createBiquadFilter()
+  wiperFilter.type = 'bandpass'
+  wiperFilter.frequency.value = 900
+  wiperFilter.Q.value = 1.2
+  const wiperGain = ctx.createGain()
+  wiperGain.gain.value = 0
+  noise.connect(wiperFilter).connect(wiperGain).connect(out)
+  noise.start()
+  // 와이퍼: 1.5초마다 '쓱' 갔다가 '쓱' 돌아온다
+  const wipe = () => {
+    const t = ctx.currentTime
+    for (const [offset, tone] of [[0, 1000], [0.62, 780]] as const) {
+      wiperFilter.frequency.setValueAtTime(tone, t + offset)
+      wiperGain.gain.setValueAtTime(0.0001, t + offset)
+      wiperGain.gain.linearRampToValueAtTime(0.012, t + offset + 0.12)
+      wiperGain.gain.linearRampToValueAtTime(0.0001, t + offset + 0.42)
+    }
+  }
+  const wiperTimer = window.setInterval(wipe, 1500)
+
+  return {
+    setSpeed(speed: number) {
+      const s = Math.min(Math.max(speed, 0), 1)
+      engines[0].frequency.setTargetAtTime(44 + s * 12, ctx.currentTime, 0.4)
+      engines[1].frequency.setTargetAtTime(66 + s * 18, ctx.currentTime, 0.4)
+      roadGain.gain.setTargetAtTime(0.004 + s * 0.02, ctx.currentTime, 0.4)
+    },
+    stop() {
+      window.clearInterval(wiperTimer)
+      out.gain.setTargetAtTime(0, ctx.currentTime, 0.5)
+      window.setTimeout(() => {
+        for (const osc of engines) osc.stop()
+        noise.stop()
+        out.disconnect()
+      }, 2500)
+    },
+  }
+}
