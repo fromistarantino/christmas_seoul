@@ -34,6 +34,8 @@ import { PhotoZones } from './scene/props/PhotoZones'
 import { RainbowFountain } from './scene/props/RainbowFountain'
 import { SkateRink } from './scene/props/SkateRink'
 import { SledHill } from './scene/props/SledHill'
+import { Snowplow } from './scene/props/Snowplow'
+import { StreetNpcs } from './scene/props/StreetNpcs'
 import { Bikes } from './scene/props/Bikes'
 import { BusStop } from './scene/props/BusStop'
 import { Stairs } from './scene/props/Stairs'
@@ -173,6 +175,9 @@ export default function App() {
           <Suspense fallback={null}>
             <Cars />
           </Suspense>
+          {/* 제설차(도로에 차가 다니는 맵), 거리의 악사와 산타 */}
+          <Snowplow />
+          <StreetNpcs />
 
           <Snowfall />
           {/* 캐릭터들과 그들이 만든 것 */}

@@ -12,6 +12,7 @@ import { env } from '../scene/env'
 import { addSnow } from '../scene/snowMaterial'
 import { GESTURE_SECONDS, type CharacterLook, type GestureType } from '../world/characters'
 import { nicknameText } from '../world/nicknames'
+import { worldNow } from '../world/time'
 import type { FoodKind, InstrumentKind } from '../world/places'
 import { NameTag } from './NameTag'
 import { SCARF_KNOT, scarfTailGeometry, scarfWrapGeometry } from './scarfShape'
@@ -62,6 +63,8 @@ export interface CharacterMotion {
   hand: number
   /** 쪼그려 앉았는지 (0 또는 1): 몸을 낮추고 한 손을 앞으로 내민다 */
   crouch: number
+  /** 거리에 서 있는 사람이 하는 일: 색소폰 불기(sax), 손종 흔들기(ring). 보통의 캐릭터는 null */
+  act: 'sax' | 'ring' | null
 }
 
 export function createMotion(): CharacterMotion {
@@ -87,6 +90,7 @@ export function createMotion(): CharacterMotion {
     skate: 0,
     hand: 0,
     crouch: 0,
+    act: null,
   }
 }
 
@@ -133,6 +137,7 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
   const shoulderSnow = useRef<Group>(null)
   const food = useRef<Group>(null)
   const guitar = useRef<Group>(null)
+  const bell = useRef<Group>(null)
   const shadow = useRef<Mesh>(null)
 
   // 목도리: 목에 감긴 부분과, 매듭을 축으로 흔들리는 자락 (scarfShape.ts)
@@ -153,7 +158,8 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
       return material
     }
     return {
-      coat: make(COAT),
+      coat: make(look.coatColor ?? COAT),
+      brass: make('#d9a93f', 0.35, 0.6),
       skin: make(SKIN, 0.8),
       fluff: make(FLUFF, 1),
       boots: make(BOOTS),
@@ -170,7 +176,7 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
       guitar: make('#c58a4c', 0.6, 0.4),
       guitarNeck: make('#3b2620', 0.6, 0),
     }
-  }, [look.scarfColor, look.hatColor])
+  }, [look.scarfColor, look.hatColor, look.coatColor])
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05)
@@ -347,6 +353,23 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
       guitar.current.visible = b.play > 0.3 && motion.instrument === 'guitar'
       guitar.current.position.y = lift
     }
+    // 거리의 악사: 두 손으로 색소폰을 들고, 가락에 맞춰 몸을 느리게 흔든다.
+    if (motion.act === 'sax' && upper.current && handL.current && handR.current) {
+      upper.current.rotation.z += Math.sin(t * 1.5) * 0.07
+      upper.current.rotation.x += -0.05 + Math.sin(t * 0.75) * 0.04
+      handL.current.position.set(-0.13, 0.7, 0.3)
+      handR.current.position.set(0.14, 0.5, 0.33)
+    }
+    // 산타: 오른손의 작은 종을 박자에 맞춰 흔든다(2.4초마다 1.1초 동안).
+    if (motion.act === 'ring' && handR.current) {
+      const phase = (worldNow() % 2400) / 2400
+      const shake = phase < 0.46 ? Math.sin(phase * 2400 * 0.021) : 0
+      handR.current.position.set(0.44, 0.74 + shake * 0.07, 0.22)
+      if (bell.current) {
+        bell.current.position.copy(handR.current.position)
+        bell.current.rotation.z = shake * 0.5
+      }
+    }
 
     // 얼굴: 눈 깜빡임, 편안한 눈, 볼의 색
     const blinkPhase = (t * 0.27 + seed) % 1
@@ -438,6 +461,16 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
       handR.current.position.z += dip * 0.2
       handL.current.position.y -= dip * 0.06
       handR.current.position.y -= dip * 0.06
+    } else if (g === 'clap') {
+      // 박수: 두 손을 가슴 앞에 모아 빠르게 마주친다.
+      const beat = Math.abs(Math.sin(gt * 13))
+      handL.current.position.x = MathUtils.lerp(handL.current.position.x, -0.05 - beat * 0.13, k)
+      handR.current.position.x = MathUtils.lerp(handR.current.position.x, 0.05 + beat * 0.13, k)
+      handL.current.position.y = MathUtils.lerp(handL.current.position.y, 0.74 + lift, k)
+      handR.current.position.y = MathUtils.lerp(handR.current.position.y, 0.74 + lift, k)
+      handL.current.position.z = MathUtils.lerp(handL.current.position.z, 0.34, k)
+      handR.current.position.z = MathUtils.lerp(handR.current.position.z, 0.34, k)
+      upper.current.position.y += (1 - beat) * 0.015 * k
     } else if (g === 'wobble') {
       // 비틀거리기: 두 팔을 엇갈려 휘저으며 몸이 좌우로 흔들린다.
       const flail = Math.sin(gt * 19)
@@ -543,6 +576,18 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
         )}
       </group>
 
+      {/* 산타의 손종 */}
+      {motion.act === 'ring' && (
+        <group ref={bell}>
+          <mesh position={[0, 0.13, 0]} material={materials.stick}>
+            <cylinderGeometry args={[0.014, 0.014, 0.12, 6]} />
+          </mesh>
+          <mesh position={[0, 0.03, 0]} material={materials.brass}>
+            <coneGeometry args={[0.075, 0.12, 12, 1, true]} />
+          </mesh>
+        </group>
+      )}
+
       {/* 연주할 때 안고 있는 기타 */}
       <group ref={guitar} visible={false}>
         <group position={[0.02, 0.5, 0.33]} rotation={[0.1, 0, 1.2]}>
@@ -572,6 +617,24 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
             <sphereGeometry args={[0.1, 10, 8]} />
           </mesh>
         </group>
+
+        {/* 악사의 색소폰: 입에서 배 앞으로 내려와 끝이 위로 휜다 */}
+        {motion.act === 'sax' && (
+          <group position={[0.02, 0.62, 0.34]} rotation={[0.25, 0, -0.12]}>
+            <mesh position={[0, 0.12, -0.04]} rotation-x={-0.5} material={materials.brass}>
+              <cylinderGeometry args={[0.012, 0.016, 0.2, 6]} />
+            </mesh>
+            <mesh position={[0, -0.08, 0]} material={materials.brass}>
+              <cylinderGeometry args={[0.022, 0.04, 0.4, 8]} />
+            </mesh>
+            <mesh position={[0, -0.3, 0.05]} rotation-x={Math.PI / 2} material={materials.brass}>
+              <torusGeometry args={[0.06, 0.04, 6, 10, Math.PI]} />
+            </mesh>
+            <mesh position={[0, -0.22, 0.12]} rotation-x={0.25} material={materials.brass}>
+              <coneGeometry args={[0.075, 0.16, 10, 1, true]} />
+            </mesh>
+          </group>
+        )}
 
         {/* 목도리: 목에 두 번 감아 앞쪽 옆에서 묶고, 자락 둘이 배를 따라 늘어진다 */}
         <mesh material={materials.scarf} geometry={wrapGeometry} />
@@ -611,6 +674,12 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
             <sphereGeometry args={[0.058, 10, 8]} />
           </mesh>
 
+          {/* 산타의 흰 수염 */}
+          {look.beard && (
+            <mesh position={[0, -0.24, 0.2]} scale={[1.2, 0.85, 0.7]} material={materials.fluff}>
+              <sphereGeometry args={[0.2, 12, 10]} />
+            </mesh>
+          )}
           {/* 털모자: 반구 + 털 테두리 + 방울 */}
           <mesh position={[0, 0.13, -0.02]} scale={[1.04, 1, 1]} material={materials.hat}>
             <sphereGeometry args={[0.385, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />

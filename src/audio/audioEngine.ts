@@ -4,9 +4,12 @@
  * 브라우저는 사용자가 무언가 누르기 전에는 소리를 내지 못하게 막는다.
  * 그래서 start()는 반드시 버튼 클릭 같은 사용자 동작 안에서 불러야 한다.
  */
+import { createBusker, playClap, playCoin, playHandBell, playHorn, playPlowBeep } from './street'
+import { BUSKER, BUSKER_HEAR_DISTANCE, SANTA } from '../world/streetNpc'
 import playlist, { type Track } from 'virtual:playlist'
 import { createMood, sampleMood } from '../scene/mood'
 import { world } from '../world/worldState'
+import { worldNow } from '../world/time'
 import { getTrip } from '../world/busTrip'
 import { playBikeBell, playChime, playMeow, playDeepBell, playDingDong, playFireworkBoom,
   playFireworkCrackle,
@@ -76,6 +79,10 @@ let busRide: ReturnType<typeof startBusRide> | null = null
 let busRideWanted = false
 /** 스케이트 소리(처음 얼음에 올라설 때 만든다) */
 let skate: ReturnType<typeof startSkate> | null = null
+let busker: ReturnType<typeof createBusker> | null = null
+/** 악사에게 가까운 정도(0~1)와, 산타의 종을 마지막으로 울린 박자 */
+let buskerNear = 0
+let lastBellBeat = -1
 
 // 버스를 타고 맵을 옮길 때 화면을 새로 열어도 음악이 이어지도록, 듣던 곡과 자리를 같은 탭 안에만 적어 둔다.
 const TRAVEL_KEY = 'christmas-seoul-music'
@@ -190,8 +197,29 @@ function createGraph() {
     if (!ctx || !ensemble || !musicGain) return
     ensemble.update(listener.x, listener.z)
     spatial?.update(listener)
-    // 합주가 가까이 들릴 때는 배경 음악을 줄여 합주가 주인공이 되게 한다.
-    musicGain.gain.setTargetAtTime(0.8 * (1 - 0.35 * musicDuck) * (1 - 0.8 * Math.min(ensemble.presence() * 1.6, 1)), ctx.currentTime, 0.6)
+    // 거리의 악사: 15m 안으로 들어가면 배경 음악이 서서히 줄고 색소폰이 들린다.
+    if (BUSKER && muffle) {
+      const distance = Math.hypot(BUSKER.x - listener.x, BUSKER.z - listener.z)
+      buskerNear = state.on ? Math.min(Math.max((BUSKER_HEAR_DISTANCE - distance) / (BUSKER_HEAR_DISTANCE - 4), 0), 1) : 0
+      if (buskerNear > 0 && !busker) busker = createBusker(ctx, muffle)
+      busker?.update(worldNow(), buskerNear)
+    }
+    // 산타의 손종: 2.4초마다 "딸랑딸랑". 가까울수록 크게 들린다.
+    if (SANTA && muffle && state.on) {
+      const beat = Math.floor(worldNow() / 2400)
+      const distance = Math.hypot(SANTA.x - listener.x, SANTA.z - listener.z)
+      if (beat !== lastBellBeat && distance < 38) {
+        const near = 1 - distance / 38
+        playHandBell(ctx, muffle, 0.06 * near * near, sideOf(SANTA.x, SANTA.z))
+      }
+      lastBellBeat = beat
+    }
+    // 합주나 악사의 연주가 가까이 들릴 때는 배경 음악을 줄여 연주가 주인공이 되게 한다.
+    musicGain.gain.setTargetAtTime(
+      0.8 * (1 - 0.35 * musicDuck) * (1 - 0.8 * Math.min(ensemble.presence() * 1.6, 1)) * (1 - 0.8 * buskerNear),
+      ctx.currentTime,
+      0.6,
+    )
   }, 100)
 
   syncWithWorld()
@@ -206,6 +234,15 @@ world.subscribe(() => {
   if (state.started) playTrack(selection.trackIndex)
   else setState({ trackIndex: ((selection.trackIndex % playlist.length) + playlist.length) % playlist.length })
 })
+
+/** (x, z)가 화면의 왼쪽(-0.8)~오른쪽(0.8) 어디에서 들리는지 */
+function sideOf(x: number, z: number): number {
+  const dx = x - listener.x
+  const dz = z - listener.z
+  const distance = Math.hypot(dx, dz)
+  if (distance < 0.5) return 0
+  return Math.max(-0.8, Math.min(0.8, (-dx * Math.cos(listener.yaw) + dz * Math.sin(listener.yaw)) / distance))
+}
 
 export const audioEngine = {
   /** 재생목록 (public/audio 폴더에서 자동으로 만들어진다) */
@@ -340,6 +377,26 @@ export const audioEngine = {
     // 화면의 오른쪽 방향(카메라는 yaw 쪽에 있고, 화면은 그 반대쪽을 본다)
     const side = distance < 0.5 ? 0 : (-dx * Math.cos(listener.yaw) + dz * Math.sin(listener.yaw)) / distance
     playBikeBell(ctx, muffle, 0.09 * near * near, Math.max(-0.8, Math.min(0.8, side)))
+  },
+
+  /** 동전 소리(모금 냄비)와 박수 소리. 내가 했을 때만 낸다 */
+  coin() {
+    if (ctx && muffle && state.on) playCoin(ctx, muffle)
+  },
+  clap() {
+    if (ctx && muffle && state.on) playClap(ctx, muffle)
+  },
+
+  /** 제설차의 "삐-" 소리와 경적. (x, z)에서 난다 */
+  plowBeep(x: number, z: number) {
+    if (!ctx || !muffle || !state.on) return
+    const near = Math.max(1 - Math.hypot(x - listener.x, z - listener.z) / 55, 0)
+    if (near > 0) playPlowBeep(ctx, muffle, 0.035 * near * near, sideOf(x, z))
+  },
+  horn(x: number, z: number) {
+    if (!ctx || !muffle || !state.on) return
+    const near = Math.max(1 - Math.hypot(x - listener.x, z - listener.z) / 70, 0)
+    if (near > 0) playHorn(ctx, muffle, 0.09 * near, sideOf(x, z))
   },
 
   /** 고양이 울음. (x, z)에서 난다: 멀수록 작게 */

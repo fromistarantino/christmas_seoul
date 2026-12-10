@@ -340,6 +340,7 @@ export function Player() {
           const target = world.getNearbyUse()
           if (target && 'item' in target) {
             if (world.useInteractable(target.item) && me) {
+              if (target.item.kind === 'donate') audioEngine.coin()
               s.goal = null
               s.heading = me.heading
               s.rideSpeed = 0
@@ -364,6 +365,9 @@ export function Player() {
         if (!spot && !me?.ride && !gesture && !isOnIce(s.position.x, s.position.z)) {
           if (world.setLocalCrouch(!me?.crouch)) s.goal = null
         }
+      } else if (action === 'clap') {
+        // 박수: 악사 앞에서 치면 악사가 인사로 답한다.
+        if (!spot && !me?.ride && world.gestureLocalCharacter('clap')) audioEngine.clap()
       } else if (action === 'bell') {
         // 자전거를 운전하는 동안에만 벨이 울린다.
         world.ringLocalBell()

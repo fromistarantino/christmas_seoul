@@ -3,6 +3,7 @@
  *  - 읽어 오는 것: 걷는 구역 지도, 모델에 있던 나무 자리와 가로등 불빛 자리
  *  - 여기서 정하는 것: 더 세울 가로등과 나무의 자리 (걷는 구역 지도를 보고 고른다)
  */
+import { STREET_NPCS, streetObstacles } from '../world/streetNpc'
 import {
   canStand,
   clearLine,
@@ -191,6 +192,8 @@ export async function loadSceneData(): Promise<void> {
     .filter((l) => l[3] === 1)
     .map(([x, y, z]) => ({ x, y: isWalkable(x, z) ? groundHeight(x, z) : y, z }))
     .filter((post) => !inHub(post) && !onFootbridge(post.x, post.z))
+  // 거리의 악사는 가로등 아래에 선다: 그 자리에 가로등을 하나 세운다.
+  for (const npc of STREET_NPCS) if (npc.lamp) modelPosts.push({ x: npc.lamp.x, y: groundHeight(npc.lamp.x, npc.lamp.z), z: npc.lamp.z })
 
   // 제설한 도로 지도: 차도가 있는 맵에서만 읽는다(walk.json에 정보가 있어서 걷는 구역 지도 다음에 읽는다).
   await loadRoadMap(walkMeta.road)
@@ -271,6 +274,8 @@ export async function loadSceneData(): Promise<void> {
   obstacles.length = 0
   for (const t of sceneData.trees) obstacles.push({ x: t.x, z: t.z, radius: 0.35 })
   for (const post of sceneData.lampPosts) obstacles.push({ x: post.x, z: post.z, radius: 0.22 })
+  // 거리에 서 있는 사람(악사, 산타)과 그 앞의 물건
+  obstacles.push(...streetObstacles())
 
   // 따뜻한 빛 지도: 가로등마다 둥근 빛을 그린다. 높은 조명일수록 넓고 옅게 퍼진다.
   warmSources.length = 0

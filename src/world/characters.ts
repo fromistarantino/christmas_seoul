@@ -10,6 +10,10 @@ import type { FoodKind } from './places'
 export interface CharacterLook {
   scarfColor: string
   hatColor: string
+  /** 외투의 색. 없으면 늘 입는 갈색 외투다 (거리의 악사와 산타가 쓴다) */
+  coatColor?: string
+  /** 흰 수염을 다는지 (산타) */
+  beard?: boolean
   /** 머리 위에 보이는 닉네임의 번호 (nicknames.ts). 없으면 닉네임 표를 그리지 않는다 */
   name?: NameCode
 }
@@ -17,14 +21,15 @@ export interface CharacterLook {
 /**
  * 몸짓의 종류: 손 흔들기, 인사(꾸벅), 눈사람 만들기.
  * 스케이트장에서: 비틀거리기(wobble), 엉덩방아(fall), 손잡고 같이 돌기(spin). 눈썰매: 눈 더미에 박히기(crash)
+ * 박수(clap): 거리의 악사 앞에서 치면 악사가 인사한다.
  */
-export type GestureType = 'wave' | 'bow' | 'build' | 'wobble' | 'fall' | 'spin' | 'crash'
+export type GestureType = 'wave' | 'bow' | 'build' | 'wobble' | 'fall' | 'spin' | 'crash' | 'clap'
 
 /** 타는 모습: 자전거 1인용 / 2인용의 앞자리(운전) / 2인용의 뒷자리 / 눈썰매의 앞자리 / 눈썰매의 뒷자리 */
 export type RideKind = 'solo' | 'tandem' | 'back' | 'sled' | 'sledback'
 
 /** 각 몸짓이 이어지는 시간(초) */
-export const GESTURE_SECONDS: Record<GestureType, number> = { wave: 1.8, bow: 1.5, build: 3, wobble: 0.9, fall: 2, spin: 3.6, crash: 2.2 }
+export const GESTURE_SECONDS: Record<GestureType, number> = { wave: 1.8, bow: 1.5, build: 3, wobble: 0.9, fall: 2, spin: 3.6, crash: 2.2, clap: 1.7 }
 
 /** 웃기 키를 한 번 누르면 웃는 시간(초) */
 export const SMILE_SECONDS = 3

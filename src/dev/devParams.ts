@@ -10,6 +10,7 @@
  *   ?look=방위,기울기  카메라가 그 쪽을 보며 시작한다. 방위는 도(0 북, 90 동, 180 남, 270 서) (Player.tsx에서 읽는다)
  *   ?midnight=1    들어오자마자 자정 이벤트를 시작한다
  *   ?fountain=1    들어오자마자 무지개분수를 켠다. ?fountain=60 처럼 숫자를 적으면 그만큼(초) 지난 장면부터 본다
+ *   ?plow=1       들어오자마자 제설차가 길에 나온다. ?plow=40 처럼 숫자를 적으면 그만큼(초) 달린 자리에서 시작한다
  *   ?fx=0          빛 번짐 같은 후처리 효과를 끈다 (App.tsx에서 읽는다)
  *   ?spawn=x,z     그 자리 근처에서 시작한다 (sceneData.ts에서 읽는다)
  *
@@ -18,7 +19,7 @@
  * 동시 접속 버전에서는 시간과 날씨를 서버가 정하므로 speed, time, snow, midnight 옵션은 듣지 않는다.
  */
 import { PHASES, PHASE_START, type PhaseId } from '../world/clock'
-import { getVehicles } from '../scene/props/traffic'
+import { getVehicles, plow, sendPlowNow } from '../scene/props/traffic'
 import { sceneData } from '../scene/sceneData'
 import * as walkArea from '../world/walkArea'
 import { world, type SnowLevel } from '../world/worldState'
@@ -35,6 +36,12 @@ export function applyDevParams() {
     debug.__scene = sceneData
     ;(debug as unknown as { __cars: () => unknown }).__cars = () => getVehicles('car')
     ;(debug as unknown as { __walk: typeof walkArea }).__walk = walkArea
+    ;(debug as unknown as { __plow: typeof plow }).__plow = plow
+  }
+  // ?plow=1 이면 제설차를 바로 내보낸다(제설차는 각자의 화면에서 움직이는 배경이라 동시 접속에서도 쓸 수 있다).
+  if (params.has('plow')) {
+    const skip = Number(params.get('plow'))
+    sendPlowNow(Number.isFinite(skip) && skip > 1 ? skip : 0)
   }
   // 동시 접속 버전에서는 시간과 날씨를 서버가 정한다. 주소 옵션으로는 바꿀 수 없다.
   if (world.isOnlineBuild()) return

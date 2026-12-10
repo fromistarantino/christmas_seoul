@@ -73,8 +73,8 @@ const FOUNTAIN_SECONDS = 120
 const RUN_SPEED = 3.2
 /** 자전거를 탔을 때의 가장 빠른 속도(m/s). src/world/bikes.ts의 TANDEM_PAIR_SPEED */
 const BIKE_SPEED = 5.4
-/** 서버의 판 번호: 화면이 '무엇을 아는 서버인지' 가리는 데 쓴다 (2 = 자전거, 3 = 맵마다 다른 방, 4 = 관리자가 날다가 내려서기, 5 = 짧은 위치 신호와 전체 정원, 6 = 한 방에 300명, 7 = 펑펑의 2배·3배 눈, 10 = 자전거 벨, 11 = 버스 방, 12 = 불꽃놀이 시간표와 분수, 13 = 스케이트장과 눈썰매, 14 = 고양이와 쪼그려 앉기) */
-const SERVER_VERSION = 14
+/** 서버의 판 번호: 화면이 '무엇을 아는 서버인지' 가리는 데 쓴다 (2 = 자전거, 3 = 맵마다 다른 방, 4 = 관리자가 날다가 내려서기, 5 = 짧은 위치 신호와 전체 정원, 6 = 한 방에 300명, 7 = 펑펑의 2배·3배 눈, 10 = 자전거 벨, 11 = 버스 방, 12 = 불꽃놀이 시간표와 분수, 13 = 스케이트장과 눈썰매, 14 = 고양이와 쪼그려 앉기, 15 = 박수) */
+const SERVER_VERSION = 15
 /** 웃기 키를 한 번 누르면 웃는 시간(초). src/world/characters.ts의 SMILE_SECONDS */
 const SMILE_SECONDS = 3
 /** 눈: src/world/worldState.ts와 같은 값 */
@@ -433,12 +433,12 @@ const handlers = {
     client.dirty = true
   },
 
-  /** 몸짓: 손 흔들기와 인사는 1.2초에 한 번까지. 놀다가 나오는 몸짓(휘청, 엉덩방아, 같이 돌기, 눈더미에 박히기)은 0.5초에 한 번까지 */
+  /** 몸짓: 손 흔들기와 인사, 박수는 1.2초에 한 번까지. 놀다가 나오는 몸짓(휘청, 엉덩방아, 같이 돌기, 눈더미에 박히기)은 0.5초에 한 번까지 */
   gesture(client, message, now) {
     if (PLAY_GESTURES.has(message.kind)) {
       if (!allowEvery(client, 'play-gesture', 500, now)) return
     } else {
-      if (message.kind !== 'wave' && message.kind !== 'bow') return
+      if (message.kind !== 'wave' && message.kind !== 'bow' && message.kind !== 'clap') return
       if (!allowEvery(client, 'gesture', 1200, now)) return
     }
     client.gesture = message.kind

@@ -62,6 +62,7 @@ import { afterRide, isRiding } from './busTrip'
 import { closeLetter, drawLetter, getLetter, GIFT_OPEN_SECONDS, giftOpenedAt, markGiftOpened, subscribeLetter } from './gifts'
 import { interactableOnRay, nearestInteractable, type Interactable } from './interact'
 import { SLED_HEADING, sledRearSeat } from './sled'
+import { tickStreetNpcs } from './streetNpc'
 import { forgetRider, getLeftBikes, getShown, leftBikeIdOf, passengerOf, rearSeatOf, ringBell, setRide, tickRiders } from './bikes'
 import { isOnRoad } from './roads'
 import { groundHeight } from './walkArea'
@@ -498,6 +499,14 @@ export const world = {
       openMapSelect()
       return true
     }
+    if (item.kind === 'donate') {
+      // 모금 냄비: 동전을 넣고 꾸벅 인사한다. 냄비 위에 작은 반짝임. (산타의 답례는 streetNpc.ts가 이 인사를 보고 한다)
+      if (!startGesture(LOCAL_ID, 'bow', now)) return false
+      remote.sendGesture('bow')
+      me.heading = Math.atan2(item.x - me.x, item.z - me.z)
+      emitSparkle({ x: item.x, y: groundHeight(item.x, item.z) + 1.05, z: item.z })
+      return true
+    }
     if (item.kind === 'spin') {
       // 스케이트장: 손을 잡은 짝과 같이 돈다(짝의 화면도 이 몸짓을 보고 함께 돈다).
       if (!startGesture(LOCAL_ID, 'spin', now)) return false
@@ -800,6 +809,7 @@ export const world = {
   /** 매 프레임 한 번 불러서 세계를 조금 진행시킨다. */
   tick(dt: number) {
     const now = worldNow()
+    tickStreetNpcs(now)
     // 자정 이벤트는 혼자 접속할 때만 여기서 시작한다. 동시 접속에서는 서버가 시작을 알려 준다.
     if (!remote.isOnline()) tickMidnight(now, cycleSecondsAt(now), time.frozen)
     // 같은 방에 다른 사람이 있으면 NPC는 자리를 비킨다(NPC는 내 화면에만 있기 때문이다).

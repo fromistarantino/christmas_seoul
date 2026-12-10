@@ -1,6 +1,7 @@
 /**
  * 화면 아래의 작은 조작 안내.
  */
+import { BUSKER } from '../world/streetNpc'
 import { sledWaiting } from '../world/sled'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { flyMode } from '../admin/flyMode'
@@ -71,6 +72,12 @@ export function KeyHints() {
         const block = getLastBlock()
         const atStairs = ride !== 'back' && block.reason === 'stairs' && performance.now() - block.atMs < 2500
         setSpotLabel(ride === 'back' ? '뒷자리에서 내리기' : atStairs ? '내리기 (계단은 걸어서 가요)' : '따릉이에서 내리기 · B 벨')
+        return
+      }
+      // 악사의 악기 케이스 앞에서는 박수 치는 법을 알려 준다.
+      if (!using && !near && me && !me.crouch && BUSKER && Math.hypot(BUSKER.propX - me.x, BUSKER.propZ - me.z) < 5) {
+        setSpotKey('T')
+        setSpotLabel('박수 치기')
         return
       }
       // 고양이가 가까이 있으면(다른 쓸 것이 없을 때) 쪼그려 앉는 법을 알려 준다.
