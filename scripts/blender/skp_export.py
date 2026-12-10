@@ -32,8 +32,17 @@ except ImportError:  # Blender 밖에서 시험할 때
 
 # ---------------------------------------------------------------- 설정
 
-# 걸어 다닐 구역(흥인지문이 선 섬)의 범위. 세계 좌표(m): x0, x1, y0, y1
-ZONE = (338.0, 475.0, 350.0, 522.0)
+# 걸어 다닐 구역의 범위. 세계 좌표(m): x0, x1, y0, y1
+# 텍스처를 얼마나 크게 담을지 정하는 데만 쓴다(구역에서 멀수록 작게). skp 파일의 이름(확장자 빼고)으로 고른다.
+ZONES = {
+    "DP2_2013": (338.0, 475.0, 350.0, 522.0),     # 흥인지문이 선 섬
+    "BP_2013": (230.0, 1010.0, 110.0, 640.0),     # 반포: 세빛섬, 달빛광장, 남쪽 강변 공원
+    "YH2_2013": (0.0, 1580.0, 170.0, 490.0),      # 여의도: 강과 큰길 사이의 한강공원 전체
+}
+# 표에 없는 파일은 모든 텍스처를 구역 안의 것으로 본다(가장 크게 담는다. 전달 파일이 커진다).
+ZONE_UNKNOWN = (-1e9, 1e9, -1e9, 1e9)
+# 지금 내보내는 파일의 구역. run_export가 채운다.
+ZONE = ZONES["DP2_2013"]
 
 # 텍스처 크기: 구역에서 이 거리(m) 안에서 쓰이면 → 긴 변을 이 화소 수까지
 TEXTURE_LIMITS = [(40.0, 1024), (120.0, 512), (300.0, 256), (float("inf"), 64)]
@@ -351,7 +360,17 @@ def export_texture(texture, tmp_dir, out_dir, index, max_size):
 # ---------------------------------------------------------------- 전체 진행
 
 def run_export(skp_path, out_dir=None, sketchup=None):
+    global ZONE
     t_start = time.time()
+    source_name = os.path.splitext(os.path.basename(skp_path))[0]
+    # 이름이 조금 달라도(예: BP_2013_day) 표의 이름이 들어 있으면 그 구역을 쓴다.
+    zone_key = next((key for key in ZONES if key.lower() in source_name.lower()), None)
+    if zone_key is not None:
+        ZONE = ZONES[zone_key]
+        log("zone for %s: %s" % (source_name, (ZONE,)))
+    else:
+        ZONE = ZONE_UNKNOWN
+        log("WARNING: no zone listed for %s - every texture is kept at full size" % source_name)
     if sketchup is None:
         sketchup = find_sketchup_module()
     if out_dir is None:
@@ -507,7 +526,7 @@ def run_export(skp_path, out_dir=None, sketchup=None):
         "source": os.path.basename(skp_path),
         "seconds": round(time.time() - t_start, 1),
         "units": "meters, z up",
-        "zone": list(ZONE),
+        "zone": None if ZONE == ZONE_UNKNOWN else list(ZONE),
         "texture_limits": [[d if np.isfinite(d) else None, s] for d, s in TEXTURE_LIMITS],
         "totals": {
             "nodes": len(reader.nodes),
