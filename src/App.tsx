@@ -30,6 +30,7 @@ import { Hubs } from './scene/props/Hubs'
 import { LampPosts } from './scene/props/LampPosts'
 import { PhotoZones } from './scene/props/PhotoZones'
 import { Bikes } from './scene/props/Bikes'
+import { WindowScenes } from './scene/props/WindowScenes'
 import { BusStop } from './scene/props/BusStop'
 import { Stairs } from './scene/props/Stairs'
 import { Steam } from './scene/props/Steam'
@@ -127,6 +128,8 @@ export default function App() {
           <GiftBoxes />
           <PhotoZones />
           <Bikes />
+          {/* 건물 창 몇 곳에 들여다보이는 따뜻한 실내 */}
+          <WindowScenes />
           {/* 서 있는 버스와 정류장: 다른 맵으로 가는 곳 */}
           <BusStop />
           <Buses />

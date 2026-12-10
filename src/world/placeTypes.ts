@@ -115,6 +115,20 @@ export interface PhotoZonePlace {
 }
 
 /**
+ * 창문 속 풍경을 붙이는 벽의 자리(scripts/map_tools/window_spots.py가 만든다).
+ * x, y, z는 창 가운데의 벽 위 자리, nx, nz는 벽에서 길 쪽으로 나오는 방향,
+ * kind는 장면의 종류(0 트리, 1 벽난로, 2 식탁의 가족, 3 창가의 고양이, 4 TV, 5 눈꽃 장식)
+ */
+export interface WindowSpot {
+  x: number
+  y: number
+  z: number
+  nx: number
+  nz: number
+  kind: number
+}
+
+/**
  * 자전거 대여소: 거치대에 1인용 자전거 몇 대와 2인용 자전거 한 대가 서 있다.
  * 스페이스로 빌려 타고, 내리면 자전거는 그 자리에 1분 서 있다가 사라진다. heading은 세워 둔 자전거의 앞바퀴가 향하는 방향
  */

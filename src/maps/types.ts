@@ -4,7 +4,7 @@
  *
  * 방향 약속: 북쪽 = -z, 동쪽 = +x. heading은 0이면 +z(남쪽)를 본다.
  */
-import type { MapPlaces } from '../world/placeTypes'
+import type { MapPlaces, WindowSpot } from '../world/placeTypes'
 
 export interface MapBundle {
   /** 맵의 이름표. 영어 소문자, 숫자, 붙임표만 쓴다. 주소(?map=이름표)와 서버의 방을 가르는 데 쓴다 */
@@ -48,6 +48,8 @@ export interface MapBundle {
   keepClear?: [number, number, number, number][]
   /** 고양이가 사는 곳 [구역 가운데 x, z, 돌아다니는 반지름]. 적지 않으면 앞쪽 모닥불 다섯 곳의 둘레에 산다 */
   catHomes?: [number, number, number][]
+  /** 창문 속 풍경을 붙이는 벽의 자리(그 맵의 windows.ts). 적지 않으면 없다 */
+  windows?: WindowSpot[]
   /** true면 밝고 푸른 그림이 붙은 벽(하늘이 비친 유리 건물)에도 밤에 창문 불빛을 켠다 */
   skyGlass?: boolean
   /** true면 맵을 고르는 판에 ?debug=1 일 때만 나온다(시험용) */

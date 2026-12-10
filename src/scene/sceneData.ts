@@ -284,6 +284,18 @@ export async function loadSceneData(): Promise<void> {
   // 머무는 자리의 물건과 불빛을 등록하고, 그 둘레를 피해 장식을 놓는다.
   planHubs()
   planDoors(rand, keepClear)
+  // 창문 속 풍경: 창 앞의 바닥에 따뜻한 빛이 조금 번진다(가게 불빛과 같은 무리라 밤이 깊으면 함께 약해진다).
+  for (const spot of ACTIVE_MAP.windows ?? []) {
+    warmSources.push({
+      x: spot.x + spot.nx * 1.0,
+      z: spot.z + spot.nz * 1.0,
+      radius: 4.2,
+      color: SHOP_LIGHT,
+      strength: 0.6,
+      stretch: { angle: Math.atan2(spot.nz, spot.nx), length: 1.5 },
+      group: 'shop',
+    })
+  }
   planStrings()
   planSteam(rand, keepClear)
   planDecor(rand, keepClear)
