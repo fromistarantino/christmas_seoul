@@ -6,6 +6,8 @@
  * 화면이 보는 방향을 기준으로 왼쪽·오른쪽 스피커에 나뉘어 들린다.
  */
 import { createMood, sampleMood } from '../scene/mood'
+import { ACTIVE_MAP } from '../maps'
+import { BANPO_FOUNTAIN, FOUNTAIN_MAP, nearestFountainPoint } from '../world/fountain'
 import { BONFIRES, STALL_GROUPS, STOVES } from '../world/places'
 import { world } from '../world/worldState'
 import { movingSounds } from './soundField'
@@ -118,11 +120,34 @@ export function createSpatialSounds(ctx: AudioContext, output: AudioNode): Spati
   // 가장 가까운 차 두 대의 소리만 낸다.
   const vehicles = [createVoice(ctx, engine(), output), createVoice(ctx, engine(), output)]
 
+  // 무지개분수의 물소리: 쏟아지는 물의 '쏴' 하는 소리(가운데 음역의 잡음). 분수가 있는 맵에서만 만든다.
+  let fountain: Voice | null = null
+  if (ACTIVE_MAP.id === FOUNTAIN_MAP) {
+    const rush = loopBuffer(ctx, 6, () => Math.random() * 2 - 1)
+    const band = ctx.createBiquadFilter()
+    band.type = 'bandpass'
+    band.frequency.value = 1100
+    band.Q.value = 0.4
+    rush.connect(band)
+    fountain = createVoice(ctx, band, output)
+  }
+  const fountainPoint = { x: 0, z: 0 }
+
   const mood = createMood()
 
   return {
     update(listener) {
       sampleMood(world.getCycleSeconds(), mood)
+      if (fountain) {
+        // 물줄기가 강에 닿는 줄에서 가장 가까운 곳에서 소리가 난다. 가까이 가면 커진다.
+        const level = world.getFountainLevel()
+        if (level > 0.001) {
+          nearestFountainPoint(BANPO_FOUNTAIN, listener.x, listener.z, fountainPoint)
+          place(ctx, fountain, listener, fountainPoint.x, fountainPoint.z, 0.34 * level, 190)
+        } else {
+          fountain.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.3)
+        }
+      }
       const fire = nearestOf(BONFIRES, listener)
       place(ctx, bonfire, listener, fire.x, fire.z, 0.5, 24)
       // 난로와 포장마차는 영업을 쉬는 심야에 조용해진다.

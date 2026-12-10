@@ -34,6 +34,9 @@ import {
 } from 'three'
 import { env } from '../scene/env'
 import { Fireworks } from '../scene/Fireworks'
+import { RainbowFountain } from '../scene/props/RainbowFountain'
+import type { FountainShape } from '../world/fountain'
+import { world } from '../world/worldState'
 import { BRIDGE_START, ride } from './rideState'
 
 const BRIDGE_URL = `${import.meta.env.BASE_URL}bus/bridge.glb`
@@ -741,6 +744,8 @@ function BridgeRoute() {
       </mesh>
       <BridgeDeck />
       <RoadLamps onBridgeOnly xs={[DECK_RIGHT + 0.6, DECK_LEFT - 0.6]} />
+      {/* 무지개분수 시간에 다리를 건너면 난간 너머로 물줄기가 쏟아진다 */}
+      <RainbowFountain shape={rideFountainShape} now={rideFountainNow} />
       <group ref={bankA}>
         <Blocks count={150} fill={fillBehind} />
       </group>
@@ -911,6 +916,38 @@ export function RideScenery() {
 }
 
 const scratchColor = new Color()
+
+/** 버스 둘레의 분수: 뒤로 150m, 앞으로 420m의 노즐만 그리며 버스를 따라간다 */
+const FOUNTAIN_BEHIND = 150
+const FOUNTAIN_LENGTH = 570
+/** 노즐 사이의 거리(m). 이 간격으로 끊어서 따라가야 노즐이 다리에 붙어 있는 것처럼 보인다 */
+const FOUNTAIN_STEP = FOUNTAIN_LENGTH / 240
+const fountainPlace: FountainShape = {
+  origin: [(DECK_LEFT + DECK_RIGHT) / 2, 0],
+  dir: [0, 1],
+  start: -FOUNTAIN_BEHIND,
+  length: FOUNTAIN_LENGTH,
+  halfWidth: (DECK_LEFT - DECK_RIGHT) / 2 + 0.2,
+  // 난간의 높이에서 쏜다(버스 안에서 보이게, 실제보다 조금 높다)
+  nozzleY: 0.9,
+  waterY: RIVER_Y_BRIDGE,
+  shift: 0,
+  clip: [0, 0],
+}
+
+function rideFountainShape(): FountainShape {
+  const slide = ride.dist % FOUNTAIN_STEP
+  fountainPlace.origin[1] = -slide
+  fountainPlace.shift = -FOUNTAIN_BEHIND + ride.dist - slide
+  // 다리 위에서만: 강가의 땅 위에는 쏘지 않는다
+  fountainPlace.clip![0] = BRIDGE_START - ride.dist + 14 + slide
+  fountainPlace.clip![1] = ride.bridgeEnd - ride.dist - 14 + slide
+  return fountainPlace
+}
+
+function rideFountainNow() {
+  return world.getFountainNow()
+}
 
 /** 버스에서 보는 불꽃놀이의 자리: 강 쪽으로 멀리. 멀리 있는 것이라 달려도 천천히 뒤로 간다 */
 const fireworksPlace = { x: 0, z: 0, waterY: 0, angle: Math.PI / 2 }

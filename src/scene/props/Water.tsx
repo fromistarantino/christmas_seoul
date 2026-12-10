@@ -10,12 +10,14 @@
  *  - 가로등과 가게 불빛: 따뜻한 빛 지도(warmLight.ts)를 '보는 방향의 건너편'으로 몇 번 건너뛰며 읽어,
  *    건너편의 빛이 내 쪽으로 길게 늘어져 보이게 한다.
  *  - 모닥불, 트리, 해와 달: 잔물결에 흔들리는 반짝임(정반사)으로 그린다.
+ *  - 무지개분수: 물줄기가 떨어지는 띠가 조명의 색으로 물들고, 그 빛이 바깥으로 길게 늘어진다(fountainLight.ts).
  */
 import { useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Color, ShaderMaterial, UniformsLib, UniformsUtils, Vector3 } from 'three'
 import { ACTIVE_MAP } from '../../maps'
 import { env } from '../env'
+import { FOUNTAIN_COLOR_GLSL, fountainUniforms } from '../fountainLight'
 import { walkMeta } from '../../world/walkArea'
 import { SPOT_COUNT, warmUniforms, BURST_COUNT } from '../warmLight'
 
@@ -51,6 +53,9 @@ const fragmentShader = /* glsl */ `
   uniform vec3 uOrbDir;
   uniform vec3 uOrbColor;
   uniform float uTime;
+  uniform vec4 uFountainLine;
+  uniform vec4 uFountainGeom;
+  ${FOUNTAIN_COLOR_GLSL}
   #include <common>
   #include <fog_pars_fragment>
 
@@ -120,6 +125,19 @@ const fragmentShader = /* glsl */ `
       float shine = pow(max(dot(mirror, toBurst), 0.0), 55.0);
       color += uBurstColor[i] * shine * (0.35 + 0.65 * fresnel);
     }
+    // 무지개분수: 물줄기가 떨어지는 띠가 조명의 색으로 물들고, 그 빛이 물결에 부서지며 바깥으로 늘어진다.
+    if (uFountainGeom.w > 0.001) {
+      vec2 rel = p + ripple * 5.0 - uFountainLine.xy;
+      float s = dot(rel, uFountainLine.zw) - uFountainGeom.x;
+      float off = dot(rel, vec2(-uFountainLine.w, uFountainLine.z));
+      float inRange = smoothstep(-20.0, 4.0, s) * (1.0 - smoothstep(uFountainGeom.y - 4.0, uFountainGeom.y + 20.0, s));
+      // 다리의 가장자리에서 바깥으로 잰 거리와, 물줄기가 닿는 거리
+      float outward = abs(off) - uFountainGeom.z;
+      float land = uFountainHue.w;
+      float band = exp(-pow((outward - land) / (land * 0.45), 2.0));
+      float tail = exp(-max(outward - land, 0.0) / 30.0) * smoothstep(0.0, land, outward);
+      color += fountainColor(clamp(s, 0.0, uFountainGeom.y)) * uFountainGeom.w * inRange * (band * 0.5 + tail * 0.3 * crest) * (0.4 + 0.6 * fresnel);
+    }
 
     gl_FragColor = vec4(color, 1.0);
     #include <tonemapping_fragment>
@@ -147,6 +165,9 @@ export function Water() {
           uFlash: warmUniforms.uFlash,
           uBurstPos: warmUniforms.uBurstPos,
           uBurstColor: warmUniforms.uBurstColor,
+          uFountainLine: fountainUniforms.uFountainLine,
+          uFountainGeom: fountainUniforms.uFountainGeom,
+          uFountainHue: fountainUniforms.uFountainHue,
           uSky: { value: new Color() },
           uDeep: { value: new Color() },
           uOrbDir: { value: new Vector3(0, 1, 0) },

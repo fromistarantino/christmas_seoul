@@ -126,6 +126,9 @@ const BENCHES: BenchPlace[] = [
   { x: 98.6, z: -40, heading: 4.71, model: 'kenney', hub: 'rest-7' },
   // 반포대교 동쪽 광장
   { x: 214, z: -24, heading: -1.16, model: 'kenney', hub: 'rest-8' },
+  // 반포대교의 서쪽과 동쪽 강가: 달빛무지개분수가 쏟아지는 다리를 본다
+  { x: 44, z: -100.5, heading: -2.91, model: 'kenney', hub: 'rest-9' },
+  { x: 150, z: -152, heading: -2.57, model: 'kenney', hub: 'rest-10' },
   { x: 0.23, z: -27.08, heading: -2.54, model: 'kenney', hub: 'tree-0' },
   { x: 2.28, z: -38.93, heading: -0.94, model: 'kenney', hub: 'tree-0' },
   { x: 274.88, z: -84.86, heading: -2.54, model: 'kenney', hub: 'tree-1' },

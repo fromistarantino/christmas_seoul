@@ -36,7 +36,7 @@ import {
 } from './activity'
 import { initCats, listCats, tickCats } from './cats'
 import { CYCLE_SECONDS, phaseAt, wrapCycle, type PhaseInfo } from './clock'
-import { fountainLevel, secondsUntilFountain, setFountainStart, startFountainNow } from './fountain'
+import { fountainLevel, fountainNow, secondsUntilFountain, setFountainStart, startFountainNow, type FountainNow } from './fountain'
 import { BUS_STOP, type Spot } from './places'
 import {
   fireworksOn,
@@ -682,13 +682,20 @@ export const world = {
   getSecondsUntilFountain(nowMs: number = worldNow()): number {
     return secondsUntilFountain(cycleSecondsAt(nowMs))
   },
-  /** 관리자: 분수를 지금 바로 켠다(2분) */
-  startFountain() {
+  /** 분수의 지금 모습(켜진 정도와 이번 회차가 시작한 뒤 지난 시간). 늘 같은 객체를 돌려준다 */
+  getFountainNow(nowMs: number = worldNow()): FountainNow {
+    return fountainNow(nowMs, cycleSecondsAt(nowMs), midnightElapsed(nowMs) !== null)
+  },
+  /**
+   * 관리자: 분수를 지금 바로 켠다(2분).
+   * @param skipSeconds 확인용: 이만큼 지난 장면부터 본다(서버 없이 볼 때만)
+   */
+  startFountain(skipSeconds = 0) {
     if (remote.isOnline()) {
       remote.sendAdmin('fountain')
       return
     }
-    startFountainNow(worldNow())
+    startFountainNow(worldNow() - skipSeconds * 1000)
   },
 
   /** 자정 이벤트를 지금 바로 시작한다. (관리자 기능, 확인용) */

@@ -3,14 +3,12 @@
  * 행사 시각은 world/schedule.ts 한 곳에 있다.
  */
 import { ACTIVE_MAP } from '../maps'
+import { FOUNTAIN_MAP } from './fountain'
 import { SCHEDULE } from './schedule'
 import { world } from './worldState'
 
 /** 행사가 이만큼(하루 안 시각, 초) 앞으로 다가오면 안내를 띄운다 */
 export const EVENT_NOTICE_SECONDS = SCHEDULE.noticeSeconds
-
-/** 달빛무지개분수가 있는 맵 */
-export const FOUNTAIN_MAP = 'banpo'
 
 function untilText(name: string, seconds: number): string {
   return seconds < 60 ? `${name} 곧 시작` : `${name}까지 ${Math.ceil(seconds / 60)}분`

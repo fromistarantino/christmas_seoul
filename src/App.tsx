@@ -31,6 +31,7 @@ import { GiftBoxes } from './scene/props/GiftBoxes'
 import { Hubs } from './scene/props/Hubs'
 import { LampPosts } from './scene/props/LampPosts'
 import { PhotoZones } from './scene/props/PhotoZones'
+import { RainbowFountain } from './scene/props/RainbowFountain'
 import { Bikes } from './scene/props/Bikes'
 import { BusStop } from './scene/props/BusStop'
 import { Stairs } from './scene/props/Stairs'
@@ -48,12 +49,18 @@ import { MusicCredits } from './ui/MusicCredits'
 import { SoundControl } from './ui/SoundControl'
 import { TimeIcon } from './ui/TimeIcon'
 import { getTrip, isRiding, subscribeRide } from './world/busTrip'
+import { BANPO_FOUNTAIN, FOUNTAIN_MAP } from './world/fountain'
+import { ACTIVE_MAP } from './maps'
 import { world } from './world/worldState'
 
 /** 테스트용: 주소에 ?fx=0 을 붙이면 후처리 효과 없이 그린다 */
 const EFFECTS_ON = new URLSearchParams(window.location.search).get('fx') !== '0'
 /** 테스트용: 주소에 ?city=0 을 붙이면 큰 도시 모델 없이 소품만 그린다(빨리 뜬다) */
 const CITY_ON = new URLSearchParams(window.location.search).get('city') !== '0'
+
+/** 달빛무지개분수의 자리와 지금 모습(프레임마다 묻는다) */
+const banpoFountain = () => BANPO_FOUNTAIN
+const fountainNow = () => world.getFountainNow()
 
 /** 이 화면이 버스를 타고 온 것인지: 그러면 로딩 화면 대신 버스 안 장면(bus/BusRide.tsx)을 보여 준다 */
 const CAME_BY_BUS = getTrip() !== null
@@ -174,6 +181,8 @@ export default function App() {
           <SparkleBursts />
           {/* 자정의 불꽃놀이 */}
           <Fireworks />
+          {/* 반포대교의 달빛무지개분수(세빛섬 맵에만 있다) */}
+          {ACTIVE_MAP.id === FOUNTAIN_MAP && <RainbowFountain shape={banpoFountain} now={fountainNow} lightWater />}
 
           {EFFECTS_ON && qualityLevel < 2 && <Effects />}
         </Canvas>

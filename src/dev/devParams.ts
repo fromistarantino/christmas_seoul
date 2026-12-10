@@ -9,6 +9,7 @@
  *   ?city=0        큰 도시 모델 없이 소품만 그린다 (App.tsx에서 읽는다)
  *   ?look=방위,기울기  카메라가 그 쪽을 보며 시작한다. 방위는 도(0 북, 90 동, 180 남, 270 서) (Player.tsx에서 읽는다)
  *   ?midnight=1    들어오자마자 자정 이벤트를 시작한다
+ *   ?fountain=1    들어오자마자 무지개분수를 켠다. ?fountain=60 처럼 숫자를 적으면 그만큼(초) 지난 장면부터 본다
  *   ?fx=0          빛 번짐 같은 후처리 효과를 끈다 (App.tsx에서 읽는다)
  *   ?spawn=x,z     그 자리 근처에서 시작한다 (sceneData.ts에서 읽는다)
  *
@@ -55,6 +56,11 @@ export function applyDevParams() {
 
   // ?midnight=1 이면 들어오자마자 자정 이벤트(종, 트리, 불꽃놀이)를 시작한다.
   if (params.has('midnight')) world.startMidnightEvent()
+  // ?fountain=1 이면 들어오자마자 무지개분수를 켠다. 1보다 큰 수는 그만큼 지난 장면부터.
+  if (params.has('fountain')) {
+    const skip = Number(params.get('fountain'))
+    world.startFountain(Number.isFinite(skip) && skip > 1 ? skip : 0)
+  }
 
   const snow = params.get('snow')
   if (snow === 'heavy2' || snow === 'heavy3') world.setSnowLevel('heavy', true, snow === 'heavy2' ? 2 : 3)
