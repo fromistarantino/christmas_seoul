@@ -7,6 +7,7 @@
  * 모두가 같은 고양이를 보게 된다(docs/배포-안내.md 참고).
  */
 import { listCharacters } from './characters'
+import { ACTIVE_MAP } from '../maps'
 import { BONFIRES } from './places'
 import { moveWithCollision, snapToWalkable } from './walkArea'
 import { worldNow } from './time'
@@ -60,7 +61,8 @@ function setMood(cat: Cat, mood: CatMood, nowMs: number, seconds: number) {
 
 /** (x, z)에서 가장 가까운 모닥불 */
 function nearestFire(x: number, z: number): { x: number; z: number } {
-  let best = BONFIRES[0]
+  // 모닥불이 없는 맵에서는 아주 먼 곳을 돌려준다(불가로 가는 일이 생기지 않는다)
+  let best: { x: number; z: number } = BONFIRES[0] ?? { x: 1e9, z: 1e9 }
   for (const fire of BONFIRES) {
     if (Math.hypot(fire.x - x, fire.z - z) < Math.hypot(best.x - x, best.z - z)) best = fire
   }
@@ -83,15 +85,10 @@ function pickTarget(cat: Cat) {
 /** 고양이들을 만든다. 걷는 구역 지도를 읽은 뒤에 한 번 부른다. */
 export function initCats() {
   if (cats.length > 0) return
-  const homes: [CatState['coat'], number, number, number][] = [
-    // [무늬, 구역 가운데 x, z, 반지름]: 광장과 모닥불 / 포장마차 골목 / 가게 골목
-    ['cheese', BONFIRES[0].x - 2, BONFIRES[0].z + 2, 11],
-    ['mackerel', -19, 19, 10],
-    ['tuxedo', -4, 14, 12],
-    // 상가 골목의 동쪽 마당(모닥불) / 청계천 물가
-    ['cheese', 100, 88, 12],
-    ['tuxedo', 8, 145, 10],
-  ]
+  // 고양이가 사는 곳 [구역 가운데 x, z, 반지름]: 맵 묶음에 적혀 있으면 그대로, 없으면 앞쪽 모닥불 다섯 곳의 둘레
+  const spots: [number, number, number][] = ACTIVE_MAP.catHomes ?? BONFIRES.slice(0, 5).map((fire) => [fire.x - 2, fire.z + 2, 11])
+  const coats: CatState['coat'][] = ['cheese', 'mackerel', 'tuxedo', 'cheese', 'tuxedo']
+  const homes = spots.map(([x, z, radius], i) => [coats[i % coats.length], x, z, radius] as const)
   homes.forEach(([coat, x, z, radius], i) => {
     const start = { x: x + 3, z: z + 3 }
     snapToWalkable(start, CAT_RADIUS)

@@ -46,6 +46,10 @@ export interface MapBundle {
   startHeading: number
   /** 폭이 좁아서 가로등이나 장식을 세우면 안 되는 곳(걷는 다리 등) [서쪽 x, 동쪽 x, 북쪽 z, 남쪽 z] */
   keepClear?: [number, number, number, number][]
+  /** 고양이가 사는 곳 [구역 가운데 x, z, 돌아다니는 반지름]. 적지 않으면 앞쪽 모닥불 다섯 곳의 둘레에 산다 */
+  catHomes?: [number, number, number][]
+  /** true면 밝고 푸른 그림이 붙은 벽(하늘이 비친 유리 건물)에도 밤에 창문 불빛을 켠다 */
+  skyGlass?: boolean
   /** true면 맵을 고르는 판에 ?debug=1 일 때만 나온다(시험용) */
   debugOnly?: boolean
 }

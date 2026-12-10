@@ -8,6 +8,7 @@
  *  - 창문 불빛: 밤에 건물 창문에 불이 켜진다. 켜진 비율은 시간대에 따라 달라진다.
  */
 import { Color, Vector4, type MeshStandardMaterial } from 'three'
+import { ACTIVE_MAP } from '../maps'
 import { SPOT_COUNT, warmUniforms } from './warmLight'
 
 /** 모든 재질이 함께 쓰는 값. 매 프레임 한 번만 갱신하면 전부에 적용된다. */
@@ -23,6 +24,8 @@ export const snowUniforms = {
   uSceneTime: { value: 0 },
   /** 도시 모델에서 그리지 않을 상자 (minX, maxX, minZ, maxZ): 새로 놓은 계단이 강가의 난간을 지나는 틈 */
   uCutBox: { value: new Vector4(0, 0, 0, 0) },
+  /** 1이면 밝고 푸른 그림(하늘이 비친 유리 벽)에도 창문 불빛을 켠다. 맵 묶음의 skyGlass가 정한다 */
+  uSkyGlass: { value: ACTIVE_MAP.skyGlass ? 1 : 0 },
   ...warmUniforms,
 }
 
@@ -89,6 +92,7 @@ export function addSnow(material: MeshStandardMaterial, options: SceneShadingOpt
         varying vec3 vSnowWorld;
         uniform float uSnowCover;
         uniform float uWindowsLit;
+        uniform float uSkyGlass;
         uniform float uSparkle;
         uniform vec3 uSparkleColor;
         uniform sampler2D uWarmMap;
@@ -228,6 +232,13 @@ export function addSnow(material: MeshStandardMaterial, options: SceneShadingOpt
             #endif
             float glassLum = dot(glassTexel, vec3(0.299, 0.587, 0.114));
             float glass = smoothstep(0.2, 0.07, glassLum) * step(glassTexel.r, glassTexel.b + 0.03);
+            // 하늘이 비친 유리 벽(밝고 푸른 그림): 칸칸이 켜지 않고, 층마다 밝기가 조금씩 다른 은은한 빛을 낸다.
+            // (둥글게 휜 벽에서는 칸이 비스듬한 줄무늬로 보여서 칸을 쓰지 않는다) 이런 벽이 있는 맵에서만 켠다.
+            float skyGlass = smoothstep(0.06, 0.16, glassTexel.b - glassTexel.r) * uSkyGlass;
+            float floorRand = fract(sin(floor(vSnowWorld.y / 3.2) * 91.7) * 43758.5453);
+            float floorEdge = smoothstep(0.0, 0.08, fract(vSnowWorld.y / 3.2)) * smoothstep(1.0, 0.92, fract(vSnowWorld.y / 3.2));
+            vec3 skyGlow = mix(vec3(1.0, 0.7, 0.4), vec3(1.0, 0.86, 0.66), floorRand) * (0.22 + 0.3 * floorRand) * (0.6 + 0.4 * floorEdge);
+            totalEmissiveRadiance += skyGlow * skyGlass * wall * min(uWindowsLit * 2.5, 1.0);
             totalEmissiveRadiance += (windowColor * windowPower * 1.5 * (1.0 - lifeShade) + lifeGlow) * glass;
           #endif
         #endif`,
