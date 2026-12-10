@@ -116,7 +116,7 @@ export interface PhotoZonePlace {
 
 /**
  * 자전거 대여소: 거치대에 1인용 자전거 몇 대와 2인용 자전거 한 대가 서 있다.
- * 스페이스로 빌려 타고, 내리면 자전거는 사라진다. heading은 세워 둔 자전거의 앞바퀴가 향하는 방향
+ * 스페이스로 빌려 타고, 내리면 자전거는 그 자리에 1분 서 있다가 사라진다. heading은 세워 둔 자전거의 앞바퀴가 향하는 방향
  */
 export interface BikeRackPlace {
   x: number

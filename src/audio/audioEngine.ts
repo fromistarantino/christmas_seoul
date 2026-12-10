@@ -7,7 +7,7 @@
 import playlist, { type Track } from 'virtual:playlist'
 import { createMood, sampleMood } from '../scene/mood'
 import { world } from '../world/worldState'
-import { playChime, playDeepBell, playFireworkBoom, playSnowStep, startBells, startCityHum } from './ambient'
+import { playBikeBell, playChime, playDeepBell, playFireworkBoom, playSnowStep, startBells, startCityHum } from './ambient'
 import { createEnsemblePlayer, type EnsemblePlayer } from './ensemblePlayer'
 import { createSpatialSounds, type SpatialSounds } from './spatial'
 
@@ -227,6 +227,19 @@ export const audioEngine = {
     listener.x = x
     listener.z = z
     listener.yaw = yaw
+  },
+
+  /** 자전거 벨. (x, z)에서 울린다: 멀수록 작게, 화면이 보는 방향을 기준으로 왼쪽·오른쪽에서 들린다 */
+  bikeBell(x: number, z: number) {
+    if (!ctx || !muffle || !state.on) return
+    const dx = x - listener.x
+    const dz = z - listener.z
+    const distance = Math.hypot(dx, dz)
+    const near = Math.max(1 - distance / 45, 0)
+    if (near <= 0) return
+    // 화면의 오른쪽 방향(카메라는 yaw 쪽에 있고, 화면은 그 반대쪽을 본다)
+    const side = distance < 0.5 ? 0 : (-dx * Math.cos(listener.yaw) + dz * Math.sin(listener.yaw)) / distance
+    playBikeBell(ctx, muffle, 0.09 * near * near, Math.max(-0.8, Math.min(0.8, side)))
   },
 
   /** 작고 맑은 종소리 (트리에 불이 켜질 때) */

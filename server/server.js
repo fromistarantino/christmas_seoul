@@ -71,7 +71,7 @@ const RUN_SPEED = 3.2
 /** 자전거를 탔을 때의 가장 빠른 속도(m/s). src/world/bikes.ts의 TANDEM_PAIR_SPEED */
 const BIKE_SPEED = 5.4
 /** 서버의 판 번호: 화면이 '무엇을 아는 서버인지' 가리는 데 쓴다 (2 = 자전거, 3 = 맵마다 다른 방, 4 = 관리자가 날다가 내려서기, 5 = 짧은 위치 신호와 전체 정원, 6 = 한 방에 300명, 7 = 펑펑의 2배·3배 눈) */
-const SERVER_VERSION = 9
+const SERVER_VERSION = 10
 /** 웃기 키를 한 번 누르면 웃는 시간(초). src/world/characters.ts의 SMILE_SECONDS */
 const SMILE_SECONDS = 3
 /** 눈: src/world/worldState.ts와 같은 값 */
@@ -478,6 +478,13 @@ const handlers = {
     client.ride = kind
     client.rideWith = driver ? driver.id : null
     broadcast(client.room, { type: 'ride', id: client.id, kind, ...(driver && { with: driver.id }) }, client)
+  },
+
+  /** 자전거의 벨: 운전하는 사람만, 0.5초에 한 번까지. 가까운 사람들에게 전한다 */
+  bell(client, message, now) {
+    if (client.ride !== 'solo' && client.ride !== 'tandem') return
+    if (!allowEvery(client, 'bell', 500, now)) return
+    broadcastNear(client.room, client, { type: 'bell', id: client.id })
   },
 
   /** 시계 맞추기 */

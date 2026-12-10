@@ -4,7 +4,7 @@
  * 그리는 횟수를 줄이려고, 같은 재질의 부품은 한 덩어리로 합쳐 둔다.
  * 자리와 규칙은 world/places.ts(BIKE_RACKS)와 world/bikes.ts에 있다.
  */
-import { useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useFrame } from '@react-three/fiber'
 import {
   BoxGeometry,
@@ -26,8 +26,9 @@ import {
 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RIDE_POSE } from '../../character/Character'
-import { getLeftBikes, LEFT_BIKE_SECONDS, REAR_SEAT_BACK, subscribeLeftBikes, type LeftBike } from '../../world/bikes'
-import type { CharacterState } from '../../world/characters'
+import { getLeftBikes, getShown, LEFT_BIKE_SECONDS, LEFT_BIKE_STAY_SECONDS, onBell, REAR_SEAT_BACK, subscribeLeftBikes, type LeftBike } from '../../world/bikes'
+import { emitSparkle, type CharacterState } from '../../world/characters'
+import { audioEngine } from '../../audio/audioEngine'
 import { BIKE_RACK, BIKE_RACKS, type BikeRackPlace } from '../../world/places'
 import { worldNow } from '../../world/time'
 import { groundHeight } from '../../world/walkArea'
@@ -272,12 +273,12 @@ export function RiddenBike({ character, drive }: { character: () => CharacterSta
   )
 }
 
-/** 내린 뒤 그 자리에서 작아지며 사라지는 자전거 */
+/** 내린 자리에 서 있는 자전거. 1분이 지나면 작아지며 사라진다(거치대로 돌아간다) */
 function LeftBikeView({ bike }: { bike: LeftBike }) {
   const group = useRef<Group>(null)
   useFrame(() => {
     if (!group.current) return
-    const f = MathUtils.clamp((worldNow() - bike.leftAtMs) / (LEFT_BIKE_SECONDS * 1000), 0, 1)
+    const f = MathUtils.clamp((worldNow() - bike.leftAtMs - LEFT_BIKE_STAY_SECONDS * 1000) / (LEFT_BIKE_SECONDS * 1000), 0, 1)
     const size = 1 - MathUtils.smoothstep(f, 0.15, 1)
     group.current.visible = size > 0.01
     group.current.scale.setScalar(size)
@@ -326,7 +327,8 @@ function signTexture(): CanvasTexture {
   c.font = "700 44px system-ui, 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif"
   c.textAlign = 'center'
   c.textBaseline = 'middle'
-  c.fillText('자전거', 128, 208)
+  // 글자만 쓴다(실제 로고는 넣지 않는다).
+  c.fillText('따릉이', 128, 208)
   const texture = new CanvasTexture(canvas)
   texture.colorSpace = SRGBColorSpace
   return texture
@@ -395,10 +397,22 @@ function BikeRack({ rack }: { rack: BikeRackPlace }) {
   )
 }
 
-/** 대여소의 거치대들과, 방금 누가 내려서 사라지는 중인 자전거들 */
+/** 대여소의 거치대들과, 누가 내려서 세워 둔 자전거들 */
 export function Bikes() {
   const left = useSyncExternalStore(subscribeLeftBikes, getLeftBikes)
   useFrame(updateLamps)
+  // 벨: 울린 자리에서 소리가 나고, 손잡이 위에 작은 반짝임이 인다(소리를 꺼 둔 사람도 알아볼 수 있게).
+  useEffect(
+    () =>
+      onBell((c) => {
+        const at = getShown(c.id) ?? c
+        const x = at.x + Math.sin(at.heading) * 0.55
+        const z = at.z + Math.cos(at.heading) * 0.55
+        audioEngine.bikeBell(x, z)
+        emitSparkle({ x, y: groundHeight(x, z) + 1.15, z })
+      }),
+    [],
+  )
   return (
     <>
       {BIKE_RACKS.map((rack, index) => (

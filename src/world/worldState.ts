@@ -50,7 +50,7 @@ import { initNpcs, setNpcsPresent, tickNpcs } from './npcSim'
 import { closeMapSelect, isMapSelectOpen, openMapSelect, subscribeMapSelect } from './mapTravel'
 import { closeLetter, drawLetter, getLetter, GIFT_OPEN_SECONDS, giftOpenedAt, markGiftOpened, subscribeLetter } from './gifts'
 import { interactableOnRay, nearestInteractable, type Interactable } from './interact'
-import { forgetRider, getShown, passengerOf, rearSeatOf, setRide, tickRiders } from './bikes'
+import { forgetRider, getLeftBikes, getShown, leftBikeIdOf, passengerOf, rearSeatOf, ringBell, setRide, tickRiders } from './bikes'
 import { isOnRoad } from './roads'
 import { groundHeight } from './walkArea'
 import { remote, type WorldSnapshot } from './remote'
@@ -465,6 +465,9 @@ export const world = {
     // 자전거: 이미 타고 있거나, 자리에 앉아 있거나, 몸짓을 하는 중이면 탈 수 없다.
     if (me.ride || me.spotId || activeGesture(me, now) === 'build') return false
     if (item.kind === 'bike' || item.kind === 'tandem') {
+      // 누가 세워 둔 자전거라면 그 자전거가 향한 쪽을 보고 올라탄다(서 있던 것은 setRide가 치운다).
+      const left = getLeftBikes().find((b) => b.id === leftBikeIdOf(item.ref))
+      if (left) me.heading = left.heading
       setRide(me, item.kind === 'bike' ? 'solo' : 'tandem', null, now)
       remote.sendRide(me.ride ?? null, null)
       return true
@@ -485,12 +488,20 @@ export const world = {
 
   // ---------- 자전거 ----------
 
-  /** 자전거에서 내린다. 운전하던 자전거는 그 자리에서 사라진다. 타고 있지 않았으면 false */
+  /** 자전거에서 내린다. 운전하던 자전거는 그 자리에 1분 서 있다가 거치대로 돌아간다. 타고 있지 않았으면 false */
   leaveRide(): boolean {
     const me = getCharacter(LOCAL_ID)
     if (!me || !me.ride) return false
     setRide(me, null, null, worldNow())
     remote.sendRide(null, null)
+    return true
+  },
+
+  /** 자전거의 벨을 울린다(운전하는 사람만). 울렸으면 true */
+  ringLocalBell(): boolean {
+    const me = getCharacter(LOCAL_ID)
+    if (!me || !ringBell(me, worldNow())) return false
+    remote.sendBell()
     return true
   },
 

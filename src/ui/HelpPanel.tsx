@@ -18,7 +18,8 @@ const CONTROLS: { keys: string[]; label: string }[] = [
   { keys: ['E'], label: '인사' },
   { keys: ['R'], label: '웃기' },
   { keys: ['F'], label: '눈사람 만들기 (눈이 쌓였을 때)' },
-  { keys: ['스페이스'], label: '가까운 것 쓰기: 앉기, 손 쬐기, 음식 받기, 연주, 선물 상자, 자전거, 버스' },
+  { keys: ['스페이스'], label: '가까운 것 쓰기: 앉기, 손 쬐기, 음식 받기, 연주, 선물 상자, 따릉이, 버스' },
+  { keys: ['B'], label: '따릉이 벨 (타고 있을 때)' },
   { keys: ['H'], label: '화면의 글자 숨기기 (사진 찍을 때)' },
   { keys: ['?'], label: '이 도움말 열고 닫기' },
 ]

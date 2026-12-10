@@ -150,6 +150,34 @@ export function playChime(ctx: AudioContext, output: AudioNode, loudness = 0.1) 
   })
 }
 
+/**
+ * 자전거 벨: '따르릉'. 작은 쇠종을 망치가 빠르게 여러 번 두드리는 소리다.
+ * 음원 파일 없이 만든다(높은 음 몇 개를 짧게 여러 번 울린다). pan은 왼쪽(-1)~오른쪽(1).
+ */
+export function playBikeBell(ctx: AudioContext, output: AudioNode, loudness = 0.09, pan = 0) {
+  const panner = ctx.createStereoPanner()
+  panner.pan.value = pan
+  panner.connect(output)
+  // '따' 한 번, 잠깐 쉬고 '르릉'으로 잘게 여러 번
+  const strikes = [0, 0.13, 0.175, 0.22, 0.265, 0.31, 0.355, 0.4]
+  strikes.forEach((offset, i) => {
+    const when = ctx.currentTime + 0.02 + offset
+    const hit = i === 0 ? 1 : 0.75 - i * 0.04
+    for (const [frequency, level, decay] of [[2350, 1, 0.5], [3540, 0.5, 0.34], [5870, 0.22, 0.16]] as const) {
+      const osc = ctx.createOscillator()
+      osc.frequency.value = frequency * (1 + (i % 2) * 0.004)
+      const gain = ctx.createGain()
+      gain.gain.setValueAtTime(0, when)
+      gain.gain.linearRampToValueAtTime(level * hit * loudness, when + 0.004)
+      gain.gain.exponentialRampToValueAtTime(0.0001, when + decay)
+      osc.connect(gain).connect(panner)
+      osc.start(when)
+      osc.stop(when + decay + 0.05)
+    }
+  })
+  window.setTimeout(() => panner.disconnect(), 1500)
+}
+
 /** 낮고 긴 종소리 한 번: 자정을 알리는 종 (가까이에서 치는 큰 종) */
 export function playDeepBell(ctx: AudioContext, output: AudioNode, loudness = 0.16) {
   const when = ctx.currentTime + 0.03

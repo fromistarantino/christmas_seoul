@@ -25,6 +25,7 @@ import { introCameraPull } from '../scene/intro'
 import { RiddenBike } from '../scene/props/Bikes'
 import { requestSpot } from '../scene/warmLight'
 import {
+  BIKE_SLIP_MAX,
   BIKE_SPEED,
   BIKE_TURN_SPEED,
   getShown,
@@ -163,6 +164,8 @@ export function Player() {
     zoomShown: CAMERA_DISTANCE,
     /** 자전거: 지금 빠르기(m/s)와, 마지막 바퀴 자국을 찍은 뒤 간 거리(m) */
     rideSpeed: 0,
+    /** 자전거가 실제로 나아가는 쪽(라디안). 눈길에서 급하게 꺾으면 몸이 향한 쪽보다 조금 늦게 따라온다 */
+    rideDir: 0,
     rideTrack: 0,
     /** 불꽃놀이가 시작될 때 시점을 들어 올리는 연출에 쓰는 값 */
     fireworksSeen: false,
@@ -246,13 +249,11 @@ export function Player() {
     }
     let spot = world.getLocalSpot()
 
-    // 자전거에서 내린다. 뒷자리에서 내릴 때는 자전거의 옆으로 내려선다.
+    // 자전거에서 내린다. 자전거가 그 자리에 서 있으니(뒷자리에서 내릴 때도) 자전거의 옆으로 내려선다.
     const dismount = () => {
-      const wasBack = me?.ride === 'back'
       if (!world.leaveRide()) return
       s.rideSpeed = 0
       motion.lean = 0
-      if (!wasBack) return
       for (const side of [-0.9, 0.9]) {
         const x = s.position.x + Math.cos(s.heading) * side
         const z = s.position.z - Math.sin(s.heading) * side
@@ -303,6 +304,9 @@ export function Player() {
         if (!spot && !me?.ride && world.buildSnowman()) s.goal = null
       } else if (action === 'smile') {
         world.smileLocalCharacter()
+      } else if (action === 'bell') {
+        // 자전거를 운전하는 동안에만 벨이 울린다.
+        world.ringLocalBell()
       } else {
         world.gestureLocalCharacter(action)
       }
@@ -494,12 +498,18 @@ export function Player() {
       }
       s.rideSpeed = MathUtils.damp(s.rideSpeed, target, target > s.rideSpeed ? 1.8 : 3.2, dt)
       if (!wantMove && s.rideSpeed < 0.15) s.rideSpeed = 0
+      // 눈길: 빠르게 달리며 급하게 꺾을수록 바퀴가 덜 물려서, 나아가는 쪽이 몸보다 늦게 따라온다(살짝 미끄러진다).
+      const slip = dt > 0 ? MathUtils.clamp((Math.abs(turned) / dt / BIKE_TURN_SPEED) * (s.rideSpeed / top), 0, 1) : 0
+      if (s.rideSpeed < 0.6) s.rideDir = s.heading
+      else s.rideDir += shortestAngle(s.rideDir, s.heading) * (1 - Math.exp(-MathUtils.lerp(16, 3, slip) * dt))
+      const off = shortestAngle(s.heading, s.rideDir)
+      if (Math.abs(off) > BIKE_SLIP_MAX) s.rideDir = s.heading + Math.sign(off) * BIKE_SLIP_MAX
       const stepLength = s.rideSpeed * dt
       let moved = 0
       if (stepLength > 0) {
         const beforeX = s.position.x
         const beforeZ = s.position.z
-        const went = moveWithCollision(s.position, Math.sin(s.heading) * stepLength, Math.cos(s.heading) * stepLength, BODY_RADIUS, world.getSnowmanObstacles())
+        const went = moveWithCollision(s.position, Math.sin(s.rideDir) * stepLength, Math.cos(s.rideDir) * stepLength, BODY_RADIUS, world.getSnowmanObstacles())
         if (isOnStairs(s.position.x, s.position.z)) {
           // 계단은 자전거로 오르내릴 수 없다: 내려서 걸어가야 한다.
           s.position.x = beforeX

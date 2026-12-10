@@ -22,7 +22,7 @@ import {
   type GestureType,
   type RideKind,
 } from './characters'
-import { forgetRider, setRide } from './bikes'
+import { forgetRider, ringBell, setRide } from './bikes'
 import { markGiftOpened } from './gifts'
 import { toNameCode } from './nicknames'
 import { ACTIVE_MAP, DEFAULT_MAP } from '../maps'
@@ -236,6 +236,12 @@ function onMessage(text: string) {
     case 'ride-denied':
       handlers?.onRideDenied()
       break
+    case 'bell': {
+      // 누군가 자전거의 벨을 울렸다.
+      const c = getCharacter(PREFIX + message.id)
+      if (c) ringBell(c, worldNow())
+      break
+    }
     case 'moves':
       // 예전 서버는 위치를 글자로 보낸다(새 서버는 숫자 묶음으로 보낸다: onBinary).
       for (const [id, x, z, h] of message.list as [string, number, number, number][]) applyMove(id, x, z, h)
@@ -438,6 +444,11 @@ export const remote = {
   /** 자전거에 타거나(1인용, 2인용의 앞, 뒷자리) 내린다(null). 뒷자리는 운전하는 사람의 이름표를 함께 보낸다 */
   sendRide(kind: RideKind | null, withId: string | null) {
     send({ type: 'ride', kind, ...(withId && { with: withId.startsWith(PREFIX) ? withId.slice(PREFIX.length) : withId }) })
+  },
+
+  /** 자전거의 벨을 울렸다고 알린다(예전 서버는 모르는 말이라 그냥 흘려보낸다) */
+  sendBell() {
+    send({ type: 'bell' })
   },
 
   /** 이어진 서버가 자전거의 빠르기를 받아 주는지 (예전 서버는 달리기보다 빠르면 되돌린다) */
