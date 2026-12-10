@@ -7,6 +7,7 @@
  *
  * 새 맵을 더하는 방법은 docs/맵-추가-안내.md에 있다.
  */
+import { banpo } from './banpo'
 import { dongdaemun } from './dongdaemun'
 import type { MapBundle } from './types'
 
@@ -15,13 +16,11 @@ export type { MapBundle } from './types'
 /** 갈 수 있는 맵. 첫 번째가 처음 들어오는 맵이다. */
 export const MAPS: MapBundle[] = [
   dongdaemun,
-  // 시험용: 같은 맵을 다른 이름표로 한 번 더 등록한 것. 맵을 옮기는 흐름과 서버의 방 나눔을 확인하는 데 쓴다.
-  // 맵을 고르는 판에는 ?debug=1 일 때만 나온다. 진짜 둘째 맵을 더한 뒤에는 지워도 된다(server/server.js의 MAPS에서도).
-  { ...dongdaemun, id: 'dongdaemun-test', name: '시험용 맵', note: '같은 곳의 다른 방 (맵 옮기기 확인용)', debugOnly: true },
+  banpo,
 ]
 
 /** 앞으로 더할 맵의 수. 맵을 고르는 판에 '준비 중'인 칸으로 나온다. 맵을 하나 더할 때마다 하나씩 줄인다. */
-export const PLANNED_MAPS = 5
+export const PLANNED_MAPS = 2
 
 export const DEFAULT_MAP = MAPS[0]
 

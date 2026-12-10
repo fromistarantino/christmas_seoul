@@ -16,6 +16,8 @@
 | Public Transport Pack (Bus, SchoolBus, Taxi, Ambulance, Train, Bicycle 등 12개) | Quaternius | CC0 또는 CC-BY | https://quaternius.com/packs/publictransport.html | `public/models/vehicles/` |
 
 - 흥인지문 일대의 배경 모델(`public/models/heunginjimun.glb`)은 에이콘3D에서 무료로 제공하는 서울 에셋(DP2)을 줄여 만든 것이다. 원본은 저장소에 넣지 않는다.
+- 반포 한강공원 일대의 배경 모델(`public/maps/banpo/`)은 사이트의 주인이 가지고 있는 서울 에셋(BP_2013)을 줄여 만든 것이다. 원본은 저장소에 넣지 않는다.
+  파일의 이름과 층의 짜임이 흥인지문 에셋(DP2)과 같은 묶음으로 보이지만, **출처와 라이선스는 아직 주인의 확인을 받지 못했다(확인 필요).**
 - Poly Pizza에서 받은 모델과 Quaternius 꾸러미는 내려받을 때 저장해 둔 자료로 CC0 또는 CC-BY임을 확인했다. 어느 쪽이든 문제없도록 모두 제작자를 표시한다.
 - Christmas Tree 2는 CC BY 4.0이라 사이트에 쓰는 동안 제작자 표시가 필수다.
 
