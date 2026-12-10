@@ -56,6 +56,10 @@ export interface CharacterMotion {
   /** 자전거 바퀴가 굴러간 거리(m)와, 돌 때 몸이 기우는 정도(라디안). 자전거 모델이 읽는다 */
   roll: number
   lean: number
+  /** 스케이트를 타고 있는지 (0 또는 1): 발을 들지 않고 번갈아 옆으로 밀며 미끄러진다 */
+  skate: number
+  /** 손을 잡은 짝이 있는 쪽 (-1 왼쪽, +1 오른쪽, 0 없음): 그쪽 손을 내민다 */
+  hand: number
 }
 
 export function createMotion(): CharacterMotion {
@@ -78,6 +82,8 @@ export function createMotion(): CharacterMotion {
     ride: 0,
     roll: 0,
     lean: 0,
+    skate: 0,
+    hand: 0,
   }
 }
 
@@ -132,7 +138,7 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
   // 캐릭터마다 조금씩 다른 박자(눈 깜빡임, 숨)를 갖게 하는 값
   const seed = useMemo(() => Math.random() * 100, [])
   // 자세가 바뀔 때 뚝 끊기지 않도록 서서히 따라가는 값들
-  const blend = useRef({ sit: 0, warm: 0, play: 0, hold: 0, seat: 0, cozy: 0, lookUp: 0, smile: 0, ride: 0 })
+  const blend = useRef({ sit: 0, warm: 0, play: 0, hold: 0, seat: 0, cozy: 0, lookUp: 0, smile: 0, ride: 0, skate: 0, hand: 0 })
 
   // 재질: 밤에도 캐릭터가 묻히지 않게, 주변 조명을 받은 것처럼 제 색으로 살짝 빛나게 한다.
   const materials = useMemo(() => {
@@ -180,6 +186,8 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
     b.lookUp = MathUtils.damp(b.lookUp, motion.lookUp, 3, dt)
     b.smile = MathUtils.damp(b.smile, motion.smile, 12, dt)
     b.ride = MathUtils.damp(b.ride, motion.ride, 10, dt)
+    b.skate = MathUtils.damp(b.skate, motion.skate, 8, dt)
+    b.hand = MathUtils.damp(b.hand, motion.hand, 8, dt)
     if (motion.seatHeight > 0) b.seat = motion.seatHeight
     // 앉으면 엉덩이가 의자 높이에 오도록 몸 전체가 올라간다. 자전거를 타면 안장 높이로 올라간다.
     const lift = b.sit * Math.max(b.seat - 0.1, 0) + b.ride * RIDE_POSE.lift
@@ -189,7 +197,8 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
     for (const m of Object.values(materials)) m.emissiveIntensity = glow
 
     // 걸을 때: 한 걸음마다 통통 튄다. 서 있을 때: 숨 쉬듯 살짝 오르내린다.
-    const hop = Math.abs(Math.sin(s)) * (0.13 + 0.05 * r) * w
+    // 스케이트를 탈 때는 튀지 않고 미끄러진다.
+    const hop = Math.abs(Math.sin(s)) * (0.13 + 0.05 * r) * w * (1 - 0.9 * b.skate)
     const breathe = Math.sin(t * 2.2) * 0.012 * (1 - w)
     if (upper.current) {
       upper.current.position.y = hop + breathe + lift
@@ -198,8 +207,8 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
       const squash = 1 + (Math.abs(Math.sin(s)) - 0.5) * 0.09 * w + breathe * 1.5
       upper.current.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash))
       // 걸을 때 몸이 앞으로 살짝 기울고 좌우로 흔들린다. 불을 쬘 때는 불 쪽으로 조금 숙인다.
-      upper.current.rotation.x = 0.1 * w + 0.16 * r + 0.12 * b.warm - 0.05 * b.sit + 0.14 * b.ride
-      upper.current.rotation.z = Math.sin(s) * 0.07 * w
+      upper.current.rotation.x = 0.1 * w + 0.16 * r + 0.12 * b.warm - 0.05 * b.sit + 0.14 * b.ride + 0.1 * b.skate * w
+      upper.current.rotation.z = Math.sin(s) * (0.07 + 0.06 * b.skate) * w
     }
     if (head.current) {
       // 머리는 몸과 반대로 살짝 까딱인다. 편안할 때는 고개가 느리게 좌우로 기운다.
@@ -220,6 +229,17 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
       footR.current.position.z = -Math.cos(s) * reach * w + 0.3 * b.sit
       footL.current.position.x = -0.15
       footR.current.position.x = 0.15
+      // 스케이트: 발을 들지 않고, 번갈아 옆 뒤로 길게 밀어낸다.
+      if (b.skate > 0.01) {
+        const pushL = Math.max(stepL, 0) * w
+        const pushR = Math.max(-stepL, 0) * w
+        footL.current.position.y = MathUtils.lerp(footL.current.position.y, 0.08 + lift * 0.92, b.skate)
+        footR.current.position.y = MathUtils.lerp(footR.current.position.y, 0.08 + lift * 0.92, b.skate)
+        footL.current.position.x = MathUtils.lerp(-0.15, -0.15 - pushL * 0.13, b.skate)
+        footR.current.position.x = MathUtils.lerp(0.15, 0.15 + pushR * 0.13, b.skate)
+        footL.current.position.z = MathUtils.lerp(footL.current.position.z, 0.05 - pushL * 0.2, b.skate)
+        footR.current.position.z = MathUtils.lerp(footR.current.position.z, 0.05 - pushR * 0.2, b.skate)
+      }
       // 자전거: 두 발이 페달을 따라 엇갈려 둥글게 돈다.
       if (b.ride > 0.01) {
         for (const [foot, side] of [[footL.current, -1], [footR.current, 1]] as const) {
@@ -239,6 +259,21 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
       handL.current.position.x = -0.37
       handR.current.position.x = 0.37
 
+      // 스케이트: 두 팔을 옆으로 조금 벌려 균형을 잡는다.
+      if (b.skate > 0.01) {
+        handL.current.position.x = MathUtils.lerp(handL.current.position.x, -0.47, b.skate)
+        handR.current.position.x = MathUtils.lerp(handR.current.position.x, 0.47, b.skate)
+        handL.current.position.y += 0.08 * b.skate
+        handR.current.position.y += 0.08 * b.skate
+      }
+      // 손잡기: 짝이 있는 쪽 손을 옆으로 내민다.
+      if (Math.abs(b.hand) > 0.01) {
+        const hand = b.hand > 0 ? handR.current : handL.current
+        const k = Math.abs(b.hand)
+        hand.position.x = MathUtils.lerp(hand.position.x, Math.sign(b.hand) * 0.64, k)
+        hand.position.y = MathUtils.lerp(hand.position.y, 0.6 + lift, k)
+        hand.position.z = MathUtils.lerp(hand.position.z, 0.02, k)
+      }
       // 자전거: 두 손으로 손잡이를 잡는다.
       if (b.ride > 0.01) {
         for (const [hand, side] of [[handL.current, -1], [handR.current, 1]] as const) {
@@ -381,6 +416,44 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
       handR.current.position.z += dip * 0.2
       handL.current.position.y -= dip * 0.06
       handR.current.position.y -= dip * 0.06
+    } else if (g === 'wobble') {
+      // 비틀거리기: 두 팔을 엇갈려 휘저으며 몸이 좌우로 흔들린다.
+      const flail = Math.sin(gt * 19)
+      handL.current.position.x = MathUtils.lerp(handL.current.position.x, -0.56, k)
+      handR.current.position.x = MathUtils.lerp(handR.current.position.x, 0.56, k)
+      handL.current.position.y = MathUtils.lerp(handL.current.position.y, 0.85 + flail * 0.24, k)
+      handR.current.position.y = MathUtils.lerp(handR.current.position.y, 0.85 - flail * 0.24, k)
+      upper.current.rotation.z += flail * 0.17 * k
+      upper.current.rotation.x -= 0.14 * k
+    } else if (g === 'fall' || g === 'crash') {
+      // 엉덩방아(스케이트)와 눈 더미에 박히기(썰매): 주저앉았다가 일어난다. 일어날 때 몸을 털듯 살짝 흔든다.
+      const total = GESTURE_SECONDS[g]
+      const down = MathUtils.smoothstep(gt, 0, 0.26) * (1 - MathUtils.smoothstep(gt, total - 0.5, total))
+      const shake = Math.sin(gt * 24) * MathUtils.smoothstep(gt, total - 0.75, total - 0.4) * (1 - MathUtils.smoothstep(gt, total - 0.2, total))
+      upper.current.position.y -= 0.36 * down
+      upper.current.rotation.x -= (g === 'fall' ? 0.4 : -0.3) * down
+      upper.current.rotation.z += shake * 0.1
+      head.current.rotation.x += 0.2 * down
+      handL.current.position.x = MathUtils.lerp(handL.current.position.x, -0.44, down)
+      handR.current.position.x = MathUtils.lerp(handR.current.position.x, 0.44, down)
+      handL.current.position.y = MathUtils.lerp(handL.current.position.y, 0.14, down)
+      handR.current.position.y = MathUtils.lerp(handR.current.position.y, 0.14, down)
+      handL.current.position.z = MathUtils.lerp(handL.current.position.z, g === 'fall' ? -0.2 : 0.3, down)
+      handR.current.position.z = MathUtils.lerp(handR.current.position.z, g === 'fall' ? -0.2 : 0.3, down)
+      if (footL.current && footR.current) {
+        footL.current.position.z += 0.34 * down
+        footR.current.position.z += 0.34 * down
+        footL.current.position.y = MathUtils.lerp(footL.current.position.y, 0.1, down)
+        footR.current.position.y = MathUtils.lerp(footR.current.position.y, 0.1, down)
+      }
+    } else if (g === 'spin') {
+      // 같이 돌기: 잡은 손의 반대쪽으로 몸을 살짝 젖히고, 남은 손을 든다.
+      const side = Math.sign(b.hand) || 1
+      upper.current.rotation.z += side * 0.16 * k
+      head.current.rotation.z += side * 0.08 * k
+      const free = side > 0 ? handL.current : handR.current
+      free.position.y = MathUtils.lerp(free.position.y, 0.95 + lift, k)
+      free.position.x = MathUtils.lerp(free.position.x, -side * 0.55, k)
     } else {
       // 눈사람 만들기: 몸을 숙이고 두 손으로 번갈아 눈을 토닥인다.
       // 눈사람이 아래에서 위로 올라가므로 손도 점점 높은 곳을 다진다.

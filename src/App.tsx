@@ -32,6 +32,8 @@ import { Hubs } from './scene/props/Hubs'
 import { LampPosts } from './scene/props/LampPosts'
 import { PhotoZones } from './scene/props/PhotoZones'
 import { RainbowFountain } from './scene/props/RainbowFountain'
+import { SkateRink } from './scene/props/SkateRink'
+import { SledHill } from './scene/props/SledHill'
 import { Bikes } from './scene/props/Bikes'
 import { BusStop } from './scene/props/BusStop'
 import { Stairs } from './scene/props/Stairs'
@@ -162,6 +164,9 @@ export default function App() {
           <GiftBoxes />
           <PhotoZones />
           <Bikes />
+          {/* 스케이트장과 눈썰매 언덕(여의도 맵에만 있다) */}
+          <SkateRink />
+          <SledHill />
           {/* 서 있는 버스와 정류장: 다른 맵으로 가는 곳 */}
           <BusStop />
           <Buses />

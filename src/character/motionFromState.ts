@@ -2,12 +2,15 @@
  * 월드 상태의 캐릭터 정보를 '화면에 보이는 움직임'으로 옮긴다.
  * 내 캐릭터와 다른 캐릭터가 같은 규칙을 쓰도록 한곳에 모았다.
  */
+import { isBikeRide } from '../world/bikes'
+import { SLED_SEAT_HEIGHT } from '../world/sled'
 import { MathUtils } from 'three'
 import { env } from '../scene/env'
 import { cosinessAt } from '../world/activity'
 import { isSmiling } from '../world/characters'
 import { ensembleTimeAt } from '../world/ensemble'
 import { getSpot } from '../world/places'
+import { handSide, isOnIce, skatePartner } from '../world/skate'
 import { world, type CharacterState } from '../world/worldState'
 import type { CharacterMotion } from './Character'
 
@@ -45,11 +48,20 @@ export function syncMotion(
   motion.gestureTime = motion.gesture ? (nowMs - character.gestureStartedMs) / 1000 : 0
   motion.smile = isSmiling(character, nowMs) ? 1 : 0
   // 자전거: 안장에 앉아 손잡이를 잡는다.
-  motion.ride = character.ride ? 1 : 0
+  motion.ride = isBikeRide(character.ride) ? 1 : 0
+  // 스케이트장: 얼음 위에 있으면 스케이트 자세가 된다. 손을 잡은 짝이 있으면 그쪽 손을 내민다.
+  motion.skate = !character.ride && isOnIce(character.x, character.z) ? 1 : 0
+  const partnerId = motion.skate ? skatePartner(character.id) : undefined
+  motion.hand = partnerId ? handSide(character, world.getCharacter(partnerId)) : 0
 
   const spot = getSpot(character.spotId)
   motion.pose = !spot || spot.kind === 'pose' ? 'none' : spot.kind === 'seat' ? 'sit' : spot.kind === 'warm' ? 'warm' : 'play'
   motion.seatHeight = spot?.seatHeight ?? 0
+  // 눈썰매: 썰매 위에 앉는다.
+  if (character.ride === 'sled' || character.ride === 'sledback') {
+    motion.pose = 'sit'
+    motion.seatHeight = SLED_SEAT_HEIGHT
+  }
   motion.instrument = spot?.instrument ?? null
   motion.holding = character.holding
   motion.beat = ensembleTimeAt(nowMs).beat

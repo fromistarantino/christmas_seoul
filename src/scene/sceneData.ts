@@ -168,7 +168,7 @@ function shuffle<T>(list: T[], rand: () => number): T[] {
   return list
 }
 
-/** 걷는 다리 위인지: 폭이 좁아서 가로등이나 장식을 세우면 길이 막힌다 */
+/** 비워 두는 곳인지(걷는 다리, 스케이트장, 눈 언덕): 가로등이나 장식, 나무를 세우지 않는다 */
 function onFootbridge(x: number, z: number): boolean {
   return (ACTIVE_MAP.keepClear ?? []).some(([west, east, north, south]) => x > west && x < east && z > north && z < south)
 }
@@ -183,13 +183,14 @@ export async function loadSceneData(): Promise<void> {
   const keepClear = hubClearZones()
   const inHub = (p: { x: number; z: number }, gap = 0) =>
     keepClear.some((k) => Math.hypot(k.x - p.x, k.z - p.z) < k.radius + gap)
-  sceneData.trees = trees.map(([x, y, z, height, radius]) => ({ x, y, z, height, radius })).filter((t) => !inHub(t))
+  // 코드로 놓은 놀 거리(스케이트장, 눈 언덕)의 자리에 있던 나무도 치운다.
+  sceneData.trees = trees.map(([x, y, z, height, radius]) => ({ x, y, z, height, radius })).filter((t) => !inHub(t) && !onFootbridge(t.x, t.z))
   // 넷째 값이 1인 줄은 불빛이 아니라 '여기에 가로등을 세운다'는 자리다(모델의 가로등을 빼고 넘겨받은 자리).
   sceneData.lights = lights.filter((l) => l[3] !== 1).map(([x, y, z]) => ({ x, y, z }))
   const modelPosts: LampPost[] = lights
     .filter((l) => l[3] === 1)
     .map(([x, y, z]) => ({ x, y: isWalkable(x, z) ? groundHeight(x, z) : y, z }))
-    .filter((post) => !inHub(post))
+    .filter((post) => !inHub(post) && !onFootbridge(post.x, post.z))
 
   // 제설한 도로 지도: 차도가 있는 맵에서만 읽는다(walk.json에 정보가 있어서 걷는 구역 지도 다음에 읽는다).
   await loadRoadMap(walkMeta.road)
@@ -250,7 +251,7 @@ export async function loadSceneData(): Promise<void> {
   // 나무: 잔디(포장 바닥보다 한 턱 높은 곳)의 넓은 자리에 더 심는다.
   const treeCandidates: TreeSpot[] = []
   forEachOpenCell(6, (x, z, y) => {
-    if (y >= 0.15 && isOpenAround(x, z, 2.5) && !inHub({ x, z }, 1.5)) {
+    if (y >= 0.15 && isOpenAround(x, z, 2.5) && !inHub({ x, z }, 1.5) && !onFootbridge(x, z)) {
       treeCandidates.push({ x, y, z, height: 5.5 + rand() * 3.5, radius: 1.8 + rand() * 1.0 })
     }
   })

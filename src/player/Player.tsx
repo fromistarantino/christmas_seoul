@@ -23,6 +23,7 @@ import { input } from '../input/input'
 import { env } from '../scene/env'
 import { introCameraPull } from '../scene/intro'
 import { RiddenBike } from '../scene/props/Bikes'
+import { RiddenSled } from '../scene/props/SledHill'
 import { requestSpot } from '../scene/warmLight'
 import {
   BIKE_SLIP_MAX,
@@ -37,6 +38,26 @@ import {
   TANDEM_SPEED,
 } from '../world/bikes'
 import { getTrip } from '../world/busTrip'
+import { inRinkArea, isOnIce, SKATE_FAST_SPEED, SKATE_GLIDE, SKATE_PUSH, SKATE_SPEED, skatePartner, SPIN_RATE } from '../world/skate'
+import {
+  inSledRun,
+  onSledHill,
+  OLD_SERVER_SLED_SPEED,
+  SLED,
+  SLED_DRAG,
+  SLED_HEADING,
+  SLED_MIN_SPEED,
+  SLED_PAIR_SPEED,
+  SLED_PULL,
+  SLED_SPEED,
+  SLED_STARTS,
+  SLED_STEER_HALF,
+  SLED_STEER_SPEED,
+  sledAtPile,
+  sledRearSeat,
+  sledSlope,
+  sledWaiting,
+} from '../world/sled'
 import { randomLook } from '../world/characters'
 import {
   canStand,
@@ -176,6 +197,16 @@ export function Player() {
     /** 자전거가 실제로 나아가는 쪽(라디안). 눈길에서 급하게 꺾으면 몸이 향한 쪽보다 조금 늦게 따라온다 */
     rideDir: 0,
     rideTrack: 0,
+    /** 스케이트: 미끄러지는 속도(m/s), 지난 장면에 얼음 위였는지, 마지막으로 비틀거린 시각 */
+    skateVX: 0,
+    skateVZ: 0,
+    wasOnIce: false,
+    wobbleAt: 0,
+    /** 눈썰매: 출발했는지, 좌우로 흐르는 속도(m/s) */
+    sledGo: false,
+    sledVZ: 0,
+    /** 같이 돌기: 도는 원의 가운데와 반지름, 시작한 각도와 시각. 돌고 있지 않으면 null */
+    spin: null as { x: number; z: number; radius: number; angle: number; atMs: number } | null,
     /** 불꽃놀이가 시작될 때 시점을 들어 올리는 연출에 쓰는 값 */
     fireworksSeen: false,
     seatedLift: false,
@@ -214,12 +245,14 @@ export function Player() {
     const now = worldNow()
     const me = world.getCharacters().find((c) => c.isLocal)
     const gesture = me ? world.getActiveGesture(me, now) : null
-    // 눈사람을 짓는 3초 동안은 자리를 지킨다.
-    const busy = gesture === 'build'
+    // 눈사람을 짓는 3초, 넘어져 있는 동안, 같이 도는 동안은 스스로 움직이지 않는다.
+    const busy = gesture === 'build' || gesture === 'fall' || gesture === 'spin' || gesture === 'crash'
 
     // 동시 접속: 서버가 내 위치를 받아들이지 않았으면(너무 빨랐거나 자리가 찼을 때) 알려 준 자리로 돌아간다.
     const corrected = world.consumeCorrection()
-    if (corrected) {
+    // (예전 판 서버는 얼음 위와 눈 언덕의 자리를 받아 주지 않을 수 있다. 그때는 되돌리지 않고 혼자 탄다)
+    const playArea = isOnIce(s.position.x, s.position.z) || (me?.ride === 'sled' && inSledRun(s.position.x, s.position.z))
+    if (corrected && !(playArea && !world.knowsPlayAreas())) {
       s.position.set(corrected.x, s.position.y, corrected.z)
       s.goal = null
       noteBlock('server')
@@ -296,6 +329,10 @@ export function Player() {
         if (spot) {
           standUp()
           spot = null
+        } else if (me?.ride === 'sled' || me?.ride === 'sledback') {
+          // 눈썰매: 꼭대기에서 출발하기 전에만 내릴 수 있다(내려가는 동안에는 끝까지 간다).
+          const driver = me.ride === 'sled' ? me : me.rideWith ? world.getCharacter(me.rideWith) : undefined
+          if (!driver || sledWaiting(getShown(driver.id) ?? driver)) dismount()
         } else if (me?.ride) {
           dismount()
         } else {
@@ -358,15 +395,22 @@ export function Player() {
 
     // 2인용 자전거의 뒷자리: 운전하는 사람이 화면에 보이는 자리를 그대로 따라간다. 스스로 움직이지는 않는다.
     let passenger = false
-    if (me?.ride === 'back') {
+    if (me?.ride === 'back' || me?.ride === 'sledback') {
       const driver = me.rideWith ? world.getCharacter(me.rideWith) : undefined
-      if (!driver || driver.ride !== 'tandem') {
-        // 운전하던 사람이 내렸거나 나갔다: 자전거가 사라지고 나도 내린다.
-        dismount()
+      if (!driver || driver.ride !== (me.ride === 'back' ? 'tandem' : 'sled')) {
+        if (me.ride === 'sledback' && sledAtPile(s.position.x - 1)) {
+          // 썰매가 눈 더미에 박혔다: 나도 함께 눈에 박혔다가 털고 일어난다.
+          world.leaveRide()
+          world.gestureLocalCharacter('crash', true)
+          audioEngine.footstep()
+        } else {
+          // 운전하던 사람이 내렸거나 나갔다: 자전거가 사라지고 나도 내린다.
+          dismount()
+        }
       } else {
         passenger = true
         const pose = getShown(driver.id)
-        const seat = rearSeatOf(pose ?? driver)
+        const seat = me.ride === 'back' ? rearSeatOf(pose ?? driver) : sledRearSeat(pose ?? driver)
         s.position.x = seat.x
         s.position.z = seat.z
         s.heading = (pose ?? driver).heading
@@ -496,10 +540,60 @@ export function Player() {
 
     const driving = me?.ride === 'solo' || me?.ride === 'tandem'
     const wantMove = dirX !== 0 || dirZ !== 0
-    const moving = wantMove && !(seated && spot) && !driving
+    const sledding = me?.ride === 'sled' && !!SLED
+    const moving = wantMove && !(seated && spot) && !driving && !sledding
     // 달리기: 키보드로 움직일 때는 Shift, 클릭으로 갈 때는 두 번 클릭.
     const running = moving && (s.goal ? s.runToGoal : input.isRunHeld())
-    if (driving && me) {
+    if (sledding && me && SLED) {
+      if (!s.sledGo) {
+        // 꼭대기: 가장 가까운 썰매 자리로 옮겨 앉는다. 앞으로 가는 키(또는 땅 클릭)로 출발한다.
+        let start = SLED_STARTS[0]
+        for (const p of SLED_STARTS) if (Math.hypot(p.x - s.position.x, p.z - s.position.z) < Math.hypot(start.x - s.position.x, start.z - s.position.z)) start = p
+        const away = Math.hypot(start.x - s.position.x, start.z - s.position.z)
+        const reach = Math.min(3 * dt, away)
+        if (away > 0.001) {
+          s.position.x += ((start.x - s.position.x) / away) * reach
+          s.position.z += ((start.z - s.position.z) / away) * reach
+        }
+        s.heading += shortestAngle(s.heading, SLED_HEADING) * Math.min(dt * 8, 1)
+        s.rideSpeed = 0
+        s.sledVZ = 0
+        if (wantMove && away < 0.1) {
+          s.sledGo = true
+          s.rideSpeed = SLED_MIN_SPEED
+          audioEngine.footstep()
+        }
+      } else {
+        // 비탈이 끄는 만큼 빨라지고, 평지에서는 서서히 느려진다. 둘이 타면 조금 더 빠르다.
+        const pair = world.hasPassenger()
+        let top = pair ? SLED_PAIR_SPEED : SLED_SPEED
+        if (!world.knowsPlayAreas()) top = Math.min(top, OLD_SERVER_SLED_SPEED)
+        const pull = SLED_PULL * (pair ? 1.12 : 1) * sledSlope(s.position.x, s.position.z)
+        s.rideSpeed = MathUtils.clamp(s.rideSpeed + (pull - SLED_DRAG * s.rideSpeed) * dt, SLED_MIN_SPEED, top)
+        // 좌우로만 조금 방향을 잡을 수 있다.
+        s.sledVZ = MathUtils.damp(s.sledVZ, wantMove ? MathUtils.clamp(dirZ, -1, 1) * SLED_STEER_SPEED : 0, 4, dt)
+        const z = MathUtils.clamp(s.position.z + s.sledVZ * dt, SLED.z - SLED_STEER_HALF, SLED.z + SLED_STEER_HALF)
+        if (z === s.position.z) s.sledVZ = 0
+        s.position.z = z
+        s.position.x -= s.rideSpeed * dt
+        s.heading = Math.atan2(-s.rideSpeed, s.sledVZ)
+        motion.roll += s.rideSpeed * dt
+        motion.lean = MathUtils.damp(motion.lean, -s.sledVZ * 0.1, 6, dt)
+        audioEngine.setSkate((s.rideSpeed / SLED_SPEED) * 0.7)
+        if (sledAtPile(s.position.x)) {
+          // 눈 더미에 푹 박힌다. 눈을 털고 일어나면 썰매는 꼭대기로 돌아간다.
+          world.leaveRide()
+          world.gestureLocalCharacter('crash', true)
+          audioEngine.setSkate(0)
+          audioEngine.footstep()
+          s.rideSpeed = 0
+          s.sledGo = false
+          motion.lean = 0
+        }
+      }
+      s.goal = null
+      s.useOnArrival = null
+    } else if (driving && me) {
       // 자전거: 몸이 향한 쪽으로만 나아가고, 가려는 쪽으로 서서히 방향을 튼다. 서서히 빨라지고 서서히 멈춘다.
       let top = me.ride === 'solo' ? BIKE_SPEED : world.hasPassenger() ? TANDEM_PAIR_SPEED : TANDEM_SPEED
       if (!world.allowsBikeSpeed()) top = Math.min(top, OLD_SERVER_BIKE_SPEED)
@@ -528,8 +622,8 @@ export function Player() {
         const beforeX = s.position.x
         const beforeZ = s.position.z
         const went = moveWithCollision(s.position, Math.sin(s.rideDir) * stepLength, Math.cos(s.rideDir) * stepLength, BODY_RADIUS, world.getSnowmanObstacles())
-        if (isOnStairs(s.position.x, s.position.z)) {
-          // 계단은 자전거로 오르내릴 수 없다: 내려서 걸어가야 한다.
+        if (isOnStairs(s.position.x, s.position.z) || inRinkArea(s.position.x, s.position.z) || onSledHill(s.position.x, s.position.z)) {
+          // 계단은 자전거로 오르내릴 수 없다: 내려서 걸어가야 한다. 스케이트장과 눈 언덕에도 자전거로는 들어갈 수 없다.
           s.position.x = beforeX
           s.position.z = beforeZ
           s.rideSpeed = 0
@@ -560,9 +654,104 @@ export function Player() {
       requestSpot(s.position.x + Math.sin(s.heading) * 2.4, s.position.y + 0.5, s.position.z + Math.cos(s.heading) * 2.4, 4.5, BIKE_LAMP, env.lampLevel * 0.45)
     } else if (!passenger) {
       s.rideSpeed = 0
+      s.sledGo = false
       motion.lean = MathUtils.damp(motion.lean, 0, 10, dt)
     }
-    if (moving) {
+    // 스케이트장: 얼음 위에서는 걷지 않고 미끄러진다. 서서히 빨라지고, 키를 떼도 한동안 미끄러진다.
+    const onIce = !flying && !spot && !me?.ride && isOnIce(s.position.x, s.position.z)
+    let gliding = false
+    if (onIce && me) {
+      if (!s.wasOnIce) {
+        // 걸어 들어온 빠르기를 이어받는다.
+        const carried = moving ? (running ? RUN_SPEED : WALK_SPEED) : 0
+        s.skateVX = dirX * carried
+        s.skateVZ = dirZ * carried
+      }
+      const partnerId = skatePartner(me.id)
+      const partner = partnerId ? world.getCharacter(partnerId) : undefined
+      const partnerSpins = !!partner && world.getActiveGesture(partner, now) === 'spin'
+      // 짝이 같이 돌기를 시작하면 나도 함께 돈다.
+      if (partnerSpins && !gesture) world.gestureLocalCharacter('spin')
+      if (partner && (gesture === 'spin' || partnerSpins)) {
+        // 같이 돌기: 두 사람의 한가운데를 축으로 원을 그리며 돈다.
+        if (!s.spin) {
+          const x = (s.position.x + partner.x) / 2
+          const z = (s.position.z + partner.z) / 2
+          const radius = MathUtils.clamp(Math.hypot(s.position.x - x, s.position.z - z), 0.55, 1.1)
+          s.spin = { x, z, radius, angle: Math.atan2(s.position.x - x, s.position.z - z), atMs: now }
+        }
+        const angle = s.spin.angle + SPIN_RATE * ((now - s.spin.atMs) / 1000)
+        const x = s.spin.x + Math.sin(angle) * s.spin.radius
+        const z = s.spin.z + Math.cos(angle) * s.spin.radius
+        if (canStand(x, z, BODY_RADIUS) && isOnIce(x, z)) {
+          s.position.x = x
+          s.position.z = z
+        }
+        // 도는 쪽을 보고, 다 돌면 그 쪽으로 천천히 미끄러져 나간다.
+        s.heading = angle + Math.PI / 2
+        s.skateVX = Math.sin(s.heading) * 1.4
+        s.skateVZ = Math.cos(s.heading) * 1.4
+        s.goal = null
+        gliding = true
+      } else {
+        s.spin = null
+        const speed = Math.hypot(s.skateVX, s.skateVZ)
+        if (gesture === 'fall') {
+          // 넘어지면 금세 멈춘다.
+          const keep = Math.exp(-5 * dt)
+          s.skateVX *= keep
+          s.skateVZ *= keep
+        } else if (wantMove && !busy) {
+          // 급하게 되돌아가려 하면 비틀거린다.
+          if (speed > 2.2 && (s.skateVX * dirX + s.skateVZ * dirZ) / speed < -0.25 && now - s.wobbleAt > 1600) {
+            s.wobbleAt = now
+            world.gestureLocalCharacter('wobble')
+          }
+          const top = (s.goal ? s.runToGoal : input.isRunHeld()) ? SKATE_FAST_SPEED : SKATE_SPEED
+          const push = 1 - Math.exp(-SKATE_PUSH * dt)
+          s.skateVX += (dirX * top - s.skateVX) * push
+          s.skateVZ += (dirZ * top - s.skateVZ) * push
+        } else {
+          const keep = Math.exp(-SKATE_GLIDE * dt)
+          s.skateVX *= keep
+          s.skateVZ *= keep
+          if (speed < 0.08) s.skateVX = s.skateVZ = 0
+        }
+        const want = Math.hypot(s.skateVX, s.skateVZ) * dt
+        if (want > 0.0005) {
+          const beforeX = s.position.x
+          const beforeZ = s.position.z
+          moveWithCollision(s.position, s.skateVX * dt, s.skateVZ * dt, BODY_RADIUS, world.getSnowmanObstacles())
+          const moved = Math.hypot(s.position.x - beforeX, s.position.z - beforeZ)
+          if (moved < want * 0.4 && want / dt > 2.4 && gesture !== 'fall') {
+            // 가장자리에 정면으로 부딪혔다: 엉덩방아를 찧고 2초 뒤에 일어난다.
+            s.skateVX = s.skateVZ = 0
+            s.goal = null
+            world.gestureLocalCharacter('fall', true)
+            audioEngine.footstep()
+          } else if (moved < want * 0.97) {
+            // 비스듬히 닿았다: 가장자리를 따라 흐르며 속도를 잃는다.
+            s.skateVX = ((s.position.x - beforeX) / dt) * 0.9
+            s.skateVZ = ((s.position.z - beforeZ) / dt) * 0.9
+          }
+          if (s.goal) s.blockedSeconds = moved < want * 0.25 ? s.blockedSeconds + dt : 0
+          // 미끄러지는 쪽으로 몸이 천천히 돈다(방향 전환이 느리다).
+          if (want / dt > 0.5) s.heading += shortestAngle(s.heading, Math.atan2(s.skateVX, s.skateVZ)) * Math.min(dt * 5, 1)
+          // 발로 미는 동안에만 다리가 움직인다. 키를 떼면 그대로 미끄러진다.
+          if (wantMove) motion.stride += (moved * Math.PI) / 1.5
+          gliding = want / dt > 0.4
+        }
+        // 클릭해서 가는 중이면, 다 와 갈 때 미는 것을 멈추고 미끄러져 선다.
+        if (s.goal && s.path.length <= 1 && Math.hypot(s.goal.x - s.position.x, s.goal.z - s.position.z) < 1.6) s.goal = null
+      }
+      audioEngine.setSkate(gliding && gesture !== 'fall' ? Math.hypot(s.skateVX, s.skateVZ) / SKATE_FAST_SPEED : 0)
+    } else {
+      if (s.wasOnIce) audioEngine.setSkate(0)
+      s.skateVX = s.skateVZ = 0
+      s.spin = null
+    }
+    s.wasOnIce = onIce
+    if (moving && !onIce) {
       const beforeX = s.position.x
       const beforeZ = s.position.z
       const stepLength = (running ? RUN_SPEED : WALK_SPEED) * dt
@@ -581,15 +770,16 @@ export function Player() {
       motion.stride += (stepLength * Math.PI) / MathUtils.lerp(STEP_LENGTH, RUN_STEP_LENGTH, motion.run)
     }
     // 걷기와 서 있기 사이를 부드럽게 오간다.
-    motion.walk = MathUtils.damp(motion.walk, moving ? 1 : 0, 10, dt)
-    motion.run = MathUtils.damp(motion.run, running ? 1 : 0, 7, dt)
-    if (me) syncMotion(motion, feel, me, now, dt, moving || s.rideSpeed > 0.5 || passenger)
+    motion.walk = MathUtils.damp(motion.walk, (onIce ? gliding : moving) ? 1 : 0, 10, dt)
+    motion.run = MathUtils.damp(motion.run, running && !onIce ? 1 : 0, 7, dt)
+    if (me) syncMotion(motion, feel, me, now, dt, (onIce ? gliding : moving) || s.rideSpeed > 0.5 || passenger)
 
     // 발이 땅에 닿는 순간마다 눈 밟는 소리를 내고, 눈 위에 발자국을 찍는다. (자전거를 타고 있을 때는 아니다)
     const step = Math.floor(motion.stride / Math.PI)
     if (step !== s.lastStep) {
       s.lastStep = step
-      if (!me?.ride) {
+      // (자전거를 탈 때와 얼음 위에서는 발자국이 없다. 얼음에는 스케이트 자국이 남는다: SkateRink.tsx)
+      if (!me?.ride && !onIce) {
         audioEngine.footstep()
         // 왼발과 오른발이 번갈아 찍힌다.
         const side = step % 2 === 0 ? 0.11 : -0.11
@@ -669,6 +859,7 @@ export function Player() {
       <group ref={group} position={[startPose().x, 0, startPose().z]} rotation-y={startPose().heading}>
         <Character look={look} motion={motion} />
         <RiddenBike character={world.getLocalCharacter} drive={motion} />
+        <RiddenSled character={world.getLocalCharacter} />
       </group>
 
       {/* 클릭한 목적지를 알려 주는 고리 */}

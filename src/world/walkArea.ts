@@ -118,8 +118,30 @@ export async function loadWalkArea(): Promise<void> {
     mask[i] = flags & 1
     solid[i] = (flags >> 1) & 1
     hasGround[i] = (flags >> 2) & 1
-    openCount += mask[i]
   }
+  // 코드로 놓은 바닥(얼음판, 경사로, 눈 언덕)을 덧댄다.
+  for (const floor of ACTIVE_MAP.floors ?? []) {
+    const [west, east, north, south] = floor.rect
+    const ix0 = Math.max(Math.floor((west - meta.minX) / meta.cell), 0)
+    const ix1 = Math.min(Math.ceil((east - meta.minX) / meta.cell), meta.width)
+    const iz0 = Math.max(Math.floor((north - meta.minZ) / meta.cell), 0)
+    const iz1 = Math.min(Math.ceil((south - meta.minZ) / meta.cell), meta.height)
+    for (let iz = iz0; iz < iz1; iz++) {
+      for (let ix = ix0; ix < ix1; ix++) {
+        const i = iz * meta.width + ix
+        // 물 위에 여는 바닥은 원래 걸을 수 있던 칸(강변의 단)을 건드리지 않고, 언덕은 땅이 있는 칸만 높인다.
+        if (floor.open ? mask[i] === 1 : hasGround[i] === 0) continue
+        const h = floor.height(meta.minX + (ix + 0.5) * meta.cell, meta.minZ + (iz + 0.5) * meta.cell)
+        if (h === null) continue
+        heightCode[i] = Math.max(Math.round((h - meta.heightBase) / meta.heightStep), 0)
+        if (floor.open || floor.clear) {
+          mask[i] = 1
+          hasGround[i] = 1
+        }
+      }
+    }
+  }
+  for (let i = 0; i < cells; i++) openCount += mask[i]
   const openCells = new Uint32Array(openCount)
   for (let i = 0, n = 0; i < cells; i++) if (mask[i]) openCells[n++] = i
   grid = {

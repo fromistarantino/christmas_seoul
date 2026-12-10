@@ -61,6 +61,7 @@ import {
 import { afterRide, isRiding } from './busTrip'
 import { closeLetter, drawLetter, getLetter, GIFT_OPEN_SECONDS, giftOpenedAt, markGiftOpened, subscribeLetter } from './gifts'
 import { interactableOnRay, nearestInteractable, type Interactable } from './interact'
+import { SLED_HEADING, sledRearSeat } from './sled'
 import { forgetRider, getLeftBikes, getShown, leftBikeIdOf, passengerOf, rearSeatOf, ringBell, setRide, tickRiders } from './bikes'
 import { isOnRoad } from './roads'
 import { groundHeight } from './walkArea'
@@ -408,8 +409,8 @@ export const world = {
   },
 
   /** 내 캐릭터가 몸짓(손 흔들기, 인사)을 한다. 다른 몸짓을 하는 중이면 무시된다. */
-  gestureLocalCharacter(type: Exclude<GestureType, 'build'>): boolean {
-    if (!startGesture(LOCAL_ID, type, worldNow())) return false
+  gestureLocalCharacter(type: Exclude<GestureType, 'build'>, force = false): boolean {
+    if (!startGesture(LOCAL_ID, type, worldNow(), force)) return false
     remote.sendGesture(type)
     return true
   },
@@ -486,6 +487,12 @@ export const world = {
       openMapSelect()
       return true
     }
+    if (item.kind === 'spin') {
+      // 스케이트장: 손을 잡은 짝과 같이 돈다(짝의 화면도 이 몸짓을 보고 함께 돈다).
+      if (!startGesture(LOCAL_ID, 'spin', now)) return false
+      remote.sendGesture('spin')
+      return true
+    }
     // 자전거: 이미 타고 있거나, 자리에 앉아 있거나, 몸짓을 하는 중이면 탈 수 없다.
     if (me.ride || me.spotId || activeGesture(me, now) === 'build') return false
     if (item.kind === 'bike' || item.kind === 'tandem') {
@@ -494,6 +501,24 @@ export const world = {
       if (left) me.heading = left.heading
       setRide(me, item.kind === 'bike' ? 'solo' : 'tandem', null, now)
       remote.sendRide(me.ride ?? null, null)
+      return true
+    }
+    if (item.kind === 'sled') {
+      // 눈썰매: 꼭대기의 썰매에 앉는다(자리까지는 Player가 옮겨 준다). 앞으로 가는 키를 누르면 출발한다.
+      me.heading = SLED_HEADING
+      setRide(me, 'sled', null, now)
+      remote.sendRide('sled', null)
+      return true
+    }
+    if (item.kind === 'sledback' && item.ref) {
+      const driver = getCharacter(item.ref)
+      if (!driver || driver.ride !== 'sled' || passengerOf(driver.id)) return false
+      setRide(me, 'sledback', driver.id, now)
+      const seat = sledRearSeat(getShown(driver.id) ?? driver)
+      me.x = seat.x
+      me.z = seat.z
+      me.heading = driver.heading
+      remote.sendRide('sledback', driver.id)
       return true
     }
     if (item.kind === 'ride' && item.ref) {
@@ -527,6 +552,11 @@ export const world = {
     if (!me || !ringBell(me, worldNow())) return false
     remote.sendBell()
     return true
+  },
+
+  /** 이어진 서버가 스케이트장과 눈썰매를 아는지 */
+  knowsPlayAreas(): boolean {
+    return remote.knowsPlayAreas()
   },
 
   /** 이어진 서버가 자전거의 빠르기를 받아 주는지 */

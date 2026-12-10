@@ -83,10 +83,27 @@ export function rearSeatOf(driver: { x: number; z: number; heading: number }): {
   }
 }
 
-/** 그 사람이 운전하는 2인용 자전거의 뒷자리에 탄 캐릭터. 없으면 null */
+/** 그 사람이 모는 2인용 자전거(또는 눈썰매)의 뒷자리에 탄 캐릭터. 없으면 null */
 export function passengerOf(driverId: string): CharacterState | null {
-  for (const c of listCharacters()) if (c.ride === 'back' && c.rideWith === driverId) return c
+  for (const c of listCharacters()) if (isBackSeat(c.ride) && c.rideWith === driverId) return c
   return null
+}
+
+/** 뒷자리에 탄 모습인지 (2인용 자전거의 뒤, 눈썰매의 뒤) */
+export function isBackSeat(ride: RideKind | null | undefined): boolean {
+  return ride === 'back' || ride === 'sledback'
+}
+
+/** 자전거를 타는 모습인지 (눈썰매는 아니다) */
+export function isBikeRide(ride: RideKind | null | undefined): boolean {
+  return ride === 'solo' || ride === 'tandem' || ride === 'back'
+}
+
+// 타는 모습이 바뀔 때 알림을 받는다(눈썰매 쪽이 쓴다): (캐릭터, 전의 모습, 새 모습, 시각)
+const rideListeners = new Set<(c: CharacterState, before: RideKind | null, ride: RideKind | null, nowMs: number) => void>()
+export function onRideChange(listener: (c: CharacterState, before: RideKind | null, ride: RideKind | null, nowMs: number) => void): () => void {
+  rideListeners.add(listener)
+  return () => rideListeners.delete(listener)
 }
 
 // ---------- 내린 뒤 서 있는 자전거 ----------
@@ -175,8 +192,9 @@ export function setRide(c: CharacterState, ride: RideKind | null, withId: string
     const taken = leftBikes.find((b) => b.kind === ride && Math.hypot(b.x - at.x, b.z - at.z) < LEFT_BIKE_REACH + 0.4)
     if (taken) takeLeftBike(taken.id)
   }
+  for (const fn of rideListeners) fn(c, before, ride, nowMs)
   c.ride = ride
-  c.rideWith = ride === 'back' ? withId : null
+  c.rideWith = isBackSeat(ride) ? withId : null
   // 자전거에 타면 쓰던 자리(불가 등)에서는 나온 것이 된다.
   if (ride) c.spotId = null
 }
@@ -193,9 +211,9 @@ export function forgetRider(id: string, nowMs: number) {
 export function tickRiders(nowMs: number) {
   pruneLeftBikes(nowMs)
   for (const c of listCharacters()) {
-    if (c.ride !== 'back' || c.isLocal) continue
+    if (!isBackSeat(c.ride) || c.isLocal) continue
     const driver = c.rideWith ? getCharacter(c.rideWith) : undefined
-    if (!driver || driver.ride !== 'tandem') setRide(c, null, null, nowMs)
+    if (!driver || driver.ride !== (c.ride === 'back' ? 'tandem' : 'sled')) setRide(c, null, null, nowMs)
   }
 }
 

@@ -6,7 +6,9 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { MathUtils, type Group } from 'three'
 import { RiddenBike } from '../scene/props/Bikes'
-import { clearShown, getShown, pedalTurn, rearSeatOf, setShown } from '../world/bikes'
+import { RiddenSled } from '../scene/props/SledHill'
+import { clearShown, getShown, isBackSeat, isBikeRide, pedalTurn, rearSeatOf, setShown } from '../world/bikes'
+import { sledRearSeat } from '../world/sled'
 import { groundHeight } from '../world/walkArea'
 import { world, type CharacterState } from '../world/worldState'
 import { Character, createMotion } from './Character'
@@ -41,9 +43,9 @@ function OtherCharacter({ character }: { character: CharacterState }) {
     const beforeZ = s.z
     const beforeHeading = s.heading
     // 2인용 자전거의 뒷자리에 탄 사람은, 운전하는 사람이 화면에 보이는 자리를 그대로 따라간다.
-    const driverPose = character.ride === 'back' && character.rideWith ? getShown(character.rideWith) : undefined
+    const driverPose = isBackSeat(character.ride) && character.rideWith ? getShown(character.rideWith) : undefined
     if (driverPose) {
-      const seat = rearSeatOf(driverPose)
+      const seat = character.ride === 'back' ? rearSeatOf(driverPose) : sledRearSeat(driverPose)
       s.x = seat.x
       s.z = seat.z
       s.heading = driverPose.heading
@@ -71,8 +73,9 @@ function OtherCharacter({ character }: { character: CharacterState }) {
       setShown(character.id, s.x, s.z, s.heading, motion.stride, motion.roll, s.sway)
       return
     }
-    const riding = !!character.ride
-    const walking = moved / dt > 0.3 && !riding
+    const riding = isBikeRide(character.ride)
+    const sledding = !riding && !!character.ride
+    const walking = moved / dt > 0.3 && !riding && !sledding
     if (riding) {
       // 자전거: 걷는 모습 대신 페달을 밟고, 도는 쪽으로 몸이 기운다.
       motion.run = 0
@@ -91,6 +94,15 @@ function OtherCharacter({ character }: { character: CharacterState }) {
           world.addFootprint(s.x - Math.sin(s.heading) * 0.5, s.z - Math.cos(s.heading) * 0.5, s.heading)
         }
       }
+    } else if (sledding) {
+      // 눈썰매: 앉은 채로 미끄러진다. 방향을 잡는 쪽으로 몸이 조금 기운다.
+      motion.run = 0
+      motion.roll += moved
+      if (driverPose) motion.lean = driverPose.lean
+      else {
+        const turned = Math.atan2(Math.sin(s.heading - beforeHeading), Math.cos(s.heading - beforeHeading))
+        motion.lean = MathUtils.damp(motion.lean, MathUtils.clamp((-turned / dt) * 0.12, -0.2, 0.2), 6, dt)
+      }
     } else {
       // 다른 사람이 달리는지는 따로 전해 받지 않고, 움직이는 빠르기로 안다.
       motion.run = MathUtils.damp(motion.run, moved / dt > RUN_ABOVE ? 1 : 0, 5, dt)
@@ -98,7 +110,7 @@ function OtherCharacter({ character }: { character: CharacterState }) {
       motion.lean = 0
     }
     motion.walk = MathUtils.damp(motion.walk, walking ? 1 : 0, 10, dt)
-    syncMotion(motion, feel, character, worldNow(), dt, walking || (riding && moved / dt > 0.5))
+    syncMotion(motion, feel, character, worldNow(), dt, walking || ((riding || sledding) && moved / dt > 0.5))
     setShown(character.id, s.x, s.z, s.heading, motion.stride, motion.roll, motion.lean)
 
     // 걸음마다 눈 위에 발자국을 찍는다.
@@ -123,6 +135,7 @@ function OtherCharacter({ character }: { character: CharacterState }) {
         <>
           <Character look={character.look} motion={motion} hideName={!named} />
           <RiddenBike character={() => character} drive={motion} />
+          <RiddenSled character={() => character} />
         </>
       )}
     </group>

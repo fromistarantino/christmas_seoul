@@ -323,6 +323,45 @@ export function playDingDong(ctx: AudioContext, output: AudioNode, loudness = 0.
  * 버스 안의 소리: 낮게 웅웅거리는 엔진과, 일정한 박자로 유리를 닦는 와이퍼.
  * 둘 다 작게 깔린다. 돌려받은 함수를 부르면 서서히 멎는다. speed(0~1)로 엔진 소리의 높이를 바꾼다.
  */
+/**
+ * 스케이트가 얼음을 긁는 소리: 높은 음역의 잡음이 발을 밀 때마다 '스윽' 하고 커졌다 작아진다.
+ * setSpeed(0~1)로 빠르기를 알리면 그만큼 커진다. 0이면 소리가 나지 않는다.
+ */
+export function startSkate(ctx: AudioContext, output: AudioNode): { setSpeed(speed: number): void } {
+  const length = ctx.sampleRate * 2
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate)
+  const data = buffer.getChannelData(0)
+  for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1
+  const noise = ctx.createBufferSource()
+  noise.buffer = buffer
+  noise.loop = true
+  const band = ctx.createBiquadFilter()
+  band.type = 'bandpass'
+  band.frequency.value = 3800
+  band.Q.value = 0.9
+  // 발을 번갈아 미는 박자로 소리가 오르내린다
+  const stroke = ctx.createGain()
+  stroke.gain.value = 0.55
+  const lfo = ctx.createOscillator()
+  lfo.frequency.value = 1.3
+  const depth = ctx.createGain()
+  depth.gain.value = 0.45
+  lfo.connect(depth).connect(stroke.gain)
+  const volume = ctx.createGain()
+  volume.gain.value = 0
+  noise.connect(band).connect(stroke).connect(volume).connect(output)
+  noise.start()
+  lfo.start()
+  return {
+    setSpeed(speed) {
+      const s = Math.min(Math.max(speed, 0), 1)
+      volume.gain.setTargetAtTime(0.05 * s, ctx.currentTime, 0.15)
+      band.frequency.setTargetAtTime(3000 + 1800 * s, ctx.currentTime, 0.2)
+      lfo.frequency.setTargetAtTime(0.9 + 0.8 * s, ctx.currentTime, 0.3)
+    },
+  }
+}
+
 export function startBusRide(ctx: AudioContext, output: AudioNode): { setSpeed(speed: number): void; stop(): void } {
   const out = ctx.createGain()
   out.gain.value = 0

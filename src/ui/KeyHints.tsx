@@ -1,6 +1,7 @@
 /**
  * 화면 아래의 작은 조작 안내.
  */
+import { sledWaiting } from '../world/sled'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { flyMode } from '../admin/flyMode'
 import { getLastBlock } from '../world/walkArea'
@@ -46,13 +47,25 @@ export function KeyHints() {
   const [canBuild, setCanBuild] = useState(true)
   // 가까이에 쓸 수 있는 자리가 있으면 그 안내가 뜬다(앉기, 손 쬐기, 음식 받기, 연주하기).
   const [spotLabel, setSpotLabel] = useState('')
+  // 안내 앞에 붙는 키의 이름. 거의 늘 스페이스다(눈썰매는 출발과 방향 잡기가 다른 키다).
+  const [spotKey, setSpotKey] = useState('스페이스')
   useEffect(() => {
     const id = window.setInterval(() => {
       setFlyNote(flyMode.getNote())
       setCanBuild(world.canBuildSnowman())
       const using = world.getLocalSpot()
       const near = using ? null : world.getNearbyUse()
-      const ride = world.getLocalCharacter()?.ride
+      const me = world.getLocalCharacter()
+      const ride = me?.ride
+      if (me && (ride === 'sled' || ride === 'sledback')) {
+        // 눈썰매: 꼭대기에서는 출발하는 법을, 내려가는 동안에는 방향 잡는 법을 알려 준다.
+        const driver = ride === 'sled' ? me : me.rideWith ? world.getCharacter(me.rideWith) : undefined
+        const waiting = !!driver && sledWaiting(driver)
+        setSpotKey(ride === 'sledback' ? '스페이스' : waiting ? 'W' : 'A D')
+        setSpotLabel(ride === 'sledback' ? (waiting ? '썰매에서 내리기' : '') : waiting ? '출발 · 스페이스로 내리기' : '방향 잡기')
+        return
+      }
+      setSpotKey('스페이스')
       if (ride) {
         // 자전거를 타고 있을 때: 내리는 법을 알려 주고, 계단에 막혔으면 그 까닭도 알려 준다.
         const block = getLastBlock()
@@ -82,7 +95,7 @@ export function KeyHints() {
     <>
       {spotLabel && (
         <div className="spot-hint" aria-live="polite">
-          <kbd>스페이스</kbd>
+          <kbd>{spotKey}</kbd>
           {spotLabel}
         </div>
       )}

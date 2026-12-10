@@ -22,7 +22,7 @@ import {
   type GestureType,
   type RideKind,
 } from './characters'
-import { forgetRider, ringBell, setRide } from './bikes'
+import { forgetRider, isBackSeat, ringBell, setRide } from './bikes'
 import { markGiftOpened } from './gifts'
 import { toNameCode } from './nicknames'
 import { ACTIVE_MAP, DEFAULT_MAP } from '../maps'
@@ -140,12 +140,12 @@ function toState(c: NetCharacter): CharacterState {
   const name = toNameCode(c.look?.name)
   const look: CharacterLook = { scarfColor: c.look.scarfColor, hatColor: c.look.hatColor, ...(name && { name }) }
   const ride = toRide(c.ride)
-  return { ...c, look, id: PREFIX + c.id, isLocal: false, ride, rideWith: ride === 'back' ? toLocalId(c.rideWith) : null }
+  return { ...c, look, id: PREFIX + c.id, isLocal: false, ride, rideWith: isBackSeat(ride) ? toLocalId(c.rideWith) : null }
 }
 
 /** 받은 값이 자전거를 타는 모습이 맞는지 본다 */
 function toRide(value: unknown): RideKind | null {
-  return value === 'solo' || value === 'tandem' || value === 'back' ? value : null
+  return value === 'solo' || value === 'tandem' || value === 'back' || value === 'sled' || value === 'sledback' ? value : null
 }
 
 /** 서버의 이름표를 이 화면에서 쓰는 이름표로 바꾼다 (나 자신이면 'me') */
@@ -247,7 +247,7 @@ function onMessage(text: string) {
       const c = message.id === myId ? local : getCharacter(PREFIX + message.id)
       if (!c) break
       const ride = toRide(message.kind)
-      setRide(c, ride, ride === 'back' ? toLocalId(message.with) : null, worldNow())
+      setRide(c, ride, isBackSeat(ride) ? toLocalId(message.with) : null, worldNow())
       break
     }
     case 'ride-denied':
@@ -508,7 +508,7 @@ export const remote = {
     return !welcomed || serverVersion >= 4
   },
 
-  sendGesture(kind: 'wave' | 'bow') {
+  sendGesture(kind: Exclude<GestureType, 'build'>) {
     send({ type: 'gesture', kind })
   },
 
@@ -533,6 +533,11 @@ export const remote = {
   /** 이어진 서버가 자전거의 빠르기를 받아 주는지 (예전 서버는 달리기보다 빠르면 되돌린다) */
   allowsBikeSpeed(): boolean {
     return !welcomed || serverVersion >= 2
+  },
+
+  /** 이어진 서버가 스케이트장(물 위의 얼음)과 눈썰매를 아는지 (예전 서버는 얼음 위의 자리를 받아 주지 않는다) */
+  knowsPlayAreas(): boolean {
+    return !welcomed || serverVersion >= 13
   },
 
   sendBuild(x: number, z: number, h: number) {

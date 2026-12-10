@@ -72,8 +72,8 @@ const FOUNTAIN_SECONDS = 120
 const RUN_SPEED = 3.2
 /** 자전거를 탔을 때의 가장 빠른 속도(m/s). src/world/bikes.ts의 TANDEM_PAIR_SPEED */
 const BIKE_SPEED = 5.4
-/** 서버의 판 번호: 화면이 '무엇을 아는 서버인지' 가리는 데 쓴다 (2 = 자전거, 3 = 맵마다 다른 방, 4 = 관리자가 날다가 내려서기, 5 = 짧은 위치 신호와 전체 정원, 6 = 한 방에 300명, 7 = 펑펑의 2배·3배 눈) */
-const SERVER_VERSION = 12
+/** 서버의 판 번호: 화면이 '무엇을 아는 서버인지' 가리는 데 쓴다 (2 = 자전거, 3 = 맵마다 다른 방, 4 = 관리자가 날다가 내려서기, 5 = 짧은 위치 신호와 전체 정원, 6 = 한 방에 300명, 7 = 펑펑의 2배·3배 눈, 10 = 자전거 벨, 11 = 버스 방, 12 = 불꽃놀이 시간표와 분수, 13 = 스케이트장과 눈썰매) */
+const SERVER_VERSION = 13
 /** 웃기 키를 한 번 누르면 웃는 시간(초). src/world/characters.ts의 SMILE_SECONDS */
 const SMILE_SECONDS = 3
 /** 눈: src/world/worldState.ts와 같은 값 */
@@ -99,7 +99,8 @@ const SPOT_CAPACITY = { seat: 1, play: 1, warm: 12 }
 const MAPS = [
   { id: 'dongdaemun', dir: 'models', mask: 'walk-mask.bin' },
   { id: 'banpo', dir: 'maps/banpo', mask: 'masks/banpo.bin' },
-  { id: 'yeouido', dir: 'maps/yeouido', mask: 'masks/yeouido.bin' },
+  // extra: 모델에는 없지만 화면이 따로 깔아 둔 바닥 [서쪽 x, 동쪽 x, 북쪽 z, 남쪽 z]. src/maps/yeouido/play.ts와 같아야 한다 (스케이트장의 얼음과 내려가는 길, 눈썰매 언덕)
+  { id: 'yeouido', dir: 'maps/yeouido', mask: 'masks/yeouido.bin', extra: [[-125, -95, -105, -83], [-148, -76, -14.5, 4.5]] },
 ]
 const DEFAULT_MAP = MAPS[0].id
 
@@ -122,7 +123,7 @@ for (const map of MAPS) {
   try {
     // 지도의 크기는 사이트와 같은 파일(walk.json)에서, 걸을 수 있는지는 칸 하나에 1비트인 파일에서 읽는다.
     const meta = JSON.parse(readFileSync(join(here, '../public', map.dir, 'walk.json'), 'utf8'))
-    walks.set(map.id, { ...meta, bits: readFileSync(join(here, map.mask)) })
+    walks.set(map.id, { ...meta, bits: readFileSync(join(here, map.mask)), extra: map.extra ?? [] })
   } catch {
     walks.set(map.id, null)
     console.warn(`걷는 구역 지도를 읽지 못했습니다(${map.id}). 위치는 속도만 검사합니다.`)
@@ -133,6 +134,7 @@ for (const map of MAPS) {
 function nearWalkable(mapId, x, z) {
   const walk = walks.get(mapId)
   if (!walk) return true
+  for (const [x0, x1, z0, z1] of walk.extra) if (x >= x0 - 0.5 && x <= x1 + 0.5 && z >= z0 - 0.5 && z <= z1 + 0.5) return true
   const ix = Math.floor((x - walk.minX) / walk.cell)
   const iz = Math.floor((z - walk.minZ) / walk.cell)
   for (let dz = -2; dz <= 2; dz++) {
@@ -287,16 +289,18 @@ function publicCharacter(client) {
   }
 }
 
-/** 그 사람이 운전하는 2인용 자전거의 뒷자리에 탄 사람. 없으면 null */
+/** 그 사람이 모는 2인용 자전거(또는 눈썰매)의 뒷자리에 탄 사람. 없으면 null */
 function passengerOf(driver) {
-  for (const other of driver.room.clients.values()) if (other.ride === 'back' && other.rideWith === driver.id) return other
+  for (const other of driver.room.clients.values()) {
+    if ((other.ride === 'back' || other.ride === 'sledback') && other.rideWith === driver.id) return other
+  }
   return null
 }
 
 /** 자전거에서 내리게 한다. 운전하던 사람이면 뒷자리의 사람도 함께 내린다(자전거가 사라지므로). 모두에게 알린다 */
 function endRide(client, tellSelf) {
   if (!client.ride) return
-  const passenger = client.ride === 'tandem' ? passengerOf(client) : null
+  const passenger = client.ride === 'tandem' || client.ride === 'sled' ? passengerOf(client) : null
   client.ride = null
   client.rideWith = null
   broadcast(client.room, { type: 'ride', id: client.id, kind: null }, tellSelf ? null : client)
@@ -335,6 +339,9 @@ function samePassword(given) {
   return timingSafeEqual(a, b)
 }
 
+/** 놀다가 저절로 나오는 몸짓: 스케이트장의 휘청·엉덩방아·같이 돌기, 눈썰매 끝의 눈더미 */
+const PLAY_GESTURES = new Set(['wobble', 'fall', 'spin', 'crash'])
+
 const handlers = {
   /** 위치: 너무 빠르거나 걸을 수 없는 곳이면 받아들이지 않고 마지막 자리로 되돌린다 */
   move(client, message, now) {
@@ -368,10 +375,14 @@ const handlers = {
     client.dirty = true
   },
 
-  /** 몸짓: 손 흔들기와 인사. 1.2초에 한 번까지 */
+  /** 몸짓: 손 흔들기와 인사는 1.2초에 한 번까지. 놀다가 나오는 몸짓(휘청, 엉덩방아, 같이 돌기, 눈더미에 박히기)은 0.5초에 한 번까지 */
   gesture(client, message, now) {
-    if (message.kind !== 'wave' && message.kind !== 'bow') return
-    if (!allowEvery(client, 'gesture', 1200, now)) return
+    if (PLAY_GESTURES.has(message.kind)) {
+      if (!allowEvery(client, 'play-gesture', 500, now)) return
+    } else {
+      if (message.kind !== 'wave' && message.kind !== 'bow') return
+      if (!allowEvery(client, 'gesture', 1200, now)) return
+    }
     client.gesture = message.kind
     client.gestureStartedMs = now
     broadcastNear(client.room, client, { type: 'gesture', id: client.id, kind: message.kind, at: now })
@@ -488,13 +499,15 @@ const handlers = {
       client.jumpAllowedUntil = now + 1500
       return
     }
-    if (kind !== 'solo' && kind !== 'tandem' && kind !== 'back') return
+    if (kind !== 'solo' && kind !== 'tandem' && kind !== 'back' && kind !== 'sled' && kind !== 'sledback') return
     if (client.ride) endRide(client, false)
     let driver = null
-    if (kind === 'back') {
+    if (kind === 'back' || kind === 'sledback') {
+      // 뒷자리: 2인용 자전거의 뒤, 또는 다른 사람이 앉은 눈썰매의 뒤
+      const front = kind === 'back' ? 'tandem' : 'sled'
       driver = typeof message.with === 'string' ? client.room.clients.get(message.with) : null
       const ok =
-        driver && driver !== client && driver.ride === 'tandem' && !passengerOf(driver) && Math.hypot(driver.x - client.x, driver.z - client.z) < 6
+        driver && driver !== client && driver.ride === front && !passengerOf(driver) && Math.hypot(driver.x - client.x, driver.z - client.z) < 6
       if (!ok) {
         send(client, { type: 'ride-denied' })
         return

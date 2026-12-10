@@ -5,6 +5,7 @@
  */
 import type { MapBundle } from '../types'
 import { places } from './places'
+import { FLOORS, RINK, SLED_HILL } from './play'
 
 export const yeouido: MapBundle = {
   id: 'yeouido',
@@ -23,5 +24,11 @@ export const yeouido: MapBundle = {
   // 처음에는 북쪽을 본다: 물빛광장 끝의 큰 트리와 그 뒤의 한강이 보인다
   startHeading: Math.PI,
   // 처음 들어오는 광장 / 강가의 큰 트리 / 유람선 터미널 광장 / 물 위의 무대 앞 / 동쪽 잔디밭 / 동쪽 끝의 둥근 길
+  // 스케이트장(강가의 얼음판)과 눈썰매 언덕: 자리와 모양은 play.ts
+  floors: FLOORS,
+  rink: RINK,
+  sledHill: SLED_HILL,
+  // 얼음판과 경사로, 눈 언덕에는 가로등이나 장식을 세우지 않는다
+  keepClear: [[-128, -92, -108, -78], [-152, -74, -16, 6]],
   catHomes: [[0, 8, 11], [0, -52, 10], [-467, 26, 11], [-640, 31, 10], [493, -76, 11], [643, -59, 11]],
 }

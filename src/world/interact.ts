@@ -1,11 +1,11 @@
 /**
  * 월드 상태의 일부: 스페이스 키로 '쓰는 것'들 가운데 머무는 자리(벤치, 불가, 악기)가 아닌 것.
- * 선물 상자, 자전거 대여 구역, 서 있는 자전거, 버스 정류장이 여기에 등록된다.
+ * 선물 상자, 자전거 대여 구역, 서 있는 자전거, 버스 정류장, 스케이트장의 같이 돌기, 눈썰매가 여기에 등록된다.
  * 가까이 가면 화면 아래에 안내가 뜨고, 스페이스를 누르면 종류에 맞는 일이 일어난다.
  */
 import { groundHeight } from './walkArea'
 
-export type InteractKind = 'gift' | 'bike' | 'tandem' | 'ride' | 'bus'
+export type InteractKind = 'gift' | 'bike' | 'tandem' | 'ride' | 'bus' | 'spin' | 'sled' | 'sledback'
 
 export interface Interactable {
   id: string

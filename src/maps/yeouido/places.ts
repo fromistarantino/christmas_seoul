@@ -147,8 +147,8 @@ const BENCHES: BenchPlace[] = [
   // 동쪽 끝의 강가: 강을 본다
   { x: 529, z: -127.5, heading: 3.14, model: 'kenney', hub: 'rest-5' },
   // 서쪽 잔디밭
-  { x: -122.6, z: -10, heading: 1.57, model: 'kenney', hub: 'rest-6' },
-  { x: -117.4, z: -10, heading: 4.71, model: 'kenney', hub: 'rest-6' },
+  { x: -122.6, z: 7.5, heading: 3.14, model: 'kenney', hub: 'rest-6' },
+  { x: -117.4, z: 7.5, heading: 3.14, model: 'kenney', hub: 'rest-6' },
   // 동쪽 잔디밭
   { x: 92.4, z: -15, heading: 1.57, model: 'kenney', hub: 'rest-7' },
   { x: 97.6, z: -15, heading: 4.71, model: 'kenney', hub: 'rest-7' },

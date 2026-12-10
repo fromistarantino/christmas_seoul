@@ -10,7 +10,8 @@ import { world } from '../world/worldState'
 import { getTrip } from '../world/busTrip'
 import { playBikeBell, playChime, playDeepBell, playDingDong, playFireworkBoom,
   playFireworkCrackle,
-  playFireworkLaunch, playSnowStep, startBells, startBusRide, startCityHum } from './ambient'
+  playFireworkLaunch, playSnowStep, startBells, startBusRide,
+  startSkate, startCityHum } from './ambient'
 import { createEnsemblePlayer, type EnsemblePlayer } from './ensemblePlayer'
 import { createSpatialSounds, type SpatialSounds } from './spatial'
 
@@ -73,6 +74,8 @@ let failedInARow = 0
 /** 버스 안의 소리(엔진, 와이퍼). 타고 있지 않으면 null */
 let busRide: ReturnType<typeof startBusRide> | null = null
 let busRideWanted = false
+/** 스케이트 소리(처음 얼음에 올라설 때 만든다) */
+let skate: ReturnType<typeof startSkate> | null = null
 
 // 버스를 타고 맵을 옮길 때 화면을 새로 열어도 음악이 이어지도록, 듣던 곡과 자리를 같은 탭 안에만 적어 둔다.
 const TRAVEL_KEY = 'christmas-seoul-music'
@@ -255,6 +258,16 @@ export const audioEngine = {
       busRide.stop()
       busRide = null
     }
+  },
+
+  /** 스케이트의 빠르기(0~1)를 알린다: 얼음을 긁는 소리가 따라 커진다. 0이면 조용하다 */
+  setSkate(speed: number) {
+    if (!ctx || !muffle) return
+    if (!skate) {
+      if (speed <= 0) return
+      skate = startSkate(ctx, muffle)
+    }
+    skate.setSpeed(state.on ? speed : 0)
   },
 
   /** 버스의 빠르기(0~1)를 알린다: 엔진 소리가 따라 바뀐다 */

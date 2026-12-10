@@ -14,14 +14,17 @@ export interface CharacterLook {
   name?: NameCode
 }
 
-/** 몸짓의 종류: 손 흔들기, 인사(꾸벅), 눈사람 만들기 */
-export type GestureType = 'wave' | 'bow' | 'build'
+/**
+ * 몸짓의 종류: 손 흔들기, 인사(꾸벅), 눈사람 만들기.
+ * 스케이트장에서: 비틀거리기(wobble), 엉덩방아(fall), 손잡고 같이 돌기(spin). 눈썰매: 눈 더미에 박히기(crash)
+ */
+export type GestureType = 'wave' | 'bow' | 'build' | 'wobble' | 'fall' | 'spin' | 'crash'
 
-/** 자전거를 타는 모습: 1인용 / 2인용의 앞자리(운전) / 2인용의 뒷자리 */
-export type RideKind = 'solo' | 'tandem' | 'back'
+/** 타는 모습: 자전거 1인용 / 2인용의 앞자리(운전) / 2인용의 뒷자리 / 눈썰매의 앞자리 / 눈썰매의 뒷자리 */
+export type RideKind = 'solo' | 'tandem' | 'back' | 'sled' | 'sledback'
 
 /** 각 몸짓이 이어지는 시간(초) */
-export const GESTURE_SECONDS: Record<GestureType, number> = { wave: 1.8, bow: 1.5, build: 3 }
+export const GESTURE_SECONDS: Record<GestureType, number> = { wave: 1.8, bow: 1.5, build: 3, wobble: 0.9, fall: 2, spin: 3.6, crash: 2.2 }
 
 /** 웃기 키를 한 번 누르면 웃는 시간(초) */
 export const SMILE_SECONDS = 3
@@ -50,7 +53,7 @@ export interface CharacterState {
   smileUntilMs?: number
   /** 자전거를 타고 있으면 그 모습. 타고 있지 않으면 없거나 null */
   ride?: RideKind | null
-  /** 2인용의 뒷자리에 탔을 때: 앞에서 운전하는 캐릭터의 이름표 */
+  /** 2인용 자전거나 눈썰매의 뒷자리에 탔을 때: 앞에 탄 캐릭터의 이름표 */
   rideWith?: string | null
   /** 동시 접속: 이 사람의 위치를 마지막으로 받은 시각과, 그 앞의 것과의 간격(ms). 먼 사람은 위치가 드물게 온다 */
   netAtMs?: number
@@ -125,15 +128,16 @@ export function activeGesture(c: CharacterState, nowMs: number): GestureType | n
 
 /**
  * 몸짓을 시작한다. 이미 다른 몸짓을 하는 중이면 시작하지 않고 false를 돌려준다.
- * 가까운 캐릭터가 같은 몸짓(손 흔들기, 인사)을 하고 있으면 둘 사이에 반짝임이 생긴다.
+ * 가까운 캐릭터가 같은 몸짓(손 흔들기, 인사, 같이 돌기)을 하고 있으면 둘 사이에 반짝임이 생긴다.
  */
-export function startGesture(id: string, type: GestureType, nowMs: number): boolean {
+export function startGesture(id: string, type: GestureType, nowMs: number, force = false): boolean {
   const c = characters.get(id)
-  if (!c || activeGesture(c, nowMs)) return false
+  // force: 하던 몸짓을 끊고 시작한다(비틀거리다 넘어질 때)
+  if (!c || (!force && activeGesture(c, nowMs))) return false
   c.gesture = type
   c.gestureStartedMs = nowMs
 
-  if (type !== 'build') {
+  if (type === 'wave' || type === 'bow' || type === 'spin') {
     for (const other of characters.values()) {
       if (other === c || activeGesture(other, nowMs) !== type) continue
       if (Math.hypot(other.x - c.x, other.z - c.z) > SPARKLE_DISTANCE) continue
@@ -147,7 +151,8 @@ export function startGesture(id: string, type: GestureType, nowMs: number): bool
 
 /** 캐릭터가 지금 웃고 있는지: 웃기 키를 눌렀거나, 손을 흔드는 중이다 */
 export function isSmiling(c: CharacterState, nowMs: number): boolean {
-  return nowMs < (c.smileUntilMs ?? 0) || activeGesture(c, nowMs) === 'wave'
+  const gesture = activeGesture(c, nowMs)
+  return nowMs < (c.smileUntilMs ?? 0) || gesture === 'wave' || gesture === 'spin'
 }
 
 /**
