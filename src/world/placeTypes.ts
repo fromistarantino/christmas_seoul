@@ -5,7 +5,8 @@
  * 방향 약속: 북쪽 = -z, 동쪽 = +x. heading은 0이면 +z(남쪽), 파이면 -z(북쪽)를 본다.
  */
 
-export type FoodKind = 'bungeoppang' | 'eomuk'
+/** 받아 드는 음식. ramen은 편의점 앞 조리기에서 끓여 받는 한강 라면이다(앉아서 먹는다) */
+export type FoodKind = 'bungeoppang' | 'eomuk' | 'ramen'
 export type InstrumentKind = 'piano' | 'guitar' | 'bells' | 'drum'
 
 export const NORTH = Math.PI
@@ -124,6 +125,26 @@ export interface BikeRackPlace {
   heading: number
 }
 
+/**
+ * 그네 벤치: 나무 틀에 매단 2인용 의자. heading은 앉아서 바라보는 방향(강 쪽)
+ * 스페이스로 앉으면 천천히 흔들리고, X로 발을 구르면 잠깐 더 크게 흔들린다.
+ */
+export interface SwingPlace {
+  x: number
+  z: number
+  heading: number
+}
+
+/**
+ * 작은 편의점: 불 켜진 가게와 그 앞의 라면 조리기. heading은 가게 앞면이 보는 방향
+ * 조리기 앞에서 스페이스를 누르면 5초 뒤 라면 그릇을 받는다. 먹을 탁자는 tables에 따로 적는다.
+ */
+export interface StorePlace {
+  x: number
+  z: number
+  heading: number
+}
+
 /** 맵 하나에 놓는 거점의 목록 전부. 목록의 순서가 자리의 이름(번호)이 되므로, 새 자리는 끝에 더한다. */
 export interface MapPlaces {
   bigTrees: BigTreePlace[]
@@ -140,4 +161,8 @@ export interface MapPlaces {
   giftBoxes: { x: number; z: number }[]
   photoZones: PhotoZonePlace[]
   bikeRacks: BikeRackPlace[]
+  /** 전망 좋은 그네 (없는 맵도 있다) */
+  swings?: SwingPlace[]
+  /** 편의점과 라면 조리기 (없는 맵도 있다) */
+  stores?: StorePlace[]
 }

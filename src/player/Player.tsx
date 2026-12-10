@@ -16,6 +16,8 @@ import {
   type MeshBasicMaterial,
 } from 'three'
 import { flyMode } from '../admin/flyMode'
+import { isEating } from '../world/activity'
+import { LIE_DOWN_SECONDS } from '../world/angels'
 import { audioEngine } from '../audio/audioEngine'
 import { Character, createMotion } from '../character/Character'
 import { createFeel, syncMotion } from '../character/motionFromState'
@@ -192,6 +194,9 @@ export function Player() {
     /** 줌으로 고른 거리와, 그 값을 부드럽게 따라가는 거리 */
     zoomGoal: CAMERA_DISTANCE,
     zoomShown: CAMERA_DISTANCE,
+    /** 눈 천사: 눕기 시작한 시각. 라면: 마지막으로 후루룩 소리를 낸 젓가락의 번호 */
+    liedAtMs: 0,
+    lastSip: -1,
     /** 자전거: 지금 빠르기(m/s)와, 마지막 바퀴 자국을 찍은 뒤 간 거리(m) */
     rideSpeed: 0,
     /** 자전거가 실제로 나아가는 쪽(라디안). 눈길에서 급하게 꺾으면 몸이 향한 쪽보다 조금 늦게 따라온다 */
@@ -326,7 +331,10 @@ export function Player() {
         // 나는 동안에는 Q와 E가 오르내리는 키다. 스페이스는 카메라 아래에 캐릭터를 내려놓는다.
         if (action === 'use') flyMode.requestLanding()
       } else if (action === 'use') {
-        if (spot) {
+        if (me?.lie) {
+          // 눈 위에 누워 있었다: 일어난다(휘저었으면 천사 자국이 남는다).
+          world.setLocalLie(0)
+        } else if (spot) {
           standUp()
           spot = null
         } else if (me?.ride === 'sled' || me?.ride === 'sledback') {
@@ -364,6 +372,18 @@ export function Player() {
         // 쪼그려 앉기(고양이를 부른다): 다시 누르거나 움직이면 일어난다. 얼음 위에서는 하지 않는다.
         if (!spot && !me?.ride && !gesture && !isOnIce(s.position.x, s.position.z)) {
           if (world.setLocalCrouch(!me?.crouch)) s.goal = null
+        }
+      } else if (action === 'angel') {
+        if (spot?.swing !== undefined) {
+          // 그네에 앉아 있을 때: 발을 굴러 잠깐 더 크게 흔든다.
+          world.gestureLocalCharacter('swing')
+        } else if (!spot && !me?.ride && !me?.lie && !gesture && !isOnIce(s.position.x, s.position.z)) {
+          // 눈 천사: 눈이 쌓인 곳에서 뒤로 눕는다. 누운 채로 X를 누르고 있으면 팔다리를 휘젓는다.
+          if (world.setLocalLie(1)) {
+            s.goal = null
+            s.liedAtMs = now
+            audioEngine.footstep()
+          }
         }
       } else if (action === 'clap') {
         // 박수: 악사 앞에서 치면 악사가 인사로 답한다.
@@ -549,6 +569,19 @@ export function Player() {
 
     const driving = me?.ride === 'solo' || me?.ride === 'tandem'
     const wantMove = dirX !== 0 || dirZ !== 0
+    // 눈 천사: 다 누운 뒤에는 X를 누르고 있는 동안 팔다리를 휘젓는다. 움직이려 하면 일어난다.
+    if (me?.lie) {
+      if (wantMove || spot || me.ride) world.setLocalLie(0)
+      else if (now - s.liedAtMs > LIE_DOWN_SECONDS * 1000) world.setLocalLie(input.isHeld('KeyX') ? 2 : 1)
+    }
+    // 라면을 먹는 동안: 한 젓가락마다 후루룩 소리
+    if (me && isEating(me, now)) {
+      const sip = Math.floor(now / 2400 - 0.2)
+      if (sip !== s.lastSip) {
+        s.lastSip = sip
+        audioEngine.slurp()
+      }
+    }
     // 움직이거나, 자리에 앉거나, 무엇을 타면 쪼그려 앉기는 풀린다.
     if (me?.crouch && (wantMove || spot || me.ride || gesture)) world.setLocalCrouch(false)
     const sledding = me?.ride === 'sled' && !!SLED

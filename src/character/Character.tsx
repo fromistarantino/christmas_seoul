@@ -7,7 +7,7 @@
  */
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Color, MathUtils, MeshStandardMaterial, type Group, type Mesh } from 'three'
+import { Color, MathUtils, MeshStandardMaterial, type Group, type Mesh, type MeshBasicMaterial } from 'three'
 import { env } from '../scene/env'
 import { addSnow } from '../scene/snowMaterial'
 import { GESTURE_SECONDS, type CharacterLook, type GestureType } from '../world/characters'
@@ -65,6 +65,16 @@ export interface CharacterMotion {
   crouch: number
   /** 거리에 서 있는 사람이 하는 일: 색소폰 불기(sax), 손종 흔들기(ring). 보통의 캐릭터는 null */
   act: 'sax' | 'ring' | null
+  /** 그네: 지금의 각도(라디안, 양수면 앞으로 나간 것)와 흔들리는 축의 높이(m). 그네에 앉지 않았으면 0 */
+  swing: number
+  swingPivot: number
+  /** 눈 위에 누웠는지 (0 또는 1)와, 누워서 팔다리를 휘젓는지 (0 또는 1) */
+  lie: number
+  flap: number
+  /** 앉아서 라면을 먹는 중인지 (0 또는 1) */
+  eat: number
+  /** 볼이 발그레한 정도 (0~1): 라면을 다 먹은 뒤 잠깐 */
+  flush: number
 }
 
 export function createMotion(): CharacterMotion {
@@ -91,6 +101,12 @@ export function createMotion(): CharacterMotion {
     hand: 0,
     crouch: 0,
     act: null,
+    swing: 0,
+    swingPivot: 0,
+    lie: 0,
+    flap: 0,
+    eat: 0,
+    flush: 0,
   }
 }
 
@@ -136,6 +152,11 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
   const hatSnow = useRef<Mesh>(null)
   const shoulderSnow = useRef<Group>(null)
   const food = useRef<Group>(null)
+  const snack = useRef<Group>(null)
+  const skewer = useRef<Group>(null)
+  const bowl = useRef<Group>(null)
+  const steam = useRef<Group>(null)
+  const fog = useRef<Mesh>(null)
   const guitar = useRef<Group>(null)
   const bell = useRef<Group>(null)
   const shadow = useRef<Mesh>(null)
@@ -146,7 +167,7 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
   // 캐릭터마다 조금씩 다른 박자(눈 깜빡임, 숨)를 갖게 하는 값
   const seed = useMemo(() => Math.random() * 100, [])
   // 자세가 바뀔 때 뚝 끊기지 않도록 서서히 따라가는 값들
-  const blend = useRef({ sit: 0, warm: 0, play: 0, hold: 0, seat: 0, cozy: 0, lookUp: 0, smile: 0, ride: 0, skate: 0, hand: 0, crouch: 0 })
+  const blend = useRef({ sit: 0, warm: 0, play: 0, hold: 0, seat: 0, cozy: 0, lookUp: 0, smile: 0, ride: 0, skate: 0, hand: 0, crouch: 0, lie: 0, flap: 0, eat: 0, flush: 0 })
 
   // 재질: 밤에도 캐릭터가 묻히지 않게, 주변 조명을 받은 것처럼 제 색으로 살짝 빛나게 한다.
   const materials = useMemo(() => {
@@ -198,6 +219,10 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
     b.skate = MathUtils.damp(b.skate, motion.skate, 8, dt)
     b.hand = MathUtils.damp(b.hand, motion.hand, 8, dt)
     b.crouch = MathUtils.damp(b.crouch, motion.crouch, 9, dt)
+    b.lie = MathUtils.damp(b.lie, motion.lie, 5, dt)
+    b.flap = MathUtils.damp(b.flap, motion.flap, 6, dt)
+    b.eat = MathUtils.damp(b.eat, motion.eat, 6, dt)
+    b.flush = MathUtils.damp(b.flush, motion.flush, 1.5, dt)
     if (motion.seatHeight > 0) b.seat = motion.seatHeight
     // 앉으면 엉덩이가 의자 높이에 오도록 몸 전체가 올라간다. 자전거를 타면 안장 높이로 올라간다.
     const lift = b.sit * Math.max(b.seat - 0.1, 0) + b.ride * RIDE_POSE.lift
@@ -225,7 +250,7 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
       head.current.rotation.z = -Math.sin(s) * 0.05 * w + Math.sin(t * 0.9) * (0.02 + 0.03 * b.cozy) * (1 - w)
       head.current.rotation.x = -0.55 * b.lookUp
     }
-    if (shadow.current) shadow.current.scale.set(1 + b.sit * 0.15 - b.ride * 0.2, 1 + b.sit * 0.15 + b.ride * 0.9, 1)
+    if (shadow.current) shadow.current.scale.set(1 + b.sit * 0.15 - b.ride * 0.2, 1 + b.sit * 0.15 + b.ride * 0.9, 1).multiplyScalar(1 - b.lie)
 
     // 발: 번갈아 들었다 놓는다. 앉으면 앞으로 내밀고 가볍게 흔든다.
     const stepL = Math.sin(s)
@@ -334,8 +359,22 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
         if (upper.current) upper.current.rotation.z += Math.sin(beat * Math.PI) * 0.03 * k
         if (head.current) head.current.rotation.z += Math.sin(beat * Math.PI) * 0.06 * k
       }
-      // 음식을 들고 있을 때: 오른손에 들고, 가끔 한 입 먹는다.
-      if (b.hold > 0.01 && b.play < 0.5) {
+      // 라면: 두 손으로 그릇을 들고, 앉으면 왼손에 그릇을 받치고 오른손(젓가락)으로 떠먹는다.
+      // 먹는 박자는 모두가 같이 쓰는 시계에서 나온다(후루룩 소리와 맞춘다).
+      if (b.hold > 0.01 && b.play < 0.5 && motion.holding === 'ramen') {
+        const L = handL.current.position
+        const R = handR.current.position
+        const p = (worldNow() / 2400) % 1
+        const sip = MathUtils.smoothstep(p, 0.08, 0.3) * (1 - MathUtils.smoothstep(p, 0.5, 0.72)) * b.eat
+        L.set(MathUtils.lerp(L.x, -0.13, b.hold), MathUtils.lerp(L.y, 0.58 + lift, b.hold), MathUtils.lerp(L.z, 0.33, b.hold))
+        R.set(
+          MathUtils.lerp(R.x, MathUtils.lerp(0.13, 0.05, sip), b.hold),
+          MathUtils.lerp(R.y, MathUtils.lerp(0.58 + b.eat * 0.1, 0.86, sip) + lift, b.hold),
+          MathUtils.lerp(R.z, MathUtils.lerp(0.33, 0.37, sip), b.hold),
+        )
+        if (head.current) head.current.rotation.x += 0.2 * b.eat * (1 - sip * 0.6)
+        if (fog.current) (fog.current.material as MeshBasicMaterial).opacity = b.eat * (0.12 + 0.42 * sip)
+      } else if (b.hold > 0.01 && b.play < 0.5) {
         const bite = MathUtils.smoothstep(Math.sin(t * 0.9), 0.82, 0.97)
         const R = handR.current.position
         R.x = MathUtils.lerp(R.x, MathUtils.lerp(0.27, 0.1, bite), b.hold)
@@ -343,11 +382,29 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
         R.z = MathUtils.lerp(R.z, MathUtils.lerp(0.3, 0.36, bite), b.hold)
       }
     }
-    // 손에 든 것은 오른손을 따라다닌다.
+    // 손에 든 것은 오른손을 따라다닌다. 라면 그릇은 두 손 사이(먹을 때는 왼손 위)에 있다.
+    const ramen = motion.holding === 'ramen'
     if (food.current && handR.current) {
-      food.current.visible = b.hold > 0.05 && b.play < 0.5
+      food.current.visible = b.hold > 0.05 && b.play < 0.5 && !ramen
       food.current.position.copy(handR.current.position)
       food.current.scale.setScalar(b.hold)
+      if (snack.current) snack.current.visible = motion.holding !== 'eomuk'
+      if (skewer.current) skewer.current.visible = motion.holding === 'eomuk'
+    }
+    if (bowl.current && handL.current) {
+      bowl.current.visible = b.hold > 0.05 && b.play < 0.5 && ramen
+      bowl.current.position.set(MathUtils.lerp(0, handL.current.position.x + 0.1, b.eat), handL.current.position.y + 0.03, handL.current.position.z + 0.02)
+      bowl.current.scale.setScalar(b.hold)
+      // 그릇에서 김이 피어오른다.
+      steam.current?.children.forEach((puff, i) => {
+        const rise = (t * 0.55 + i / 3) % 1
+        puff.position.set(Math.sin(t * 1.3 + i * 2.1) * 0.03, 0.08 + rise * 0.3, Math.cos(t * 1.1 + i) * 0.02)
+        puff.scale.setScalar((0.5 + rise * 0.9) * (1 - rise))
+      })
+    }
+    if (fog.current) {
+      fog.current.visible = b.eat > 0.02 && ramen
+      if (!fog.current.visible) (fog.current.material as MeshBasicMaterial).opacity = 0
     }
     if (guitar.current) {
       guitar.current.visible = b.play > 0.3 && motion.instrument === 'guitar'
@@ -388,9 +445,9 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
       grin.current.visible = b.smile > 0.03
       grin.current.scale.set(b.smile, b.smile, 1)
     }
-    materials.cheek.color.copy(CHEEK_WARM).lerp(CHEEK_COLD, Math.max(motion.cold, b.smile * 0.6))
+    materials.cheek.color.copy(CHEEK_WARM).lerp(CHEEK_COLD, Math.max(motion.cold, b.smile * 0.6, b.flush))
     if (cheekL.current && cheekR.current) {
-      const cheek = 1 + motion.cold * 0.25 + b.smile * 0.22
+      const cheek = 1 + Math.max(motion.cold * 0.25, b.flush * 0.4) + b.smile * 0.22
       cheekL.current.scale.set(cheek, 0.7 * cheek, 0.4)
       cheekR.current.scale.set(cheek, 0.7 * cheek, 0.4)
     }
@@ -437,6 +494,32 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
       }
     }
 
+    // 그네와 눈 천사: 몸 전체를 옮기고 눕힌다.
+    if (root.current) {
+      const a = motion.swing
+      const H = motion.swingPivot
+      // 그네: 가로대를 축으로 앞뒤로 흔들린다(앉은 자리가 원을 그리며 움직인다).
+      root.current.position.set(0, H * (1 - Math.cos(a)) + 0.27 * b.lie, H * Math.sin(a))
+      // 눈 천사: 뒤로 넘어가 하늘을 보고 눕는다.
+      root.current.rotation.x = -a - (Math.PI / 2) * b.lie
+    }
+    if (b.lie > 0.01 && handL.current && handR.current && footL.current && footR.current) {
+      // 누운 자세: 팔을 옆으로 벌리고, 휘저으면 팔은 위아래로 다리는 벌렸다 모았다 한다(눈 위에 천사의 날개와 치마가 그려진다).
+      const sweep = 0.5 - 0.5 * Math.cos(t * 5.2)
+      const angle = MathUtils.lerp(-0.55, MathUtils.lerp(-0.75, 0.95, sweep), b.flap)
+      const legs = MathUtils.lerp(0.19, MathUtils.lerp(0.15, 0.4, sweep), b.flap)
+      for (const [hand, side] of [[handL.current, -1], [handR.current, 1]] as const) {
+        hand.position.x = MathUtils.lerp(hand.position.x, side * (0.22 + Math.cos(angle) * 0.4), b.lie)
+        hand.position.y = MathUtils.lerp(hand.position.y, 0.62 + Math.sin(angle) * 0.4, b.lie)
+        hand.position.z = MathUtils.lerp(hand.position.z, -0.14, b.lie)
+      }
+      for (const [foot, side] of [[footL.current, -1], [footR.current, 1]] as const) {
+        foot.position.x = MathUtils.lerp(foot.position.x, side * legs, b.lie)
+        foot.position.y = MathUtils.lerp(foot.position.y, 0.06, b.lie)
+        foot.position.z = MathUtils.lerp(foot.position.z, -0.1, b.lie)
+      }
+    }
+
     const g = motion.gesture
     if (!g || !upper.current || !head.current || !handL.current || !handR.current) return
     const gt = motion.gestureTime
@@ -471,6 +554,20 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
       handL.current.position.z = MathUtils.lerp(handL.current.position.z, 0.34, k)
       handR.current.position.z = MathUtils.lerp(handR.current.position.z, 0.34, k)
       upper.current.position.y += (1 - beat) * 0.015 * k
+    } else if (g === 'swing') {
+      // 그네 구르기: 두 발을 앞으로 쭉 뻗었다 접고, 몸을 살짝 뒤로 젖힌다.
+      const kick = Math.sin(MathUtils.clamp(gt / GESTURE_SECONDS.swing, 0, 1) * Math.PI)
+      if (footL.current && footR.current) {
+        footL.current.position.z += 0.22 * kick
+        footR.current.position.z += 0.22 * kick
+        footL.current.position.y += 0.12 * kick
+        footR.current.position.y += 0.12 * kick
+      }
+      upper.current.rotation.x -= 0.14 * kick
+      handL.current.position.x = MathUtils.lerp(handL.current.position.x, -0.42, k)
+      handR.current.position.x = MathUtils.lerp(handR.current.position.x, 0.42, k)
+      handL.current.position.y = MathUtils.lerp(handL.current.position.y, 0.66 + lift, k)
+      handR.current.position.y = MathUtils.lerp(handR.current.position.y, 0.66 + lift, k)
     } else if (g === 'wobble') {
       // 비틀거리기: 두 팔을 엇갈려 휘저으며 몸이 좌우로 흔들린다.
       const flail = Math.sin(gt * 19)
@@ -555,7 +652,7 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
 
       {/* 손에 든 음식: 붕어빵, 또는 꼬치 어묵 */}
       <group ref={food} visible={false}>
-        {motion.holding !== 'eomuk' ? (
+        <group ref={snack}>
           <group position={[0, 0.1, 0.02]} rotation={[0, 0.4, 1.2]}>
             <mesh scale={[1, 0.42, 0.62]} material={materials.bread}>
               <sphereGeometry args={[0.1, 10, 8]} />
@@ -564,7 +661,8 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
               <coneGeometry args={[0.07, 0.09, 4]} />
             </mesh>
           </group>
-        ) : (
+        </group>
+        <group ref={skewer} visible={false}>
           <group position={[0, 0.06, 0.02]} rotation-z={-0.15}>
             <mesh position={[0, 0.12, 0]} material={materials.stick}>
               <cylinderGeometry args={[0.008, 0.008, 0.4, 5]} />
@@ -573,7 +671,36 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
               <cylinderGeometry args={[0.04, 0.04, 0.2, 8]} />
             </mesh>
           </group>
-        )}
+        </group>
+      </group>
+
+      {/* 라면 그릇: 은박 그릇에 면과 국물, 걸쳐 놓은 젓가락, 피어오르는 김 */}
+      <group ref={bowl} visible={false}>
+        <mesh position={[0, 0.02, 0]} material={materials.shine}>
+          <cylinderGeometry args={[0.105, 0.075, 0.075, 14]} />
+        </mesh>
+        <mesh position={[0, 0.06, 0]} rotation-x={-Math.PI / 2} material={materials.bread}>
+          <circleGeometry args={[0.097, 14]} />
+        </mesh>
+        <mesh position={[0.02, 0.068, 0.01]} scale={[1, 0.35, 1]} material={materials.fishcake}>
+          <sphereGeometry args={[0.06, 10, 6]} />
+        </mesh>
+        <group position={[0.06, 0.075, 0]} rotation={[0, 0.5, 0.12]}>
+          <mesh position={[0, 0, -0.008]} rotation-z={Math.PI / 2} material={materials.stick}>
+            <cylinderGeometry args={[0.005, 0.005, 0.22, 4]} />
+          </mesh>
+          <mesh position={[0, 0, 0.008]} rotation-z={Math.PI / 2} material={materials.stick}>
+            <cylinderGeometry args={[0.005, 0.005, 0.22, 4]} />
+          </mesh>
+        </group>
+        <group ref={steam}>
+          {[0, 1, 2].map((i) => (
+            <mesh key={i}>
+              <sphereGeometry args={[0.05, 8, 6]} />
+              <meshBasicMaterial color="#ffffff" transparent opacity={0.32} depthWrite={false} />
+            </mesh>
+          ))}
+        </group>
       </group>
 
       {/* 산타의 손종 */}
@@ -672,6 +799,12 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
           </mesh>
           <mesh ref={cheekR} position={[0.24, -0.14, 0.258]} scale={[1, 0.7, 0.4]} material={materials.cheek}>
             <sphereGeometry args={[0.058, 10, 8]} />
+          </mesh>
+
+          {/* 라면의 김이 얼굴에 서린다: 눈앞이 뿌옇게 흐려졌다 맑아진다 */}
+          <mesh ref={fog} position={[0, -0.05, 0.372]} scale={[1.75, 0.8, 1]} visible={false}>
+            <circleGeometry args={[0.15, 18]} />
+            <meshBasicMaterial color="#ffffff" transparent opacity={0} depthWrite={false} />
           </mesh>
 
           {/* 산타의 흰 수염 */}

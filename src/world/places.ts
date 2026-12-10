@@ -8,7 +8,7 @@
  * 방향 약속: 북쪽 = -z, 동쪽 = +x. heading은 0이면 +z(남쪽), 파이면 -z(북쪽)를 본다.
  */
 import { ACTIVE_MAP } from '../maps'
-import type { BigTreePlace, BikeRackPlace, FoodKind, InstrumentKind, PhotoZonePlace } from './placeTypes'
+import type { BigTreePlace, BikeRackPlace, FoodKind, InstrumentKind, PhotoZonePlace, StorePlace } from './placeTypes'
 
 export * from './placeTypes'
 
@@ -24,6 +24,8 @@ export const HUB_DECOR = here.hubDecor
 export const GIFT_BOXES = here.giftBoxes
 export const PHOTO_ZONES = here.photoZones
 export const BIKE_RACKS = here.bikeRacks
+export const SWINGS = here.swings ?? []
+export const STORES = here.stores ?? []
 
 /** 포장마차 줄마다의 가운데 자리 */
 export const STALL_GROUPS: { x: number; z: number; count: number }[] = (() => {
@@ -107,6 +109,23 @@ export function busArrival(): { x: number; z: number; heading: number } {
   return { ...busStopPoint(BUS_STOP_SHAPE.arrive.forward, BUS_STOP_SHAPE.arrive.right), heading: BUS_STOP.heading + Math.PI }
 }
 
+/** 그네의 모양: 가로대의 높이(흔들리는 축), 의자의 높이, 두 자리의 옆 간격, 틀의 반 너비와 다리가 벌어진 정도(m) */
+export const SWING = { pivot: 2.35, seat: 0.5, seatSide: 0.36, halfWidth: 1.15, legSpread: 0.95 }
+/** 그네가 한 번 갔다 오는 시간(초)과, 가만히 있을 때 / 발을 굴렀을 때의 흔들림(라디안) */
+export const SWING_PERIOD = 3.1
+export const SWING_ANGLE = { idle: 0.1, kicked: 0.3 }
+
+/** 편의점의 모양: 가게의 너비와 깊이, 조리기가 놓인 자리(가게 가운데에서 옆으로, 앞으로) */
+export const STORE = { width: 5.6, depth: 3.2, height: 2.7, cookerSide: 2.1, cookerForward: 2.25, awning: 1.5 }
+
+/** 편의점의 한 점: 가게 가운데에서 옆(앞에서 볼 때 가게의 왼쪽이 +)과 앞으로 얼마나 떨어졌는지 */
+export function storePoint(store: StorePlace, side: number, forward: number): { x: number; z: number } {
+  return {
+    x: store.x + Math.cos(store.heading) * side + Math.sin(store.heading) * forward,
+    z: store.z - Math.sin(store.heading) * side + Math.cos(store.heading) * forward,
+  }
+}
+
 export interface Spot {
   id: string
   kind: 'seat' | 'warm' | 'stall' | 'instrument' | 'pose'
@@ -126,6 +145,8 @@ export interface Spot {
   seatHeight?: number
   food?: FoodKind
   instrument?: InstrumentKind
+  /** 그네의 자리이면 그 그네의 번호 */
+  swing?: number
 }
 
 const INSTRUMENT_LABEL: Record<InstrumentKind, string> = {
@@ -134,7 +155,7 @@ const INSTRUMENT_LABEL: Record<InstrumentKind, string> = {
   bells: '종 치기',
   drum: '북 치기',
 }
-const FOOD_LABEL: Record<FoodKind, string> = { bungeoppang: '붕어빵 받기', eomuk: '어묵 받기' }
+const FOOD_LABEL: Record<FoodKind, string> = { bungeoppang: '붕어빵 받기', eomuk: '어묵 받기', ramen: '라면 끓이기' }
 
 /** 자리의 이름. 서버(server/server.js)는 앞머리(seat, warm, play)만 보고 정원을 정한다 */
 export const spotId = {
@@ -224,6 +245,38 @@ function buildSpots(): Spot[] {
         seatHeight: instrument.kind === 'piano' || instrument.kind === 'drum' ? 0.34 : undefined,
       })
     }
+  })
+  // 그네: 두 자리. 강 쪽을 보고 나란히 앉는다
+  SWINGS.forEach((swing, i) => {
+    for (const side of [-1, 1]) {
+      spots.push({
+        id: `seat-swing-${i}-${side < 0 ? 'a' : 'b'}`,
+        kind: 'seat',
+        hub: `swing-${i}`,
+        x: swing.x + Math.cos(swing.heading) * side * SWING.seatSide,
+        z: swing.z - Math.sin(swing.heading) * side * SWING.seatSide,
+        heading: swing.heading,
+        reach: 1.7,
+        capacity: 1,
+        label: '그네에 앉기',
+        seatHeight: SWING.seat,
+        swing: i,
+      })
+    }
+  })
+  // 편의점의 라면 조리기: 앞에 서면 라면을 끓여 받는다(포장마차처럼 자리를 차지하지 않는다)
+  STORES.forEach((store, i) => {
+    spots.push({
+      id: `stall-ramen-${i}`,
+      kind: 'stall',
+      hub: `store-${i}`,
+      ...storePoint(store, STORE.cookerSide, STORE.cookerForward + 1.15),
+      heading: store.heading + Math.PI,
+      reach: 1.4,
+      capacity: 6,
+      label: FOOD_LABEL.ramen,
+      food: 'ramen',
+    })
   })
   // 포토존: 서거나 앉으면 정해진 쪽을 바라본다
   PHOTO_ZONES.forEach((zone, i) => {
@@ -344,6 +397,26 @@ export function hubObstacles(): { x: number; z: number; radius: number }[] {
     list.push({ x: table.x + Math.sin(table.heading) * 0.6, z: table.z + Math.cos(table.heading) * 0.6, radius: 0.5 })
     list.push({ x: table.x - Math.sin(table.heading) * 0.6, z: table.z - Math.cos(table.heading) * 0.6, radius: 0.5 })
   }
+  for (const swing of SWINGS) {
+    // 그네의 네 다리(양옆에 둘씩). 가운데로는 걸어 들어와 앉는다
+    for (const side of [-1, 1]) {
+      for (const forward of [-SWING.legSpread, SWING.legSpread]) {
+        list.push({
+          x: swing.x + Math.cos(swing.heading) * side * (SWING.halfWidth + 0.1) + Math.sin(swing.heading) * forward,
+          z: swing.z - Math.sin(swing.heading) * side * (SWING.halfWidth + 0.1) + Math.cos(swing.heading) * forward,
+          radius: 0.2,
+        })
+      }
+    }
+  }
+  for (const store of STORES) {
+    // 가게 건물: 원을 두 줄로 깔아 막는다
+    for (let side = -STORE.width / 2 + 0.6; side <= STORE.width / 2 - 0.5; side += 1.1) {
+      for (const forward of [-0.75, 0.75]) list.push({ ...storePoint(store, side, forward), radius: 0.95 })
+    }
+    // 라면 조리기
+    list.push({ ...storePoint(store, STORE.cookerSide, STORE.cookerForward), radius: 0.5 })
+  }
   for (const stage of STAGES) {
     for (const instrument of stage.instruments) {
       // 악기는 연주자 자리의 바로 앞에 있다
@@ -372,6 +445,10 @@ export function hubClearZones(): { x: number; z: number; radius: number }[] {
     ...STAGES.map((stage) => ({ x: stage.x, z: stage.z, radius: stage.layout === 'arc' ? 5.5 : 5 })),
     ...BENCHES.map((b) => ({ x: b.x, z: b.z, radius: 2 })),
     ...HUB_DECOR.map((d) => ({ x: d.x, z: d.z, radius: 1.5 })),
+    ...SWINGS.map((swing) => ({ x: swing.x, z: swing.z, radius: 4 })),
+    ...STORES.map((store) => ({ ...storePoint(store, 0, 2), radius: 7.5 })),
+    // 가게 뒤: 지붕 위로 나무가 솟아 보이지 않게 비워 둔다
+    ...STORES.map((store) => ({ ...storePoint(store, 0, -4), radius: 6.5 })),
     // 버스 정류장의 보도
     { ...busStopPoint(0, 3.6), radius: 7 },
     { ...busStopPoint(4.5, 3.2), radius: 4 },

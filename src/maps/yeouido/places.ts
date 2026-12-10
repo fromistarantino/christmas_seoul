@@ -103,6 +103,9 @@ const TABLES: { x: number; z: number; heading: number }[] = [
   { x: 34.3, z: 32.5, heading: 0 },
   { x: 124, z: -61.2, heading: 4.71 },
   { x: -426.7, z: 56.5, heading: 0 },
+  // 편의점 앞의 야외 탁자 둘 (라면을 들고 와서 앉아 먹는다)
+  { x: 29.6, z: -52.2, heading: 1.57 },
+  { x: 34.6, z: -51.4, heading: 1.57 },
 ]
 
 // ---------------------------------------------------------------- 거리 합주 자리
@@ -289,4 +292,8 @@ export const places: MapPlaces = {
   giftBoxes: GIFT_BOXES,
   photoZones: PHOTO_ZONES,
   bikeRacks: BIKE_RACKS,
+  // 강을 바라보는 그네: 물가 산책로의 잔디 쪽. 불꽃놀이(강 건너 북쪽)가 정면으로 보인다
+  swings: [{ x: -13.5, z: -82.5, heading: Math.PI }],
+  // 작은 편의점: 물빛광장 북쪽의 빈터. 앞면이 남쪽(광장 쪽)을 본다
+  stores: [{ x: 32, z: -58.4, heading: 0 }],
 }

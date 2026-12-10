@@ -4,7 +4,7 @@
  * 브라우저는 사용자가 무언가 누르기 전에는 소리를 내지 못하게 막는다.
  * 그래서 start()는 반드시 버튼 클릭 같은 사용자 동작 안에서 불러야 한다.
  */
-import { createBusker, playClap, playCoin, playHandBell, playHorn, playPlowBeep } from './street'
+import { createBusker, playClap, playCoin, playHandBell, playHorn, playPlowBeep, playSlurp } from './street'
 import { BUSKER, BUSKER_HEAR_DISTANCE, SANTA } from '../world/streetNpc'
 import playlist, { type Track } from 'virtual:playlist'
 import { createMood, sampleMood } from '../scene/mood'
@@ -385,6 +385,10 @@ export const audioEngine = {
   },
   clap() {
     if (ctx && muffle && state.on) playClap(ctx, muffle)
+  },
+  /** 라면을 먹는 소리. 내가 먹을 때만 낸다 */
+  slurp() {
+    if (ctx && muffle && state.on) playSlurp(ctx, muffle)
   },
 
   /** 제설차의 "삐-" 소리와 경적. (x, z)에서 난다 */

@@ -22,14 +22,15 @@ export interface CharacterLook {
  * 몸짓의 종류: 손 흔들기, 인사(꾸벅), 눈사람 만들기.
  * 스케이트장에서: 비틀거리기(wobble), 엉덩방아(fall), 손잡고 같이 돌기(spin). 눈썰매: 눈 더미에 박히기(crash)
  * 박수(clap): 거리의 악사 앞에서 치면 악사가 인사한다.
+ * 그네 구르기(swing): 그네에 앉아 발을 구르면 그네가 잠깐 더 크게 흔들린다.
  */
-export type GestureType = 'wave' | 'bow' | 'build' | 'wobble' | 'fall' | 'spin' | 'crash' | 'clap'
+export type GestureType = 'wave' | 'bow' | 'build' | 'wobble' | 'fall' | 'spin' | 'crash' | 'clap' | 'swing'
 
 /** 타는 모습: 자전거 1인용 / 2인용의 앞자리(운전) / 2인용의 뒷자리 / 눈썰매의 앞자리 / 눈썰매의 뒷자리 */
 export type RideKind = 'solo' | 'tandem' | 'back' | 'sled' | 'sledback'
 
 /** 각 몸짓이 이어지는 시간(초) */
-export const GESTURE_SECONDS: Record<GestureType, number> = { wave: 1.8, bow: 1.5, build: 3, wobble: 0.9, fall: 2, spin: 3.6, crash: 2.2, clap: 1.7 }
+export const GESTURE_SECONDS: Record<GestureType, number> = { wave: 1.8, bow: 1.5, build: 3, wobble: 0.9, fall: 2, spin: 3.6, crash: 2.2, clap: 1.7, swing: 1.3 }
 
 /** 웃기 키를 한 번 누르면 웃는 시간(초) */
 export const SMILE_SECONDS = 3
@@ -54,6 +55,16 @@ export interface CharacterState {
   /** 손에 든 음식과, 그것을 다 먹는 시각 */
   holding: FoodKind | null
   holdingUntilMs: number
+  /** 음식이 손에 들리는 시각(라면은 끓는 5초 뒤). 없거나 0이면 받자마자 든다 */
+  holdingFromMs?: number
+  /** 라면을 앉아서 먹기 시작한 시각 (먹고 있지 않으면 0이거나 없다) */
+  eatingSinceMs?: number
+  /** 이 시각까지 볼이 발그레하다 (라면을 다 먹은 뒤 잠깐) */
+  flushUntilMs?: number
+  /** 눈 위에 누워 있는지 (X 키, 눈 천사): 0 아님, 1 누움, 2 누워서 팔다리를 휘젓는 중 */
+  lie?: 0 | 1 | 2
+  /** 눕기 시작한 시각과, 누워서 팔다리를 휘저은 시간(초) */
+  lieSinceMs?: number
   /** 이 시각까지 웃는다 (R 키). 없거나 지났으면 웃지 않는다. 손을 흔드는 동안에도 웃는다 */
   smileUntilMs?: number
   /** 자전거를 타고 있으면 그 모습. 타고 있지 않으면 없거나 null */

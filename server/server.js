@@ -73,8 +73,8 @@ const FOUNTAIN_SECONDS = 120
 const RUN_SPEED = 3.2
 /** 자전거를 탔을 때의 가장 빠른 속도(m/s). src/world/bikes.ts의 TANDEM_PAIR_SPEED */
 const BIKE_SPEED = 5.4
-/** 서버의 판 번호: 화면이 '무엇을 아는 서버인지' 가리는 데 쓴다 (2 = 자전거, 3 = 맵마다 다른 방, 4 = 관리자가 날다가 내려서기, 5 = 짧은 위치 신호와 전체 정원, 6 = 한 방에 300명, 7 = 펑펑의 2배·3배 눈, 10 = 자전거 벨, 11 = 버스 방, 12 = 불꽃놀이 시간표와 분수, 13 = 스케이트장과 눈썰매, 14 = 고양이와 쪼그려 앉기, 15 = 박수) */
-const SERVER_VERSION = 15
+/** 서버의 판 번호: 화면이 '무엇을 아는 서버인지' 가리는 데 쓴다 (2 = 자전거, 3 = 맵마다 다른 방, 4 = 관리자가 날다가 내려서기, 5 = 짧은 위치 신호와 전체 정원, 6 = 한 방에 300명, 7 = 펑펑의 2배·3배 눈, 10 = 자전거 벨, 11 = 버스 방, 12 = 불꽃놀이 시간표와 분수, 13 = 스케이트장과 눈썰매, 14 = 고양이와 쪼그려 앉기, 15 = 박수, 16 = 라면·그네 구르기·눈 천사) */
+const SERVER_VERSION = 16
 /** 웃기 키를 한 번 누르면 웃는 시간(초). src/world/characters.ts의 SMILE_SECONDS */
 const SMILE_SECONDS = 3
 /** 눈: src/world/worldState.ts와 같은 값 */
@@ -87,6 +87,12 @@ const SNOWMAN_LIFETIME_SECONDS = 600
 const SNOWMAN_FADE_SECONDS = 0.7
 /** 받은 음식을 들고 있는 시간(초). src/world/activity.ts의 FOOD_SECONDS */
 const FOOD_SECONDS = 50
+/** 라면: 끓는 시간(초)과, 받은 뒤 들고 있을 수 있는 시간(초). src/world/activity.ts의 RAMEN_COOK_SECONDS, RAMEN_HOLD_SECONDS */
+const RAMEN_COOK_SECONDS = 5
+const RAMEN_HOLD_SECONDS = 90
+/** 눈 천사 자국: 남아 있는 시간(초)과 한 방에 남기는 개수. src/world/angels.ts와 같은 값 */
+const ANGEL_SECONDS = 180
+const MAX_ANGELS = 15
 /** 자리의 종류별 정원: 벤치와 악기는 한 자리에 한 명, 불가는 여럿 */
 const SPOT_CAPACITY = { seat: 1, play: 1, warm: 12 }
 
@@ -259,6 +265,8 @@ function pickRoom(mapId) {
     bus,
     clients: new Map(),
     snowmen: [],
+    /** 눈 위에 남은 눈 천사 자국: { x, z, h, at } */
+    angels: [],
     nextSnowmanId: 1,
     /** 길고양이(버스에는 없다)와, 마지막으로 전한 고양이들의 모습 */
     cats: bus ? [] : createCats(mapId, Date.now(), Math.random, (p) => snapToWalk(mapId, p)),
@@ -314,6 +322,8 @@ function publicCharacter(client) {
     spotId: client.spotId,
     holding: client.holding,
     holdingUntilMs: client.holdingUntilMs,
+    holdingFromMs: client.holdingFromMs ?? 0,
+    lie: client.lie ?? 0,
     smileUntilMs: client.smileUntilMs,
     ride: client.ride,
     rideWith: client.rideWith,
@@ -383,7 +393,7 @@ function samePassword(given) {
 }
 
 /** 놀다가 저절로 나오는 몸짓: 스케이트장의 휘청·엉덩방아·같이 돌기, 눈썰매 끝의 눈더미 */
-const PLAY_GESTURES = new Set(['wobble', 'fall', 'spin', 'crash'])
+const PLAY_GESTURES = new Set(['wobble', 'fall', 'spin', 'crash', 'swing'])
 
 const handlers = {
   /** 위치: 너무 빠르거나 걸을 수 없는 곳이면 받아들이지 않고 마지막 자리로 되돌린다 */
@@ -408,6 +418,10 @@ const handlers = {
       client.crouch = false
       broadcast(client.room, { type: 'crouch', id: client.id, on: false }, client)
     }
+    if (client.lie && moved > 0.3) {
+      client.lie = 0
+      broadcast(client.room, { type: 'lie', id: client.id, mode: 0 }, client)
+    }
     client.x = x
     client.z = z
     client.heading = h
@@ -423,6 +437,27 @@ const handlers = {
     broadcast(client.room, { type: 'crouch', id: client.id, on: client.crouch }, client)
   },
 
+  /** 눈 위에 눕기(눈 천사). mode: 0 일어남, 1 누움, 2 누워서 팔다리를 휘젓는 중 */
+  lie(client, message, now) {
+    const mode = message.mode === 1 || message.mode === 2 ? message.mode : 0
+    if ((client.lie ?? 0) === mode || !allowEvery(client, 'lie', 120, now)) return
+    client.lie = client.ride || client.spotId ? 0 : mode
+    if (client.lie) client.crouch = false
+    broadcast(client.room, { type: 'lie', id: client.id, mode: client.lie }, client)
+  },
+
+  /** 눈 천사 자국을 남긴다: 내가 있는 자리 가까이에만, 4초에 한 번까지. 방마다 가장 새것 15개만 둔다 */
+  angel(client, message, now) {
+    const { x, z, h } = message
+    if (![x, z, h].every(Number.isFinite) || Math.hypot(x - client.x, z - client.z) > 3) return
+    if (!allowEvery(client, 'angel', 4000, now)) return
+    const room = client.room
+    room.angels = room.angels.filter((a) => now - a.at < ANGEL_SECONDS * 1000)
+    room.angels.push({ x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, h: Math.round(h * 100) / 100, at: now })
+    while (room.angels.length > MAX_ANGELS) room.angels.shift()
+    broadcast(room, { type: 'angel', ...room.angels[room.angels.length - 1] }, client)
+  },
+
   /** 버스 안에서 다른 빈 자리로 옮겨 앉는다. 0.4초에 한 번까지 */
   seat(client, message, now) {
     const room = client.room
@@ -433,7 +468,7 @@ const handlers = {
     client.dirty = true
   },
 
-  /** 몸짓: 손 흔들기와 인사, 박수는 1.2초에 한 번까지. 놀다가 나오는 몸짓(휘청, 엉덩방아, 같이 돌기, 눈더미에 박히기)은 0.5초에 한 번까지 */
+  /** 몸짓: 손 흔들기와 인사, 박수는 1.2초에 한 번까지. 놀다가 나오는 몸짓(휘청, 엉덩방아, 같이 돌기, 눈더미에 박히기, 그네 구르기)은 0.5초에 한 번까지 */
   gesture(client, message, now) {
     if (PLAY_GESTURES.has(message.kind)) {
       if (!allowEvery(client, 'play-gesture', 500, now)) return
@@ -530,11 +565,13 @@ const handlers = {
 
   /** 포장마차에서 음식 받기. 2초에 한 번까지 */
   food(client, message, now) {
-    if (message.kind !== 'bungeoppang' && message.kind !== 'eomuk') return
+    if (message.kind !== 'bungeoppang' && message.kind !== 'eomuk' && message.kind !== 'ramen') return
     if (!allowEvery(client, 'food', 2000, now)) return
     client.holding = message.kind
-    client.holdingUntilMs = now + FOOD_SECONDS * 1000
-    broadcast(client.room, { type: 'hold', id: client.id, kind: client.holding, until: client.holdingUntilMs }, client)
+    // 라면은 5초 끓인 뒤에 손에 들린다(from). 앉아서 먹기 시작하면 화면들이 알아서 줄여 센다.
+    client.holdingFromMs = message.kind === 'ramen' ? now + RAMEN_COOK_SECONDS * 1000 : 0
+    client.holdingUntilMs = message.kind === 'ramen' ? client.holdingFromMs + RAMEN_HOLD_SECONDS * 1000 : now + FOOD_SECONDS * 1000
+    broadcast(client.room, { type: 'hold', id: client.id, kind: client.holding, until: client.holdingUntilMs, from: client.holdingFromMs }, client)
   },
 
   /** 선물 상자 열기: 뚜껑이 열리는 모습을 같은 방 사람들에게 전한다. 편지의 글은 오가지 않는다. 1.5초에 한 번까지 */
@@ -770,6 +807,7 @@ wss.on('connection', (ws, request) => {
         world: worldSnapshot(),
         characters: [...room.clients.values()].map(publicCharacter),
         snowmen: room.snowmen,
+        angels: room.angels.filter((a) => now - a.at < ANGEL_SECONDS * 1000),
         cats: catList(room),
       })
       room.clients.set(client.id, client)

@@ -23,6 +23,7 @@ import {
   type RideKind,
 } from './characters'
 import { forgetRider, isBackSeat, ringBell, setRide } from './bikes'
+import { addAngel, setAngels, setLie } from './angels'
 import { applyServedCats, meow, stopServedCats } from './cats'
 import { markGiftOpened } from './gifts'
 import { toNameCode } from './nicknames'
@@ -62,6 +63,8 @@ interface NetCharacter {
   ride?: RideKind | null
   rideWith?: string | null
   crouch?: boolean
+  lie?: 0 | 1 | 2
+  holdingFromMs?: number
 }
 
 export interface RemoteHandlers {
@@ -142,7 +145,7 @@ function toState(c: NetCharacter): CharacterState {
   const name = toNameCode(c.look?.name)
   const look: CharacterLook = { scarfColor: c.look.scarfColor, hatColor: c.look.hatColor, ...(name && { name }) }
   const ride = toRide(c.ride)
-  return { ...c, look, id: PREFIX + c.id, isLocal: false, ride, rideWith: isBackSeat(ride) ? toLocalId(c.rideWith) : null, crouch: c.crouch === true }
+  return { ...c, look, id: PREFIX + c.id, isLocal: false, ride, rideWith: isBackSeat(ride) ? toLocalId(c.rideWith) : null, crouch: c.crouch === true, lie: c.lie === 1 || c.lie === 2 ? c.lie : 0, lieSinceMs: 0 }
 }
 
 /** 받은 값이 자전거를 타는 모습이 맞는지 본다 */
@@ -232,6 +235,7 @@ function onMessage(text: string) {
       }
       handlers?.onWorld(message.world)
       handlers?.onSnowmen(message.snowmen)
+      setAngels(message.angels)
       // 고양이를 아는 서버(14판부터)는 고양이의 모습도 함께 준다. 그때부터는 서버가 고양이를 움직인다.
       if (!isRiding()) applyServedCats(message.cats, toLocalId)
       handlers?.onStatus()
@@ -273,6 +277,14 @@ function onMessage(text: string) {
     case 'smile':
       startSmile(PREFIX + message.id, worldNow(), message.until)
       break
+    case 'lie': {
+      const c = getCharacter(PREFIX + message.id)
+      if (c) setLie(c, message.mode === 1 || message.mode === 2 ? message.mode : 0, worldNow())
+      break
+    }
+    case 'angel':
+      if ([message.x, message.z, message.h, message.at].every(Number.isFinite)) addAngel(message.x, message.z, message.h, message.at)
+      break
     case 'crouch': {
       const c = getCharacter(PREFIX + message.id)
       if (c) c.crouch = message.on === true
@@ -303,6 +315,8 @@ function onMessage(text: string) {
       if (!c) break
       c.holding = message.kind
       c.holdingUntilMs = message.until
+      c.holdingFromMs = typeof message.from === 'number' ? message.from : 0
+      c.eatingSinceMs = 0
       break
     }
     case 'snowmen':
@@ -572,6 +586,14 @@ export const remote = {
     sent.z = z
     sent.h = h
     send({ type: 'spot', spotId, x, z, h })
+  },
+
+  /** 눈 위에 눕기(0 일어남, 1 누움, 2 휘젓는 중)와, 일어난 자리에 남기는 눈 천사 자국 */
+  sendLie(mode: 0 | 1 | 2) {
+    send({ type: 'lie', mode })
+  },
+  sendAngel(x: number, z: number, h: number) {
+    send({ type: 'angel', x, z, h })
   },
 
   sendFood(kind: FoodKind) {

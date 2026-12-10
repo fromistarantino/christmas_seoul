@@ -1,6 +1,8 @@
 /**
  * 화면 아래의 작은 조작 안내.
  */
+import { heldFood, isCooking } from '../world/activity'
+import { worldNow } from '../world/time'
 import { BUSKER } from '../world/streetNpc'
 import { sledWaiting } from '../world/sled'
 import { useEffect, useState, useSyncExternalStore } from 'react'
@@ -66,6 +68,22 @@ export function KeyHints() {
         setSpotLabel(ride === 'sledback' ? (waiting ? '썰매에서 내리기' : '') : waiting ? '출발 · 스페이스로 내리기' : '방향 잡기')
         return
       }
+      if (me?.lie) {
+        // 눈 위에 누워 있을 때
+        setSpotKey('X')
+        setSpotLabel('누르고 있으면 팔다리 휘젓기 · 스페이스로 일어나기')
+        return
+      }
+      if (using?.swing !== undefined) {
+        setSpotKey('X')
+        setSpotLabel('발 구르기 · 스페이스로 일어나기')
+        return
+      }
+      if (me && isCooking(me, worldNow())) {
+        setSpotKey('5초')
+        setSpotLabel('라면이 끓고 있어요')
+        return
+      }
       setSpotKey('스페이스')
       if (ride) {
         // 자전거를 타고 있을 때: 내리는 법을 알려 주고, 계단에 막혔으면 그 까닭도 알려 준다.
@@ -78,6 +96,12 @@ export function KeyHints() {
       if (!using && !near && me && !me.crouch && BUSKER && Math.hypot(BUSKER.propX - me.x, BUSKER.propZ - me.z) < 5) {
         setSpotKey('T')
         setSpotLabel('박수 치기')
+        return
+      }
+      // 라면을 들고 있는데 가까이에 앉을 곳이 없으면: 앉아서 먹는다고 알려 준다.
+      if (!using && !near && me && heldFood(me, worldNow()) === 'ramen') {
+        setSpotKey('라면')
+        setSpotLabel('탁자나 벤치에 앉으면 먹어요')
         return
       }
       // 고양이가 가까이 있으면(다른 쓸 것이 없을 때) 쪼그려 앉는 법을 알려 준다.

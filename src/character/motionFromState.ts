@@ -6,10 +6,11 @@ import { isBikeRide } from '../world/bikes'
 import { SLED_SEAT_HEIGHT } from '../world/sled'
 import { MathUtils } from 'three'
 import { env } from '../scene/env'
-import { cosinessAt } from '../world/activity'
+import { cosinessAt, heldFood, isEating } from '../world/activity'
 import { isSmiling } from '../world/characters'
 import { ensembleTimeAt } from '../world/ensemble'
-import { getSpot } from '../world/places'
+import { getSpot, SWING } from '../world/places'
+import { swingAngle, swingRiders } from '../world/swing'
 import { handSide, isOnIce, skatePartner } from '../world/skate'
 import { world, type CharacterState } from '../world/worldState'
 import type { CharacterMotion } from './Character'
@@ -54,6 +55,9 @@ export function syncMotion(
   const partnerId = motion.skate ? skatePartner(character.id) : undefined
   motion.hand = partnerId ? handSide(character, world.getCharacter(partnerId)) : 0
   motion.crouch = character.crouch && !character.ride && !character.spotId ? 1 : 0
+  // 눈 천사: 눈 위에 눕고, 팔다리를 휘젓는다.
+  motion.lie = character.lie ? 1 : 0
+  motion.flap = character.lie === 2 ? 1 : 0
 
   const spot = getSpot(character.spotId)
   motion.pose = !spot || spot.kind === 'pose' ? 'none' : spot.kind === 'seat' ? 'sit' : spot.kind === 'warm' ? 'warm' : 'play'
@@ -64,14 +68,22 @@ export function syncMotion(
     motion.seatHeight = SLED_SEAT_HEIGHT
   }
   motion.instrument = spot?.instrument ?? null
-  motion.holding = character.holding
+  // 라면은 다 끓은 뒤에 손에 들린다. 앉으면 먹는다. 다 먹으면 볼이 잠깐 발그레하다.
+  motion.holding = heldFood(character, nowMs)
+  motion.eat = isEating(character, nowMs) ? 1 : 0
+  motion.flush = nowMs < (character.flushUntilMs ?? 0) ? 1 : 0
+  // 그네: 앉은 자리가 그네와 함께 흔들린다.
+  motion.swing = spot?.swing !== undefined ? swingAngle(spot.swing) : 0
+  motion.swingPivot = spot?.swing !== undefined ? SWING.pivot : 0
   motion.beat = ensembleTimeAt(nowMs).beat
 
   // 불꽃놀이 중에는 하늘을 올려다본다.
   motion.lookUp = world.isFireworksOn(nowMs) && !moving ? 1 : 0
 
   // 온기: 모닥불, 난로, 포장마차 가까이에서는 표정이 풀리고 추위가 빠르게 가신다.
-  const cozy = cosinessAt(character.x, character.z)
+  // 그네에 둘이 같이 앉으면 표정이 풀린다(작은 온기).
+  const together = spot?.swing !== undefined && swingRiders(spot.swing) >= 2
+  const cozy = Math.max(cosinessAt(character.x, character.z), together ? 1 : 0, motion.flush * 0.7)
   motion.cozy = cozy
   // 밤과 눈 오는 날에 더 빨리 추워진다.
   const chill = (0.5 + 0.5 * env.lampLevel) * (0.7 + 0.5 * env.snow)

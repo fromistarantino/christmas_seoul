@@ -63,6 +63,8 @@ import { closeLetter, drawLetter, getLetter, GIFT_OPEN_SECONDS, giftOpenedAt, ma
 import { interactableOnRay, nearestInteractable, type Interactable } from './interact'
 import { SLED_HEADING, sledRearSeat } from './sled'
 import { tickStreetNpcs } from './streetNpc'
+import { addAngel, angelSpot, angelsVersion, listAngels, pruneAngels, setLie } from './angels'
+import { tickSwings } from './swing'
 import { forgetRider, getLeftBikes, getShown, leftBikeIdOf, passengerOf, rearSeatOf, ringBell, setRide, tickRiders } from './bikes'
 import { isOnRoad } from './roads'
 import { groundHeight } from './walkArea'
@@ -422,6 +424,39 @@ export const world = {
     startSmile(LOCAL_ID, now, now + SMILE_SECONDS * 1000)
     remote.sendSmile()
   },
+
+  /**
+   * 눈 위에 눕거나(1), 누운 채 팔다리를 휘젓거나(2), 일어난다(0). 바뀌었으면 true.
+   * 눈이 쌓인 곳(차도가 아닌 곳)에서만 누울 수 있다. 충분히 휘젓고 일어나면 그 자리에 눈 천사 자국이 남는다.
+   */
+  setLocalLie(mode: 0 | 1 | 2): boolean {
+    const now = worldNow()
+    const me = getCharacter(LOCAL_ID)
+    if (!me || (me.lie ?? 0) === mode) return false
+    if (mode !== 0 && !me.lie) {
+      if (me.spotId || me.ride || activeGesture(me, now)) return false
+      if (snowCoverAt(now) < 0.3 || isOnRoad(me.x, me.z, groundHeight(me.x, me.z))) return false
+      if (me.crouch) {
+        me.crouch = false
+        remote.sendCrouch(false)
+      }
+    }
+    const angel = setLie(me, mode, now)
+    remote.sendLie(mode)
+    if (angel) {
+      const spot = angelSpot(me)
+      addAngel(spot.x, spot.z, me.heading, now)
+      remote.sendAngel(spot.x, spot.z, me.heading)
+    }
+    return true
+  },
+  /** 지금 눈 위에 누울 수 있는지 (안내 글에 쓴다) */
+  canLieDown(nowMs: number = worldNow()): boolean {
+    const me = getCharacter(LOCAL_ID)
+    return !!me && !me.spotId && !me.ride && snowCoverAt(nowMs) >= 0.3 && !isOnRoad(me.x, me.z, groundHeight(me.x, me.z))
+  },
+  getAngels: listAngels,
+  getAngelsVersion: angelsVersion,
 
   /** 쪼그려 앉거나(true) 일어난다(false). 자리에 앉아 있거나 무엇을 타고 있으면 쪼그려 앉지 않는다. 바뀌었으면 true */
   setLocalCrouch(on: boolean): boolean {
@@ -810,6 +845,7 @@ export const world = {
   tick(dt: number) {
     const now = worldNow()
     tickStreetNpcs(now)
+    tickSwings(now, dt)
     // 자정 이벤트는 혼자 접속할 때만 여기서 시작한다. 동시 접속에서는 서버가 시작을 알려 준다.
     if (!remote.isOnline()) tickMidnight(now, cycleSecondsAt(now), time.frozen)
     // 같은 방에 다른 사람이 있으면 NPC는 자리를 비킨다(NPC는 내 화면에만 있기 때문이다).
@@ -821,6 +857,7 @@ export const world = {
     const me = getCharacter(LOCAL_ID)
     if (!isRiding()) tickBusBoarding(me, now, !!me?.ride)
     pruneSnowmen(now)
+    pruneAngels(now)
   },
 
   /** 상태가 바뀐 횟수 */

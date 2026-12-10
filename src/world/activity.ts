@@ -8,6 +8,26 @@ import { groundHeight } from './walkArea'
 
 /** 받은 음식을 들고 있는 시간(초) */
 export const FOOD_SECONDS = 50
+/** 라면: 끓는 시간(초), 받은 뒤 들고 있을 수 있는 시간(초), 앉아서 다 먹는 데 걸리는 시간(초), 다 먹고 볼이 발그레한 시간(초) */
+export const RAMEN_COOK_SECONDS = 5
+export const RAMEN_HOLD_SECONDS = 90
+export const RAMEN_EAT_SECONDS = 16
+export const RAMEN_FLUSH_SECONDS = 12
+
+/** 지금 손에 들고 있는 음식 (라면이 아직 끓는 중이면 null) */
+export function heldFood(c: CharacterState, nowMs: number): CharacterState['holding'] {
+  return c.holding && nowMs >= (c.holdingFromMs ?? 0) ? c.holding : null
+}
+
+/** 라면이 끓기를 기다리는 중인지 */
+export function isCooking(c: CharacterState, nowMs: number): boolean {
+  return c.holding === 'ramen' && nowMs < (c.holdingFromMs ?? 0)
+}
+
+/** 앉아서 라면을 먹는 중인지 */
+export function isEating(c: CharacterState, nowMs: number): boolean {
+  return !!c.eatingSinceMs && c.holding === 'ramen' && nowMs < c.holdingUntilMs
+}
 
 /** 그 자리에 빈 곳이 있는지 */
 function hasRoom(spot: Spot): boolean {
@@ -45,7 +65,10 @@ export function enterSpot(c: CharacterState, spot: Spot, nowMs: number): boolean
   if (!hasRoom(spot)) return false
   if (spot.kind === 'stall') {
     c.holding = spot.food ?? null
-    c.holdingUntilMs = nowMs + FOOD_SECONDS * 1000
+    // 라면은 5초 끓인 뒤에 손에 들린다.
+    c.holdingFromMs = spot.food === 'ramen' ? nowMs + RAMEN_COOK_SECONDS * 1000 : 0
+    c.holdingUntilMs = spot.food === 'ramen' ? c.holdingFromMs + RAMEN_HOLD_SECONDS * 1000 : nowMs + FOOD_SECONDS * 1000
+    c.eatingSinceMs = 0
     c.heading = Math.atan2(spot.x - c.x, spot.z - c.z) + Math.PI
     // 받는 순간 꾸벅 인사한다.
     c.gesture = 'bow'
@@ -82,8 +105,24 @@ export function spotOf(c: CharacterState): Spot | null {
 /** 매 프레임: 다 먹은 음식을 치우고, 불가에서 멀어진 캐릭터는 손 쬐기를 끝낸다. */
 export function tickActivities(nowMs: number) {
   for (const c of listCharacters()) {
-    if (c.holding && nowMs >= c.holdingUntilMs) c.holding = null
     const spot = getSpot(c.spotId)
+    if (c.holding === 'ramen') {
+      // 라면: 그릇을 들고 앉으면 먹기 시작한다. 먹기 시작하면 RAMEN_EAT_SECONDS 뒤에 그릇이 빈다.
+      // (누가 어디 앉았는지와 무엇을 들었는지는 모두에게 전해지므로, 화면마다 같은 때에 먹고 같은 때에 끝난다)
+      const seated = spot?.kind === 'seat'
+      if (seated && !c.eatingSinceMs && nowMs >= (c.holdingFromMs ?? 0)) {
+        c.eatingSinceMs = nowMs
+        c.holdingUntilMs = Math.min(c.holdingUntilMs, nowMs + RAMEN_EAT_SECONDS * 1000)
+      } else if (!seated && c.eatingSinceMs) {
+        c.eatingSinceMs = 0
+      }
+      // 다 먹었다: 볼이 잠깐 발그레해진다.
+      if (nowMs >= c.holdingUntilMs && c.eatingSinceMs) c.flushUntilMs = nowMs + RAMEN_FLUSH_SECONDS * 1000
+    }
+    if (c.holding && nowMs >= c.holdingUntilMs) {
+      c.holding = null
+      c.eatingSinceMs = 0
+    }
     if (spot?.kind === 'warm' && Math.hypot(spot.x - c.x, spot.z - c.z) > spot.reach + 0.4) c.spotId = null
   }
 }

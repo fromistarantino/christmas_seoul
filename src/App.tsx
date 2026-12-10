@@ -19,6 +19,7 @@ import { QualityMonitor } from './scene/QualityMonitor'
 import { loadSceneData, sceneData } from './scene/sceneData'
 import { Snowfall } from './scene/Snowfall'
 import { Snowmen } from './scene/Snowmen'
+import { SnowAngels } from './scene/SnowAngels'
 import { SparkleBursts } from './scene/SparkleBursts'
 import { Buses } from './scene/props/Buses'
 import { Cars } from './scene/props/Cars'
@@ -35,6 +36,8 @@ import { RainbowFountain } from './scene/props/RainbowFountain'
 import { SkateRink } from './scene/props/SkateRink'
 import { SledHill } from './scene/props/SledHill'
 import { Snowplow } from './scene/props/Snowplow'
+import { Stores } from './scene/props/Store'
+import { Swings } from './scene/props/Swings'
 import { StreetNpcs } from './scene/props/StreetNpcs'
 import { Bikes } from './scene/props/Bikes'
 import { BusStop } from './scene/props/BusStop'
@@ -167,6 +170,9 @@ export default function App() {
           <PhotoZones />
           <Bikes />
           {/* 스케이트장과 눈썰매 언덕(여의도 맵에만 있다) */}
+          {/* 강을 보는 그네, 편의점과 라면 조리기 */}
+          <Swings />
+          <Stores />
           <SkateRink />
           <SledHill />
           {/* 서 있는 버스와 정류장: 다른 맵으로 가는 곳 */}
@@ -188,6 +194,7 @@ export default function App() {
           <Cats />
           <Snowmen />
           <Footprints />
+          <SnowAngels />
           <SparkleBursts />
           {/* 자정의 불꽃놀이 */}
           <Fireworks />

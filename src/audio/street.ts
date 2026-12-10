@@ -158,6 +158,34 @@ export function playClap(ctx: AudioContext, output: AudioNode, loudness = 0.09) 
   }
 }
 
+/** 라면 먹는 소리: "후루룩" (위로 올라가는 숨소리 같은 소음) */
+export function playSlurp(ctx: AudioContext, output: AudioNode, loudness = 0.05) {
+  const seconds = 0.42
+  const length = Math.floor(ctx.sampleRate * seconds)
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate)
+  const data = buffer.getChannelData(0)
+  for (let i = 0; i < length; i++) {
+    // 후루룩의 떨림: 소음을 빠르게 끊어 준다
+    const flutter = 0.6 + 0.4 * Math.sin((i / ctx.sampleRate) * Math.PI * 2 * 26)
+    data[i] = (Math.random() * 2 - 1) * flutter
+  }
+  const when = ctx.currentTime + 0.05
+  const source = ctx.createBufferSource()
+  source.buffer = buffer
+  const band = ctx.createBiquadFilter()
+  band.type = 'bandpass'
+  band.Q.value = 2.2
+  band.frequency.setValueAtTime(700, when)
+  band.frequency.exponentialRampToValueAtTime(2600, when + seconds)
+  const gain = ctx.createGain()
+  gain.gain.setValueAtTime(0, when)
+  gain.gain.linearRampToValueAtTime(loudness, when + 0.08)
+  gain.gain.setValueAtTime(loudness, when + seconds - 0.12)
+  gain.gain.linearRampToValueAtTime(0, when + seconds)
+  source.connect(band).connect(gain).connect(output)
+  source.start(when)
+}
+
 /** 제설차가 움직일 때 내는 "삐-" 한 번 */
 export function playPlowBeep(ctx: AudioContext, output: AudioNode, loudness: number, pan: number) {
   const out = panned(ctx, output, pan, 0.6)
