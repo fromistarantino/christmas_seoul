@@ -18,7 +18,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
-import { Color, Group, type Material, type Mesh, type MeshStandardMaterial, type Object3D, type Texture } from 'three'
+import { Color, Group, Sphere, type Material, type Mesh, type MeshStandardMaterial, type Object3D, type Texture } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { walkMeta } from '../world/walkArea'
@@ -46,6 +46,9 @@ const UPLOAD_BUDGET_MS = 3
 const UPLOAD_BUDGET_HURRY_MS = 10
 /** 시간이 모자라도 한 장면에 적어도 이만큼은 올린다 (끝없이 미뤄지지 않게) */
 const UPLOAD_AT_LEAST = 2
+
+/** 안개가 끝나는 거리보다 이만큼(m) 더 먼 덩어리는 그리지 않는다. 카메라가 캐릭터에서 떨어져 있는 만큼의 여유 */
+const FOG_MARGIN = 25
 
 /** 궁궐을 비추는 따뜻한 조명의 색 */
 const FLOODLIGHT = new Color('#ffb070')
@@ -114,6 +117,27 @@ function distanceToDistrict(x: number, z: number, rects: [number, number, number
   return best
 }
 
+/** 가벼운 판의 덩어리 하나와, 그것을 감싸는 공(가운데와 반지름) */
+interface LightPiece {
+  mesh: Object3D
+  x: number
+  z: number
+  radius: number
+}
+
+/** 덩어리를 감싸는 공을 구해 둔다(움직이지 않으므로 한 번만). */
+function toPiece(mesh: Mesh): LightPiece {
+  if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere()
+  mesh.updateWorldMatrix(true, false)
+  const sphere = new Sphere().copy(mesh.geometry.boundingSphere!).applyMatrix4(mesh.matrixWorld)
+  return { mesh, x: sphere.center.x, z: sphere.center.z, radius: sphere.radius }
+}
+
+/** 안개에 완전히 가려지는 거리 밖에 있는지 (그리면 안개 색으로만 칠해지므로 그리지 않아도 된다) */
+function lostInFog(piece: LightPiece, x: number, z: number): boolean {
+  return Math.hypot(piece.x - x, piece.z - z) - piece.radius > env.fogFar + FOG_MARGIN
+}
+
 interface District {
   name: string
   /** idle 받지 않음 / loading 받는 중 / warming 그림을 올리는 중 / ready 바꿔 끼울 수 있음 */
@@ -122,7 +146,7 @@ interface District {
   /** 아직 그래픽 메모리에 올리지 않은 그림들 */
   pending: Texture[]
   /** 바탕 파일에 들어 있는, 이 구역의 가벼운 판 */
-  light: Object3D[]
+  light: LightPiece[]
 }
 
 export function CityModel() {
@@ -134,11 +158,13 @@ export function CityModel() {
   const holder = useRef<Group>(null)
 
   // 처음 한 번: 바탕과 첫 구역을 손보고, 구역별 가벼운 판을 찾아 둔다.
-  const { gateMaterials, gateDetail, gateLight, districts } = useMemo(() => {
+  const { gateMaterials, gateDetail, gateLight, backdrop, districts } = useMemo(() => {
     const gateMaterials = prepare(base)
     prepare(home)
     const gateDetail: Object3D[] = []
-    const gateLight: Object3D[] = []
+    const gateLight: LightPiece[] = []
+    /** 어느 구역에도 딸리지 않은 먼 배경 덩어리 */
+    const backdrop: LightPiece[] = []
     const districts = new Map<string, District>()
     for (const name of Object.keys(walkMeta.districts)) {
       districts.set(name, { name, state: name === HOME_DISTRICT ? 'ready' : 'idle', scene: name === HOME_DISTRICT ? home : null, light: [], pending: [] })
@@ -148,11 +174,13 @@ export function CityModel() {
       if (!mesh.isMesh) return
       const group = mesh.userData.group as string
       const district = mesh.userData.district as string
+      const light = group === 'lo' ? districts.get(district)?.light : undefined
       if (group === 'gate') gateDetail.push(mesh)
-      else if (group === 'lo' && district === 'G') gateLight.push(mesh)
-      else if (group === 'lo') districts.get(district)?.light.push(mesh)
+      else if (group === 'lo' && district === 'G') gateLight.push(toPiece(mesh))
+      else if (light) light.push(toPiece(mesh))
+      else backdrop.push(toPiece(mesh))
     })
-    return { gateMaterials, gateDetail, gateLight, districts }
+    return { gateMaterials, gateDetail, gateLight, backdrop, districts }
   }, [base, home, HOME_DISTRICT])
 
   const loader = useMemo(() => {
@@ -233,13 +261,15 @@ export function CityModel() {
         district.scene.visible = detailed
         gl.shadowMap.needsUpdate = true
       }
-      for (const mesh of district.light) mesh.visible = !detailed
+      // 가벼운 판은 정밀한 판이 보이지 않을 때만, 그리고 안개에 완전히 가려지지 않았을 때만 그린다.
+      for (const piece of district.light) piece.mesh.visible = !detailed && !lostInFog(piece, me.x, me.z)
     }
+    for (const piece of backdrop) piece.mesh.visible = !lostInFog(piece, me.x, me.z)
 
     // 흥인지문: 멀리(청계천 동쪽 끝)에서는 가벼운 판으로 바꿔 그린다.
     const gateNear = LANDMARK_POSITION !== null && Math.hypot(me.x - LANDMARK_POSITION[0], me.z - LANDMARK_POSITION[1]) < GATE_DETAIL_WITHIN
     for (const mesh of gateDetail) mesh.visible = gateNear
-    for (const mesh of gateLight) mesh.visible = !gateNear
+    for (const piece of gateLight) piece.mesh.visible = !gateNear && !lostInFog(piece, me.x, me.z)
   })
 
   return (

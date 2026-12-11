@@ -100,7 +100,8 @@ export const quality = {
   },
   /** 그림자를 다시 계산하는 간격(초). 다시 계산할 때마다 도시 전체를 한 번 더 그리므로, 폰에서는 드물게 한다 */
   shadowInterval(): number {
-    return IS_TOUCH ? 2.5 : 0.6
+    // 폰에서 재 보니 한 번 다시 계산하는 데 14ms쯤 들어서(한 장의 절반), 그때마다 한 장씩 늦는다. 그래서 더 드물게 한다.
+    return IS_TOUCH ? 4 : 0.6
   },
   /** 빛 번짐을 그릴 때 가장자리를 다듬는 정도(겹쳐 찍는 횟수). 0이면 다듬지 않는다 */
   effectSamples(): number {
