@@ -2,9 +2,12 @@
  * 도움말과 화면 숨기기.
  *  - ? 키(또는 아래쪽 안내 줄의 ? 버튼): 조작법을 모두 적은 작은 판을 연다.
  *  - H 키: 화면의 글자와 버튼, 머리 위 닉네임을 모두 숨긴다(사진 찍을 때). 다시 누르면 돌아온다.
+ *  - 터치 화면에서는 위쪽의 ? 버튼으로 열고, 숨기기는 이 판 안의 버튼으로 한다(숨긴 뒤에는 오른쪽 위 구석을 누르면 돌아온다).
  */
 import { useEffect, useState, useSyncExternalStore } from 'react'
+import { IS_TOUCH } from '../input/device'
 import { input, type WheelMode } from '../input/input'
+import { frameRate, type FrameMode } from '../scene/frameRate'
 import { uiState } from './uiState'
 
 const CONTROLS: { keys: string[]; label: string }[] = [
@@ -27,6 +30,25 @@ const CONTROLS: { keys: string[]; label: string }[] = [
   { keys: ['?'], label: '이 도움말 열고 닫기' },
 ]
 
+/** 터치 화면의 조작법 */
+const TOUCH_CONTROLS: { keys: string[]; label: string }[] = [
+  { keys: ['조이스틱'], label: '걷기 (고리 바깥까지 더 밀면 달리기)' },
+  { keys: ['땅을 톡'], label: '그곳으로 걸어가기 (두 번 톡 하면 달려가기)' },
+  { keys: ['화면 끌기'], label: '둘러보기' },
+  { keys: ['두 손가락'], label: '벌리고 오므려서 가까이, 멀리 보기' },
+  { keys: ['오른쪽 버튼'], label: '손 흔들기, 인사, 웃기, 눈사람 만들기(눈이 쌓였을 때), 눈 위에 눕기' },
+  { keys: ['눕기'], label: '누운 뒤에 누르고 있으면 눈 천사를 만들어요' },
+  { keys: ['가운데 버튼'], label: '가까이 가면 떠요: 앉기, 손 쬐기, 음식 받기, 연주, 선물 상자, 따릉이, 버스, 모금 냄비, 라면, 그네, 스노우볼' },
+  { keys: ['고양이 곁'], label: '쪼그려 앉기 버튼이 떠요. 가만히 기다리면 다가와요' },
+  { keys: ['악사 앞'], label: '박수 버튼이 떠요. 치면 인사해요' },
+]
+
+/** 1초에 그리는 장수 고르기 */
+const FRAME_MODES: { mode: FrameMode; label: string }[] = [
+  { mode: 'save', label: '절전 (1초에 30장)' },
+  { mode: 'smooth', label: '부드럽게 (60장)' },
+]
+
 const WHEEL_MODES: { mode: WheelMode; label: string }[] = [
   { mode: 'auto', label: '알아서' },
   { mode: 'zoom', label: '항상 가까이·멀리' },
@@ -42,6 +64,7 @@ export function HelpPanel() {
   const hidden = useSyncExternalStore(uiState.subscribe, uiState.isHidden)
   const open = useSyncExternalStore(uiState.subscribe, uiState.isHelpOpen)
   const [wheelMode, setWheelMode] = useState<WheelMode>(input.getWheelMode)
+  const frameMode = useSyncExternalStore(frameRate.subscribe, frameRate.getMode)
   /** 화면을 숨긴 직후 잠깐 보여 주는 안내 */
   const [notice, setNotice] = useState(false)
 
@@ -71,14 +94,22 @@ export function HelpPanel() {
     <>
       {notice && (
         <div className="hide-notice" role="status">
-          <kbd>H</kbd>를 누르면 다시 보여요
+          {IS_TOUCH ? (
+            '오른쪽 위 구석을 누르면 다시 보여요'
+          ) : (
+            <>
+              <kbd>H</kbd>를 누르면 다시 보여요
+            </>
+          )}
         </div>
       )}
+      {/* 터치 화면: 숨긴 동안에는 오른쪽 위 구석에 보이지 않는 버튼이 있어서, 누르면 돌아온다. */}
+      {hidden && IS_TOUCH && <button type="button" className="unhide-button" aria-label="화면의 글자 다시 보기" onClick={() => uiState.toggleHidden()} />}
       {open && !hidden && (
         <div className="help-panel" role="dialog" aria-label="도움말">
           <h2>조작법</h2>
           <ul>
-            {CONTROLS.map((item) => (
+            {(IS_TOUCH ? TOUCH_CONTROLS : CONTROLS).map((item) => (
               <li key={item.label}>
                 <span className="help-keys">
                   {item.keys.map((key) => (
@@ -89,22 +120,45 @@ export function HelpPanel() {
               </li>
             ))}
           </ul>
-          <h2>마우스 휠과 트랙패드의 쓸기</h2>
-          <p>둘은 같은 신호로 들어와서 알아서 가려 쓰고 있어요. 다르게 동작하면 직접 골라 주세요.</p>
+          {!IS_TOUCH && (
+            <>
+              <h2>마우스 휠과 트랙패드의 쓸기</h2>
+              <p>둘은 같은 신호로 들어와서 알아서 가려 쓰고 있어요. 다르게 동작하면 직접 골라 주세요.</p>
+              <div className="help-choices">
+                {WHEEL_MODES.map((item) => (
+                  <button
+                    key={item.mode}
+                    className={item.mode === wheelMode ? 'help-choice help-choice-on' : 'help-choice'}
+                    onClick={() => {
+                      input.setWheelMode(item.mode)
+                      setWheelMode(item.mode)
+                    }}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          <h2>화면 부드러움</h2>
+          <p>절전은 덜 부드럽지만 기기가 덜 뜨거워지고 배터리가 오래 가요.</p>
           <div className="help-choices">
-            {WHEEL_MODES.map((item) => (
-              <button
-                key={item.mode}
-                className={item.mode === wheelMode ? 'help-choice help-choice-on' : 'help-choice'}
-                onClick={() => {
-                  input.setWheelMode(item.mode)
-                  setWheelMode(item.mode)
-                }}
-              >
+            {FRAME_MODES.map((item) => (
+              <button key={item.mode} className={item.mode === frameMode ? 'help-choice help-choice-on' : 'help-choice'} onClick={() => frameRate.setMode(item.mode)}>
                 {item.label}
               </button>
             ))}
           </div>
+          {IS_TOUCH && (
+            <>
+              <h2>사진 찍을 때</h2>
+              <div className="help-choices">
+                <button className="help-choice" onClick={() => uiState.toggleHidden()}>
+                  화면의 글자와 버튼 숨기기
+                </button>
+              </div>
+            </>
+          )}
           <button className="help-close" onClick={() => uiState.setHelpOpen(false)}>
             닫기
           </button>

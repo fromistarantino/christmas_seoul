@@ -8,6 +8,7 @@ import { useFrame } from '@react-three/fiber'
 import { Bloom, EffectComposer, ToneMapping } from '@react-three/postprocessing'
 import { ToneMappingMode, type BloomEffect } from 'postprocessing'
 import { env } from './env'
+import { quality } from './quality'
 
 export function Effects() {
   const bloom = useRef<BloomEffect>(null)
@@ -17,7 +18,7 @@ export function Effects() {
   })
 
   return (
-    <EffectComposer>
+    <EffectComposer multisampling={quality.effectSamples()}>
       {/* 밝기 1에 가까운 부분부터 번진다. 눈 바닥이나 벽은 번지지 않는다 */}
       <Bloom ref={bloom} intensity={0.8} luminanceThreshold={0.95} luminanceSmoothing={0.25} mipmapBlur />
       {/* 밝기 범위를 화면에 맞게 눌러 주는 마무리 단계 */}

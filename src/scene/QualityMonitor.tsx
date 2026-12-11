@@ -4,12 +4,14 @@
  */
 import { useEffect, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
+import { frameRate } from './frameRate'
 import { quality } from './quality'
 
 /** 이 시간(초) 동안의 평균으로 판단한다 */
 const WINDOW_SECONDS = 4
-/** 평균이 1초에 이 장수보다 적으면 한 단계 낮춘다 */
+/** 평균이 1초에 이 장수보다 적으면 한 단계 낮춘다 (절전으로 30장까지만 그릴 때는 그 80%인 24장) */
 const LOW_FPS = 38
+const LOW_SHARE_OF_LIMIT = 0.8
 /** 들어온 뒤 이 시간(초)은 재지 않는다 */
 const WARM_UP_SECONDS = 8
 
@@ -45,7 +47,8 @@ export function QualityMonitor() {
     const fps = m.frames / m.time
     m.frames = 0
     m.time = 0
-    if (fps < LOW_FPS) {
+    const limit = frameRate.limit()
+    if (fps < (limit ? Math.min(LOW_FPS, limit * LOW_SHARE_OF_LIMIT) : LOW_FPS)) {
       quality.lower()
       // 낮춘 뒤에는 잠깐 쉬었다가 다시 잰다.
       m.elapsed = WARM_UP_SECONDS - 3

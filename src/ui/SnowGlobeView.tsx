@@ -10,6 +10,7 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { FrameCap, useFrameloop } from '../scene/FrameCap'
 import {
   AdditiveBlending,
   BufferAttribute,
@@ -562,11 +563,15 @@ export function SnowGlobeView() {
     }
   }, [open])
 
+  // 1초에 그리는 장수: 절전이면 30장까지만(scene/frameRate.ts)
+  const frameloop = useFrameloop()
+
   if (!open) return null
   const night = lamp > 0.5
   return (
     <div className={`globe-view ${night ? 'globe-night' : 'globe-day'}`}>
-      <Canvas dpr={[1, 1.5]} camera={{ fov: 46, near: 0.03, far: 40, position: [3.4, 2.2, 5] }} gl={{ alpha: true, antialias: true }}>
+      <Canvas frameloop={frameloop} dpr={[1, 1.5]} camera={{ fov: 46, near: 0.03, far: 40, position: [3.4, 2.2, 5] }} gl={{ alpha: true, antialias: true }}>
+        <FrameCap />
         <GlobeScene shake={shake.current} lamp={lamp} />
       </Canvas>
       <div className="globe-title">

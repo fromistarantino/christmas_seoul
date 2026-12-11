@@ -414,6 +414,15 @@ function scheduleRetry() {
   retryMs = Math.min(retryMs * 1.7, 30000)
 }
 
+// 스마트폰은 다른 앱에 다녀오면 서버와의 연결이 끊겨 있다. 화면이 다시 보이면, 다시 잇기를 기다리는 중일 때
+// 남은 시간을 기다리지 않고 바로 잇는다. (정원이 찼거나 이 맵을 모르는 서버라면 서두르지 않는다)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !SERVER_URL || !local || socket || wrongMap || full) return
+  retryMs = 2000
+  window.clearTimeout(retryTimer)
+  open()
+})
+
 export const remote = {
   /** 서버 주소가 정해져 있는지 (동시 접속으로 빌드했는지) */
   enabled: SERVER_URL !== '',

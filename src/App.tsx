@@ -15,6 +15,8 @@ import { Fireworks } from './scene/Fireworks'
 import { Footprints } from './scene/Footprints'
 import { EnvDriver } from './scene/env'
 import { quality } from './scene/quality'
+import { FrameCap, useFrameloop } from './scene/FrameCap'
+import { ViewFit } from './scene/ViewFit'
 import { QualityMonitor } from './scene/QualityMonitor'
 import { loadSceneData, sceneData } from './scene/sceneData'
 import { Snowfall } from './scene/Snowfall'
@@ -60,6 +62,8 @@ import { RenderStats, STATS_ON } from './dev/RenderStats'
 import { MusicCredits } from './ui/MusicCredits'
 import { SoundControl } from './ui/SoundControl'
 import { TimeIcon } from './ui/TimeIcon'
+import { TouchControls } from './ui/TouchControls'
+import { IS_TOUCH } from './input/device'
 import { getTrip, isRiding, subscribeRide } from './world/busTrip'
 import { BANPO_FOUNTAIN, FOUNTAIN_MAP } from './world/fountain'
 import { ACTIVE_MAP } from './maps'
@@ -104,6 +108,8 @@ export default function App() {
   // 버스를 타고 오는 중인지, 그동안 맵을 다 불러왔는지
   const riding = useSyncExternalStore(subscribeRide, isRiding)
   const mapReady = useMapReady(ready)
+  // 1초에 그리는 장수: 절전이면 30장까지만(scene/frameRate.ts). 폰에서는 절전이 기본이다.
+  const frameloop = useFrameloop()
   useEffect(() => {
     let cancelled = false
     loadSceneData().then(() => {
@@ -120,17 +126,14 @@ export default function App() {
 
   // 입장 버튼이 없으므로, 화면을 처음 누르거나 키를 누르는 순간 소리를 시작한다.
   // (브라우저는 사용자가 무언가 하기 전에는 소리를 못 내게 막는다)
+  // 아이폰은 손가락을 '뗄 때'만 사용자가 누른 것으로 쳐 주고, 다른 앱에 다녀오면 소리를 다시 막아 둔다.
+  // 그래서 한 번만 듣고 끝내지 않고 계속 들으면서, 막혀 있을 때마다 다시 튼다(이미 나고 있으면 아무 일도 하지 않는다).
   useEffect(() => {
-    const start = () => {
-      audioEngine.start()
-      window.removeEventListener('pointerdown', start)
-      window.removeEventListener('keydown', start)
-    }
-    window.addEventListener('pointerdown', start)
-    window.addEventListener('keydown', start)
+    const start = () => audioEngine.start()
+    const events = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const
+    for (const name of events) window.addEventListener(name, start)
     return () => {
-      window.removeEventListener('pointerdown', start)
-      window.removeEventListener('keydown', start)
+      for (const name of events) window.removeEventListener(name, start)
     }
   }, [])
 
@@ -145,8 +148,10 @@ export default function App() {
           camera={{ fov: 55, near: 0.1, far: 2000 }}
           // 버스 안 장면이 보이는 동안에는 맵을 불러오기만 하고 그리지 않는다. 다 불러오면 미리 그리기 시작해서,
           // 버스에서 내리는 순간에 화면이 끊기지 않게 한다.
-          frameloop={riding && !mapReady ? 'never' : 'always'}
+          frameloop={riding && !mapReady ? 'never' : frameloop}
         >
+          <FrameCap />
+          <ViewFit />
           {/* 시간과 날씨를 읽어 이번 프레임의 환경 값을 계산한다 */}
           <EnvDriver />
           <QualityMonitor />
@@ -227,6 +232,7 @@ export default function App() {
         <SoundControl />
         <TimeIcon />
         <KeyHints />
+        {IS_TOUCH && <TouchControls />}
         <MusicCredits />
       </div>
       <HelpPanel />

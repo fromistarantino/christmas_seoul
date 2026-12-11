@@ -15,7 +15,10 @@ import { audioEngine } from '../audio/audioEngine'
 import { Character, createMotion } from '../character/Character'
 import { Effects } from '../scene/Effects'
 import { refreshEnv } from '../scene/env'
+import { FrameCap, useFrameloop } from '../scene/FrameCap'
+import { ViewFit } from '../scene/ViewFit'
 import { quality } from '../scene/quality'
+import { IS_TOUCH } from '../input/device'
 import { BUS, finishRide, getTrip, rideSeconds, stopName, type BusTrip } from '../world/busTrip'
 import { isSmiling, randomLook, type CharacterLook } from '../world/characters'
 import { worldNow } from '../world/time'
@@ -328,10 +331,15 @@ export function BusRide({ mapReady, effects }: BusRideProps) {
   )
   const localState = useCallback(() => world.getLocalCharacter(), [])
 
+  // 1초에 그리는 장수: 절전이면 30장까지만(scene/frameRate.ts)
+  const frameloop = useFrameloop()
+
   if (phase === 'gone') return null
   return (
     <div ref={layer} className={phase === 'leaving' ? 'ride-layer is-leaving' : 'ride-layer'}>
-      <Canvas dpr={quality.pixelRatio()} camera={{ fov: 62, near: 0.08, far: 3200, position: [0, 2.6, 0] }}>
+      <Canvas frameloop={frameloop} dpr={quality.pixelRatio()} camera={{ fov: 62, near: 0.08, far: 3200, position: [0, 2.6, 0] }}>
+        <FrameCap />
+        <ViewFit wide={62} tall={78} />
         <RideDriver mapReady={ready} onStopped={onStopped} />
         <RideScenery />
         <BusInterior to={trip.to} onPickSeat={pickSeat} isFree={isFree} />
@@ -361,7 +369,25 @@ export function BusRide({ mapReady, effects }: BusRideProps) {
         )}
       </div>
       <div className="ride-from">{stopName(trip.from)} 출발</div>
-      <div className="ride-hint">끌어서 둘러보기 · 휠로 다가가기 · 빈자리를 누르면 옮겨 앉기 · Q 손 흔들기 · E 인사 · R 웃기</div>
+      {IS_TOUCH ? (
+        <>
+          <div className="ride-hint">끌어서 둘러보기 · 빈자리를 누르면 옮겨 앉기</div>
+          {/* 터치 화면: 몸짓 버튼. 누른 것이 둘러보기로 번지지 않게 여기서 멈춘다 */}
+          <div className="touch-actions" onPointerDown={(e) => e.stopPropagation()}>
+            <button type="button" className="touch-button" onClick={() => world.gestureLocalCharacter('wave')}>
+              손 흔들기
+            </button>
+            <button type="button" className="touch-button" onClick={() => world.gestureLocalCharacter('bow')}>
+              인사
+            </button>
+            <button type="button" className="touch-button" onClick={() => world.smileLocalCharacter()}>
+              웃기
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="ride-hint">끌어서 둘러보기 · 휠로 다가가기 · 빈자리를 누르면 옮겨 앉기 · Q 손 흔들기 · E 인사 · R 웃기</div>
+      )}
       {/* 처음에는 어두웠다가 밝아진다: 타기 전 화면이 어두워진 데서 이어진다 */}
       <div className="ride-cover" aria-hidden="true" />
     </div>

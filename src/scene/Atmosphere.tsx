@@ -20,6 +20,7 @@ import {
   type Sprite,
 } from 'three'
 import { env } from './env'
+import { quality } from './quality'
 import { introExposure } from './intro'
 import { warmUniforms } from './warmLight'
 import { createDiscTexture, createGlowTexture, createMoonTexture } from './textures'
@@ -229,7 +230,7 @@ export function Atmosphere() {
 
   useFrame((state, delta) => {
     shadowTimer.current += delta
-    if (shadowTimer.current > 0.6) {
+    if (shadowTimer.current > quality.shadowInterval()) {
       shadowTimer.current = 0
       gl.shadowMap.needsUpdate = true
     }
@@ -390,7 +391,7 @@ export function Atmosphere() {
       <directionalLight
         ref={keyLight}
         castShadow
-        shadow-mapSize={[2048, 2048]}
+        shadow-mapSize={[quality.shadowMapSize(), quality.shadowMapSize()]}
         shadow-bias={-0.0004}
         shadow-normalBias={0.05}
       >

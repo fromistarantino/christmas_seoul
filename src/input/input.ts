@@ -3,7 +3,7 @@
  *
  * 다른 코드는 '어느 키가 눌렸는지'를 직접 보지 않고, 여기서 정리해 준
  * 이동 방향, 시점 회전, 클릭한 자리, 몸짓 명령만 가져다 쓴다.
- * 나중에 모바일(터치 조이스틱)을 추가할 때 이 파일만 바꾸면 된다.
+ * 스마트폰에서는 화면의 조이스틱과 버튼(ui/TouchControls.tsx)이 여기로 같은 명령을 넣어 준다.
  *
  * 조작:
  *   W A S D      걷기 (Shift를 함께 누르면 달리기)
@@ -15,6 +15,12 @@
  *   스페이스      가까운 자리 쓰기 (앉기, 손 쬐기, 음식 받기, 연주하기) / 일어나기
  *   X            눈 위에 눕기(눈 천사). 누운 채 누르고 있으면 팔다리를 휘젓는다. 그네에서는 발 구르기
  *   V            관리자만: 날아다니기 켜고 끄기 (나는 동안 E 위로, Q 아래로, Shift 빠르게, 스페이스 내려서기)
+ *
+ * 터치 화면:
+ *   조이스틱      걷기 (바깥으로 더 밀면 달리기)
+ *   땅을 톡       그 자리로 걸어가기 (두 번 톡 하면 달려가기)
+ *   화면 끌기     시점 돌리기
+ *   두 손가락     벌리고 오므려서 줌
  */
 
 /** 키 하나로 하는 행동 */
@@ -32,6 +38,18 @@ let actions: Action[] = []
 /** 아직 가져가지 않은 마우스 드래그 이동량(픽셀) */
 let lookX = 0
 let lookY = 0
+
+/** 3D 화면에 닿아 있는 손가락들(마우스는 누르고 있는 동안 하나) */
+const pointers = new Map<number, { x: number; y: number }>()
+/** 두 손가락 사이의 거리(픽셀). 벌리고 오므리는 줌에 쓴다 */
+let pinchDistance = 0
+/** 손가락으로 끌 때는 마우스보다 조금 더 많이 돈다(화면이 작아서 끌 수 있는 거리가 짧다) */
+const TOUCH_LOOK = 1.35
+
+/** 화면의 조이스틱이 가리키는 방향(길이 0~1)과, 달리기 쪽으로 밀었는지 */
+let stickX = 0
+let stickY = 0
+let stickRun = false
 
 /** 마우스를 누른 뒤의 상태 */
 let pointerDown = false
@@ -110,13 +128,16 @@ function onGestureStart(e: Event) {
 }
 function onGestureChange(e: Event) {
   e.preventDefault()
+  // 아이폰은 손가락 두 개로 벌릴 때도 이 신호를 준다. 그때는 손가락 자리로 직접 계산하고 있으니 두 번 세지 않는다.
+  if (pointers.size >= 2) return
   const scale = (e as Event & { scale?: number }).scale ?? 1
   if (scale > 0 && gestureScale > 0) zoom -= Math.log(scale / gestureScale)
   gestureScale = scale
 }
 
-/** 이만큼(픽셀) 넘게 움직이면 클릭이 아니라 드래그로 본다 */
+/** 이만큼(픽셀) 넘게 움직이면 클릭이 아니라 드래그로 본다 (손가락은 가만히 대도 조금 흔들려서 더 넉넉히 본다) */
 const DRAG_THRESHOLD = 6
+const TOUCH_DRAG_THRESHOLD = 10
 /** 이 시간(밀리초)보다 오래 누르면 클릭으로 치지 않는다 */
 const CLICK_MAX_MS = 500
 
@@ -168,8 +189,19 @@ function onKeyUp(e: KeyboardEvent) {
 /** 다른 창으로 넘어가면 키가 눌린 채로 남지 않게 모두 뗀 것으로 본다. */
 function releaseAll() {
   pressed.clear()
+  pointers.clear()
+  pinchDistance = 0
   pointerDown = false
   dragging = false
+  stickX = 0
+  stickY = 0
+  stickRun = false
+}
+
+/** 화면에 닿아 있는 두 손가락 사이의 거리 */
+function pinchSpan(): number {
+  const [a, b] = [...pointers.values()]
+  return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0
 }
 
 export const input = {
@@ -179,40 +211,66 @@ export const input = {
    */
   attach(element: HTMLElement): () => void {
     const onPointerDown = (e: PointerEvent) => {
-      if (e.button !== 0) return
-      pointerDown = true
-      dragging = false
-      downX = e.clientX
-      downY = e.clientY
-      downAtMs = performance.now()
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (pointers.size === 1) {
+        pointerDown = true
+        dragging = false
+        downX = e.clientX
+        downY = e.clientY
+        downAtMs = performance.now()
+      } else {
+        // 두 번째 손가락이 닿았다: 톡 누르기가 아니라 벌리고 오므리는 줌이다.
+        dragging = true
+        pinchDistance = pinchSpan()
+      }
       element.setPointerCapture(e.pointerId)
     }
     const onPointerMove = (e: PointerEvent) => {
-      if (!pointerDown) return
-      if (!dragging && Math.hypot(e.clientX - downX, e.clientY - downY) > DRAG_THRESHOLD) {
+      const point = pointers.get(e.pointerId)
+      if (!point) return
+      // 브라우저가 알려 주는 이동량(movementX)은 아이폰에서 0으로 오는 일이 있어서, 지난 자리와의 차이를 직접 잰다.
+      const dx = e.clientX - point.x
+      const dy = e.clientY - point.y
+      point.x = e.clientX
+      point.y = e.clientY
+      if (pointers.size >= 2) {
+        const span = pinchSpan()
+        if (span > 0 && pinchDistance > 0) zoom -= Math.log(span / pinchDistance)
+        pinchDistance = span
+        return
+      }
+      const touch = e.pointerType !== 'mouse'
+      if (!dragging && Math.hypot(e.clientX - downX, e.clientY - downY) > (touch ? TOUCH_DRAG_THRESHOLD : DRAG_THRESHOLD)) {
         dragging = true
       }
       if (dragging) {
-        lookX += e.movementX
-        lookY += e.movementY
+        lookX += dx * (touch ? TOUCH_LOOK : 1)
+        lookY += dy * (touch ? TOUCH_LOOK : 1)
       }
     }
     const onPointerUp = (e: PointerEvent) => {
-      if (pointerDown && !dragging && performance.now() - downAtMs < CLICK_MAX_MS) {
+      if (!pointers.has(e.pointerId)) return
+      if (pointers.size === 1 && pointerDown && !dragging && performance.now() - downAtMs < CLICK_MAX_MS) {
         const rect = element.getBoundingClientRect()
         click = {
           x: ((e.clientX - rect.left) / rect.width) * 2 - 1,
           y: -(((e.clientY - rect.top) / rect.height) * 2 - 1),
         }
       }
-      pointerDown = false
-      dragging = false
+      onPointerGone(e)
+    }
+    /** 손가락이 떨어졌다(또는 브라우저가 가져갔다): 남은 손가락이 있으면 그 손가락으로 둘러보기를 잇는다. */
+    const onPointerGone = (e: PointerEvent) => {
+      pointers.delete(e.pointerId)
+      pinchDistance = 0
+      if (pointers.size === 0) {
+        pointerDown = false
+        dragging = false
+      }
       if (element.hasPointerCapture(e.pointerId)) element.releasePointerCapture(e.pointerId)
     }
-    const onPointerCancel = () => {
-      pointerDown = false
-      dragging = false
-    }
+    const onPointerCancel = onPointerGone
 
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
@@ -251,6 +309,11 @@ export const input = {
     if (pressed.has('KeyS')) y -= 1
     if (pressed.has('KeyD')) x += 1
     if (pressed.has('KeyA')) x -= 1
+    // 키보드를 누르지 않았으면 화면의 조이스틱을 따른다.
+    if (x === 0 && y === 0 && !locked && !covered) {
+      x = stickX
+      y = stickY
+    }
     const length = Math.hypot(x, y)
     out.x = length > 0 ? x / length : 0
     out.y = length > 0 ? y / length : 0
@@ -299,9 +362,31 @@ export const input = {
     return !locked && pressed.has(code)
   },
 
-  /** 달리기 키(Shift)를 누르고 있는지 */
+  /** 달리기 키(Shift)를 누르고 있는지, 또는 조이스틱을 달리기 쪽으로 밀었는지 */
   isRunHeld(): boolean {
-    return pressed.has('ShiftLeft') || pressed.has('ShiftRight')
+    return pressed.has('ShiftLeft') || pressed.has('ShiftRight') || stickRun
+  },
+
+  /**
+   * 화면의 조이스틱이 가리키는 방향을 알린다.
+   * x: 오른쪽(+1) / 왼쪽(-1), y: 앞(+1) / 뒤(-1). 손을 떼면 0, 0 을 넣는다.
+   */
+  setStick(x: number, y: number, run: boolean) {
+    stickX = x
+    stickY = y
+    stickRun = run
+  },
+
+  /** 화면의 버튼이 누른 행동을 넣는다(키보드의 Q, E, 스페이스 등과 같다). */
+  pushAction(action: Action) {
+    if (locked || covered) return
+    actions.push(action)
+  },
+
+  /** 화면의 버튼을 누르고 있는 동안 그 키를 누르고 있는 것으로 친다 (키의 자리 이름, 예: 'KeyX'). */
+  setHeld(code: string, held: boolean) {
+    if (held && !locked && !covered) pressed.add(code)
+    else pressed.delete(code)
   },
 
   /**
