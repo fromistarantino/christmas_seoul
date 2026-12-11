@@ -7,6 +7,8 @@
  * 입장하는 자리가 있는 구역은 처음부터 받고, 나머지는 다가가면 받는다.
  * 구역에 다가가면 정밀한 판을 받아 가벼운 판과 바꿔 끼우고, 멀어지면 내려놓아 그래픽 메모리를 비운다.
  * 그래서 맵이 넓어져도 처음 받는 용량과 한 번에 그리는 양은 구역 몇 개만큼으로 유지된다.
+ * 받은 구역의 그림(텍스처)은 한꺼번에 올리면 화면이 잠깐 멈추므로, 몇 장씩 나눠 그래픽 메모리에 올린 뒤에 바꿔 끼운다.
+ * 스마트폰에서는 그림을 작게 줄여서 쓴다(textureDiet.ts).
  *
  * 모델 안의 덩어리마다 덧붙임 정보(userData)가 적혀 있다.
  *   구간(group): gate(흥인지문) / near(정밀한 판) / lo(가벼운 판) / mid(120m 안) / far(그 밖)
@@ -26,6 +28,7 @@ import { LANDMARK_POSITION } from './layout'
 import { addSnow } from './snowMaterial'
 import { viewPoint } from '../world/viewPoint'
 import { IS_TOUCH } from '../input/device'
+import { releaseAfterUpload, texturesOf, withTextureDiet } from './textureDiet'
 
 const BASE_URL = mapFile('city-base.glb')
 const districtUrl = (name: string) => mapFile(`city-district-${name}.glb`)
@@ -34,9 +37,15 @@ const districtUrl = (name: string) => mapFile(`city-district-${name}.glb`)
 // 스마트폰에서는 정밀한 판을 더 가까이 가서야 쓴다: 한 번에 그리는 덩어리 수와 그래픽 메모리가 줄어든다.
 const LOAD_WITHIN = IS_TOUCH ? 78 : 95
 const SHOW_WITHIN = IS_TOUCH ? 58 : 75
-const UNLOAD_BEYOND = IS_TOUCH ? 130 : 170
+const UNLOAD_BEYOND = IS_TOUCH ? 110 : 170
 /** 흥인지문을 정밀한 판으로 그리는 거리 (m). 더 멀면 가벼운 판으로 바꾼다 */
 const GATE_DETAIL_WITHIN = IS_TOUCH ? 140 : 200
+
+/** 받은 구역의 그림을 그래픽 메모리에 올리는 데 한 장면마다 쓰는 시간 (ms): 아직 멀 때 / 이미 바꿔 끼울 거리에 들어왔을 때 */
+const UPLOAD_BUDGET_MS = 3
+const UPLOAD_BUDGET_HURRY_MS = 10
+/** 시간이 모자라도 한 장면에 적어도 이만큼은 올린다 (끝없이 미뤄지지 않게) */
+const UPLOAD_AT_LEAST = 2
 
 /** 궁궐을 비추는 따뜻한 조명의 색 */
 const FLOODLIGHT = new Color('#ffb070')
@@ -79,6 +88,8 @@ function prepare(scene: Object3D): MeshStandardMaterial[] {
       gate.push(material)
     }
   })
+  // 폰에서는 그래픽 메모리에 올라간 그림의 사본을 버린다.
+  releaseAfterUpload(scene)
   return gate
 }
 
@@ -105,18 +116,21 @@ function distanceToDistrict(x: number, z: number, rects: [number, number, number
 
 interface District {
   name: string
-  state: 'idle' | 'loading' | 'ready'
+  /** idle 받지 않음 / loading 받는 중 / warming 그림을 올리는 중 / ready 바꿔 끼울 수 있음 */
+  state: 'idle' | 'loading' | 'warming' | 'ready'
   scene: Object3D | null
+  /** 아직 그래픽 메모리에 올리지 않은 그림들 */
+  pending: Texture[]
   /** 바탕 파일에 들어 있는, 이 구역의 가벼운 판 */
   light: Object3D[]
 }
 
 export function CityModel() {
   const { gl } = useThree()
-  const base = useGLTF(BASE_URL).scene
+  const base = useGLTF(BASE_URL, true, true, withTextureDiet).scene
   // 처음부터 받는 구역: 입장하는 자리가 있는 곳 (걷는 구역 지도에 적혀 있다)
   const HOME_DISTRICT = walkMeta.home
-  const home = useGLTF(districtUrl(HOME_DISTRICT)).scene
+  const home = useGLTF(districtUrl(HOME_DISTRICT), true, true, withTextureDiet).scene
   const holder = useRef<Group>(null)
 
   // 처음 한 번: 바탕과 첫 구역을 손보고, 구역별 가벼운 판을 찾아 둔다.
@@ -127,7 +141,7 @@ export function CityModel() {
     const gateLight: Object3D[] = []
     const districts = new Map<string, District>()
     for (const name of Object.keys(walkMeta.districts)) {
-      districts.set(name, { name, state: name === HOME_DISTRICT ? 'ready' : 'idle', scene: name === HOME_DISTRICT ? home : null, light: [] })
+      districts.set(name, { name, state: name === HOME_DISTRICT ? 'ready' : 'idle', scene: name === HOME_DISTRICT ? home : null, light: [], pending: [] })
     }
     base.traverse((object) => {
       const mesh = object as Mesh
@@ -141,7 +155,11 @@ export function CityModel() {
     return { gateMaterials, gateDetail, gateLight, districts }
   }, [base, home, HOME_DISTRICT])
 
-  const loader = useMemo(() => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), [])
+  const loader = useMemo(() => {
+    const made = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+    withTextureDiet(made)
+    return made
+  }, [])
   const timer = useRef(1)
 
   // 화면에서 사라질 때, 나중에 받은 구역들의 메모리를 비운다.
@@ -157,6 +175,23 @@ export function CityModel() {
   useFrame((_, delta) => {
     const glow = env.lampLevel * 1.1
     for (const material of gateMaterials) material.emissiveIntensity = glow
+
+    // 막 받은 구역의 그림을 몇 장씩 그래픽 메모리에 올린다. 다 올리면 바꿔 끼울 수 있다.
+    const started = performance.now()
+    for (const district of districts.values()) {
+      if (district.state !== 'warming') continue
+      const hurry = distanceToDistrict(viewPoint.x, viewPoint.z, walkMeta.districts[district.name]) < SHOW_WITHIN
+      const budget = hurry ? UPLOAD_BUDGET_HURRY_MS : UPLOAD_BUDGET_MS
+      for (let done = 0; done < UPLOAD_AT_LEAST || performance.now() - started < budget; done++) {
+        const texture = district.pending.pop()
+        if (!texture) {
+          district.state = 'ready'
+          break
+        }
+        gl.initTexture(texture)
+      }
+      break
+    }
 
     // 1초에 세 번쯤: 내 캐릭터가 어느 구역에 가까운지 보고 모델을 바꿔 끼운다.
     timer.current += delta
@@ -175,7 +210,8 @@ export function CityModel() {
             prepare(gltf.scene)
             gltf.scene.visible = false
             district.scene = gltf.scene
-            district.state = 'ready'
+            district.pending = texturesOf(gltf.scene)
+            district.state = 'warming'
             holder.current?.add(gltf.scene)
           },
           undefined,
@@ -184,11 +220,12 @@ export function CityModel() {
             district.state = 'idle'
           },
         )
-      } else if (district.state === 'ready' && district.name !== HOME_DISTRICT && distance > UNLOAD_BEYOND && district.scene) {
+      } else if ((district.state === 'ready' || district.state === 'warming') && district.name !== HOME_DISTRICT && distance > UNLOAD_BEYOND && district.scene) {
         // 멀어졌다: 정밀한 판을 내려놓아 그래픽 메모리를 비운다.
         holder.current?.remove(district.scene)
         dispose(district.scene)
         district.scene = null
+        district.pending = []
         district.state = 'idle'
       }
       const detailed = district.state === 'ready' && distance < SHOW_WITHIN
@@ -213,4 +250,4 @@ export function CityModel() {
   )
 }
 
-useGLTF.preload(BASE_URL)
+useGLTF.preload(BASE_URL, true, true, withTextureDiet)

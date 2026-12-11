@@ -15,6 +15,7 @@ import { Fireworks } from './scene/Fireworks'
 import { Footprints } from './scene/Footprints'
 import { EnvDriver } from './scene/env'
 import { quality } from './scene/quality'
+import { ContextGuard } from './scene/ContextGuard'
 import { FrameCap, useFrameloop } from './scene/FrameCap'
 import { ViewFit } from './scene/ViewFit'
 import { QualityMonitor } from './scene/QualityMonitor'
@@ -155,6 +156,7 @@ export default function App() {
           frameloop={riding && !mapReady ? 'never' : frameloop}
         >
           <FrameCap />
+          <ContextGuard />
           <ViewFit />
           {/* 시간과 날씨를 읽어 이번 프레임의 환경 값을 계산한다 */}
           <EnvDriver />
