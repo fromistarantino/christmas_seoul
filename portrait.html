@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <title>크리스마스 서울: 프로필 사진 찍기</title>
+    <style>
+      html, body { margin: 0; background: #1b1d2e; }
+      /* 사진으로 찍히는 네모. 배경은 사이트의 겨울밤 색 */
+      #shot {
+        position: relative;
+        width: 720px;
+        height: 720px;
+        overflow: hidden;
+        background:
+          radial-gradient(circle at 50% 62%, rgba(255, 196, 140, 0.55), rgba(255, 196, 140, 0) 46%),
+          radial-gradient(circle at 50% 40%, #4a4f86 0%, #2a2f5c 55%, #181b3a 100%);
+      }
+      #shot canvas { position: absolute; inset: 0; }
+      .dot { position: absolute; border-radius: 50%; background: #fff; }
+    </style>
+  </head>
+  <body>
+    <div id="shot"><div id="root" style="position:absolute;inset:0"></div></div>
+    <script type="module" src="/src/dev/portrait.tsx"></script>
+  </body>
+</html>
