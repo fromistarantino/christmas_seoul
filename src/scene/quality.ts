@@ -10,39 +10,73 @@
  *
  * 스마트폰과 태블릿(input/device.ts)은 같은 단계라도 더 가볍게 그린다. 화면이 작고 촘촘해서 점을 덜 그려도 티가 덜 나고,
  * 그리는 양이 곧 발열과 배터리이기 때문이다.
- *   화면의 점   0단계 1.5배 / 1단계 1.25배 / 2단계 1배 (아이폰은 3배까지 낼 수 있지만 그러면 9배의 점을 칠해야 한다)
+ *   화면의 점   0단계 2배 / 1단계 1.5배 / 2단계 1.1배 (아이폰은 3배까지 낼 수 있지만 그러면 9배의 점을 칠해야 한다)
+ *   시작 단계   1단계(보통)에서 시작한다. 0단계(선명하게)는 도움말에서 직접 골랐을 때만 쓴다
  *   그림자      지도의 크기를 절반으로, 다시 계산하는 간격을 길게
  *   눈송이      70%만
+ *
+ * 도움말의 "화질"에서 직접 고를 수도 있다: 자동 / 선명하게(0) / 보통(1) / 가볍게(2). 직접 고르면 자동 조절은 쉰다.
+ * 어느 배율이 이 기기에 맞는지는 주소에 ?bench=1 을 붙여 재 볼 수 있다(dev/perf.ts).
  */
 import { IS_TOUCH } from '../input/device'
 
-// 폰은 이름을 달리해서 기억한다: 폰용 설정이 생기기 전에 낮춰 둔 단계가 남아 있으면, 가벼워진 지금도 흐리게 시작하기 때문이다.
-const STORAGE_KEY = IS_TOUCH ? 'christmas-seoul-quality-touch' : 'christmas-seoul-quality'
+// 스스로 낮춘 단계를 기억하는 이름. 폰은 이름을 달리한다(폰용 설정이 바뀌기 전에 낮춰 둔 단계가 남아 흐리게 시작하지 않도록).
+const STORAGE_KEY = IS_TOUCH ? 'christmas-seoul-quality-touch2' : 'christmas-seoul-quality'
+// 도움말에서 직접 고른 화질을 기억하는 이름
+const CHOICE_KEY = 'christmas-seoul-quality-choice'
 
 export type QualityLevel = 0 | 1 | 2
+/** 도움말에서 고르는 화질: 자동이거나, 단계 하나로 고정 */
+export type QualityChoice = 'auto' | QualityLevel
 
-function readStart(): { level: QualityLevel; fixed: boolean } {
-  const param = new URLSearchParams(window.location.search).get('quality')
-  if (param === '0' || param === '1' || param === '2') return { level: Number(param) as QualityLevel, fixed: true }
+const params = new URLSearchParams(window.location.search)
+/** 주소의 ?quality= 로 고정했는지. 재 보는 화면(?bench=1)은 늘 0단계에서 시작하고 스스로 낮추지 않는다 */
+const urlLevel: QualityLevel | null = params.get('bench') === '1' ? 0 : (['0', '1', '2'].includes(params.get('quality') ?? '') ? (Number(params.get('quality')) as QualityLevel) : null)
+
+/** 자동일 때 시작하는 단계: 컴퓨터는 가장 높은 단계, 폰은 보통 */
+const AUTO_START: QualityLevel = IS_TOUCH ? 1 : 0
+
+function readSaved(key: string): string | null {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY)
-    if (saved === '1' || saved === '2') return { level: Number(saved) as QualityLevel, fixed: false }
+    return window.localStorage.getItem(key)
   } catch {
-    // 저장된 값을 읽지 못해도 높음에서 시작한다.
+    // 저장된 값을 읽지 못하면 기본값으로 시작한다.
+    return null
   }
-  return { level: 0, fixed: false }
 }
 
-const start = readStart()
-let level: QualityLevel = start.level
+function save(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value)
+  } catch {
+    // 저장하지 못해도 이번 접속에서는 고른 대로 동작한다.
+  }
+}
+
+/** 스스로 낮춰 온 단계 (자동일 때 쓴다) */
+let autoLevel: QualityLevel = (() => {
+  const saved = readSaved(STORAGE_KEY)
+  const value = saved === '1' || saved === '2' ? (Number(saved) as QualityLevel) : AUTO_START
+  return Math.max(value, AUTO_START) as QualityLevel
+})()
+/** 도움말에서 직접 고른 화질 */
+let choice: QualityChoice = (() => {
+  const saved = readSaved(CHOICE_KEY)
+  return saved === '0' || saved === '1' || saved === '2' ? (Number(saved) as QualityLevel) : 'auto'
+})()
 const listeners = new Set<() => void>()
 
+function notify() {
+  for (const fn of listeners) fn()
+}
+
 /** 단계별로 화면의 점을 최대 몇 배까지 그릴지 */
-const MAX_PIXEL_RATIO: Record<QualityLevel, number> = IS_TOUCH ? { 0: 1.5, 1: 1.25, 2: 1 } : { 0: 2, 1: 1.25, 2: 1 }
+const MAX_PIXEL_RATIO: Record<QualityLevel, number> = IS_TOUCH ? { 0: 2, 1: 1.5, 2: 1.1 } : { 0: 2, 1: 1.25, 2: 1 }
 
 export const quality = {
+  /** 지금 쓰는 단계: 주소로 고정한 것 > 도움말에서 고른 것 > 스스로 낮춰 온 것 */
   getLevel(): QualityLevel {
-    return level
+    return urlLevel ?? (choice === 'auto' ? autoLevel : choice)
   },
   subscribe(listener: () => void): () => void {
     listeners.add(listener)
@@ -50,11 +84,15 @@ export const quality = {
   },
   /** 지금 단계에서 쓸 화면의 점 배율 */
   pixelRatio(): number {
-    return Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO[level])
+    return Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO[quality.getLevel()])
+  },
+  /** 그 단계의 화면의 점 배율 (도움말에 적어 줄 때 쓴다) */
+  pixelRatioAt(at: QualityLevel): number {
+    return Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO[at])
   },
   /** 눈송이를 얼마나 그릴지 (1 = 전부) */
   snowShare(): number {
-    return (level === 2 ? 0.5 : 1) * (IS_TOUCH ? 0.7 : 1)
+    return (quality.getLevel() === 2 ? 0.5 : 1) * (IS_TOUCH ? 0.7 : 1)
   },
   /** 그림자 지도의 한 변(픽셀). 클수록 그림자 가장자리가 또렷하고 무겁다 */
   shadowMapSize(): number {
@@ -66,25 +104,41 @@ export const quality = {
   },
   /** 빛 번짐을 그릴 때 가장자리를 다듬는 정도(겹쳐 찍는 횟수). 0이면 다듬지 않는다 */
   effectSamples(): number {
-    return IS_TOUCH ? (level === 0 ? 4 : 0) : 4
+    return 4
   },
   /** 빛 번짐 같은 후처리 효과를 쓸지 */
   effects(): boolean {
-    return level < 2
+    return quality.getLevel() < 2
   },
-  /** 자동 조절이 꺼져 있는지 (?quality= 로 고정했을 때) */
+  /** 자동 조절이 꺼져 있는지 (?quality= 로 고정했거나, 도움말에서 직접 골랐을 때) */
   isFixed(): boolean {
-    return start.fixed
+    return urlLevel !== null || choice !== 'auto'
   },
-  /** 한 단계 낮춘다. 이미 가장 낮으면 그대로 둔다. */
-  lower() {
-    if (level >= 2) return
-    level = (level + 1) as QualityLevel
-    try {
-      localStorage.setItem(STORAGE_KEY, String(level))
-    } catch {
-      // 저장하지 못해도 이번 접속에서는 낮춘 대로 동작한다.
+  /** 도움말에서 고른 화질 */
+  getChoice(): QualityChoice {
+    return choice
+  },
+  /** 자동일 때의 단계 (도움말에 "지금: 보통"처럼 적어 준다) */
+  getAutoLevel(): QualityLevel {
+    return autoLevel
+  },
+  /** 화질을 직접 고른다. 이 브라우저에만 기억한다. */
+  setChoice(next: QualityChoice) {
+    if (choice === next) return
+    choice = next
+    save(CHOICE_KEY, String(next))
+    // 자동으로 돌아오면 시작 단계부터 다시 본다(전에 낮춰 둔 단계에 묶여 있지 않게). 버거우면 다시 스스로 낮춘다.
+    if (next === 'auto' && autoLevel !== AUTO_START) {
+      autoLevel = AUTO_START
+      save(STORAGE_KEY, String(autoLevel))
     }
-    for (const fn of listeners) fn()
+    notify()
+  },
+  /** 한 단계 낮춘다(자동 조절). 이미 가장 낮으면 그대로 둔다. */
+  lower() {
+    if (autoLevel >= 2) return
+    autoLevel = (autoLevel + 1) as QualityLevel
+    save(STORAGE_KEY, String(autoLevel))
+    notify()
   },
 }

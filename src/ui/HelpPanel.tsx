@@ -8,6 +8,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { IS_TOUCH } from '../input/device'
 import { input, type WheelMode } from '../input/input'
 import { frameRate, type FrameMode } from '../scene/frameRate'
+import { quality, type QualityChoice } from '../scene/quality'
 import { uiState } from './uiState'
 
 const CONTROLS: { keys: string[]; label: string }[] = [
@@ -49,6 +50,15 @@ const FRAME_MODES: { mode: FrameMode; label: string }[] = [
   { mode: 'smooth', label: '부드럽게 (60장)' },
 ]
 
+/** 화질 고르기. 이름 옆에 그 단계의 화면의 점 배율을 적어 준다 */
+const QUALITY_CHOICES: { choice: QualityChoice; label: string }[] = [
+  { choice: 'auto', label: '자동' },
+  { choice: 0, label: '선명하게' },
+  { choice: 1, label: '보통' },
+  { choice: 2, label: '가볍게' },
+]
+const QUALITY_NAMES = ['선명하게', '보통', '가볍게']
+
 const WHEEL_MODES: { mode: WheelMode; label: string }[] = [
   { mode: 'auto', label: '알아서' },
   { mode: 'zoom', label: '항상 가까이·멀리' },
@@ -65,6 +75,8 @@ export function HelpPanel() {
   const open = useSyncExternalStore(uiState.subscribe, uiState.isHelpOpen)
   const [wheelMode, setWheelMode] = useState<WheelMode>(input.getWheelMode)
   const frameMode = useSyncExternalStore(frameRate.subscribe, frameRate.getMode)
+  const qualityChoice = useSyncExternalStore(quality.subscribe, quality.getChoice)
+  const autoLevel = useSyncExternalStore(quality.subscribe, quality.getAutoLevel)
   /** 화면을 숨긴 직후 잠깐 보여 주는 안내 */
   const [notice, setNotice] = useState(false)
 
@@ -140,6 +152,18 @@ export function HelpPanel() {
               </div>
             </>
           )}
+          <h2>화질</h2>
+          <p>
+            선명할수록 화면의 점을 많이 칠해서 기기가 더 일하고 더 뜨거워져요. 자동은 꾸준히 버거울 때 스스로 한 단계씩 낮춰요 (지금 자동은 {QUALITY_NAMES[autoLevel]}).
+          </p>
+          <div className="help-choices">
+            {QUALITY_CHOICES.map((item) => (
+              <button key={item.choice} className={item.choice === qualityChoice ? 'help-choice help-choice-on' : 'help-choice'} onClick={() => quality.setChoice(item.choice)}>
+                {item.label}
+                {item.choice !== 'auto' && ` (${quality.pixelRatioAt(item.choice)}배)`}
+              </button>
+            ))}
+          </div>
           <h2>화면 부드러움</h2>
           <p>절전은 덜 부드럽지만 기기가 덜 뜨거워지고 배터리가 오래 가요.</p>
           <div className="help-choices">

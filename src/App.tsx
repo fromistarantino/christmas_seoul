@@ -59,6 +59,8 @@ import { LoadingScreen } from './ui/LoadingScreen'
 import { MapSelect } from './ui/MapSelect'
 import { SnowGlobeView } from './ui/SnowGlobeView'
 import { RenderStats, STATS_ON } from './dev/RenderStats'
+import { PERF_MODE, perfStore } from './dev/perf'
+import { PerfPanel, PerfProbe } from './dev/PerfTools'
 import { MusicCredits } from './ui/MusicCredits'
 import { SoundControl } from './ui/SoundControl'
 import { TimeIcon } from './ui/TimeIcon'
@@ -110,6 +112,8 @@ export default function App() {
   const mapReady = useMapReady(ready)
   // 1초에 그리는 장수: 절전이면 30장까지만(scene/frameRate.ts). 폰에서는 절전이 기본이다.
   const frameloop = useFrameloop()
+  // 재 보는 화면(?bench=1)이 빛 번짐을 켜고 끄며 잰다. 평소에는 늘 켜져 있다.
+  const perfEffects = useSyncExternalStore(perfStore.subscribe, perfStore.getEffects)
   useEffect(() => {
     let cancelled = false
     loadSceneData().then(() => {
@@ -221,8 +225,9 @@ export default function App() {
           {/* 반포대교의 달빛무지개분수(세빛섬 맵에만 있다) */}
           {ACTIVE_MAP.id === FOUNTAIN_MAP && <RainbowFountain shape={banpoFountain} now={fountainNow} lightWater />}
 
-          {EFFECTS_ON && qualityLevel < 2 && <Effects />}
+          {EFFECTS_ON && qualityLevel < 2 && perfEffects && <Effects />}
           {STATS_ON && <RenderStats />}
+          {PERF_MODE && <PerfProbe />}
         </Canvas>
       )}
 
@@ -242,6 +247,8 @@ export default function App() {
 
       {/* 확인용: 주소 뒤에 ?debug=1 을 붙이면 서버 연결 상태를 알려 준다 */}
       {isDebugMode() && <ConnectionStatus />}
+      {/* 확인용: ?bench=1 은 배율별로 한 장의 시간을 재서 표로, ?perf=1 은 걸어 다니는 동안 계기판으로 보여 준다 */}
+      {PERF_MODE && <PerfPanel />}
 
       {/* 숨겨진 관리자 패널: 주소 뒤에 ?admin=1 을 붙였을 때만 나온다 */}
       {isAdminMode() && <AdminPanel />}

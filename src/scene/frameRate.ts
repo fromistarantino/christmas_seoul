@@ -16,7 +16,10 @@ const STORAGE_KEY = 'christmas-seoul-fps'
 const SAVE_FPS = 30
 
 function readStart(): FrameMode {
-  const param = new URLSearchParams(window.location.search).get('fps')
+  const params = new URLSearchParams(window.location.search)
+  // 재 보는 화면(?bench=1)은 장수를 제한하지 않고 잰다.
+  if (params.get('bench') === '1') return 'smooth'
+  const param = params.get('fps')
   if (param === '30') return 'save'
   if (param === '60') return 'smooth'
   try {
