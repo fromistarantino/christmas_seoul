@@ -63,11 +63,12 @@ for (let i = 0; i < 46; i++) {
 }
 
 createRoot(document.getElementById('root')!).render(
-  <Canvas dpr={2} gl={{ alpha: true, antialias: true, preserveDrawingBuffer: true }} flat camera={{ fov: 24, near: 0.1, far: 50, position: [0, 1.16, 3.55] }} onCreated={({ camera }) => camera.lookAt(0, 1.07, 0)}>
+  <Canvas dpr={2} gl={{ alpha: true, antialias: true, preserveDrawingBuffer: true }} flat camera={{ fov: 24, near: 0.1, far: 50, position: [0, 1.07, 3.55] }} onCreated={({ camera }) => camera.lookAt(0, 1.07, 0)}>
     <ambientLight intensity={1.08} color="#fff1e2" />
     <directionalLight position={[-2, 3, 4]} intensity={1.3} color="#fff3e0" />
     <directionalLight position={[3, 2, -3]} intensity={0.6} color="#9fb6ff" />
-    <group rotation-y={-0.14}>
+    {/* 몸을 돌리지 않고 카메라를 똑바로 본다 */}
+    <group>
       <Character look={LOOK} motion={motion} hideName />
     </group>
     <SmallSmile />
