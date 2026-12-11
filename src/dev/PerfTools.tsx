@@ -9,6 +9,9 @@ import { ACTIVE_MAP } from '../maps'
 import { quality } from '../scene/quality'
 import { CITY_NAME, fitRows, onFrame, PERF_MODE, perfStore, setForceShadow, startProbe, summarize, type BenchRow } from './perf'
 
+/** 재는 동안 잠깐 숨겨 볼 것: 없음 / 흥인지문(덩어리는 적고 삼각형이 많다) / 먼 건물의 가벼운 판(덩어리가 많고 삼각형은 적다) / 도시 전체 */
+type Hidden = 'none' | 'gate' | 'light' | 'city'
+
 /** 재 볼 설정 하나 */
 interface Step {
   label: string
@@ -16,24 +19,29 @@ interface Step {
   effects: boolean
   /** 가장자리 다듬기(겹쳐 찍는 횟수) */
   samples: number
-  /** 도시 모델을 그릴지 */
-  city: boolean
+  hide: Hidden
 }
 
 /**
  * 재 볼 설정들 (기기가 낼 수 있는 배율까지만 잰다).
  * 처음에는 3배까지 쟀는데, 메모리가 4GB인 폰에서 두 번째로 재다가 브라우저가 닫혔다. 그래서 실제로 쓸 2배까지만 잰다.
+ * 마지막에 처음 것을 한 번 더 잰다: 재는 동안 폰이 뜨거워져 느려진 만큼을 알 수 있다.
  */
 const STEPS: Step[] = [
-  { label: '1배', ratio: 1, effects: true, samples: 4, city: true },
-  { label: '1.5배', ratio: 1.5, effects: true, samples: 4, city: true },
-  { label: '1.75배 (보통)', ratio: 1.75, effects: true, samples: 4, city: true },
-  { label: '2배 (선명하게)', ratio: 2, effects: true, samples: 4, city: true },
-  { label: '2배, 다듬기 끔', ratio: 2, effects: true, samples: 0, city: true },
-  { label: '1.5배, 번짐 끔', ratio: 1.5, effects: false, samples: 4, city: true },
-  { label: '2배, 번짐 끔', ratio: 2, effects: false, samples: 4, city: true },
-  { label: '1.5배, 도시 숨김', ratio: 1.5, effects: true, samples: 4, city: false },
+  { label: '1배', ratio: 1, effects: true, samples: 0, hide: 'none' },
+  { label: '1.5배', ratio: 1.5, effects: true, samples: 0, hide: 'none' },
+  { label: '1.75배 (보통)', ratio: 1.75, effects: true, samples: 0, hide: 'none' },
+  { label: '2배 (선명하게)', ratio: 2, effects: true, samples: 0, hide: 'none' },
+  { label: '1.75배, 다듬기 2', ratio: 1.75, effects: true, samples: 2, hide: 'none' },
+  { label: '1.75배, 다듬기 4', ratio: 1.75, effects: true, samples: 4, hide: 'none' },
+  { label: '1.5배, 번짐 끔 (가볍게)', ratio: 1.5, effects: false, samples: 0, hide: 'none' },
+  { label: '1.5배, 흥인지문 숨김', ratio: 1.5, effects: true, samples: 0, hide: 'gate' },
+  { label: '1.5배, 먼 건물 숨김', ratio: 1.5, effects: true, samples: 0, hide: 'light' },
+  { label: '1.5배, 도시 숨김', ratio: 1.5, effects: true, samples: 0, hide: 'city' },
+  { label: '1배 다시', ratio: 1, effects: true, samples: 0, hide: 'none' },
 ]
+/** 맞춘 식과 값의 차이를 구할 때 기준으로 삼는 설정의 이름 */
+const BASE = '1.5배'
 /** 설정을 바꾼 뒤 자리 잡기를 기다리는 시간과, 재는 시간 (ms) */
 const SETTLE_MS = 1300
 const MEASURE_MS = 3000
@@ -100,14 +108,28 @@ export function PerfProbe() {
       stop()
       return { works, prepares }
     }
+    /**
+     * 도시 모델의 한 부분을 잠깐 숨긴다. 도시 모델은 보일지 말지를 스스로 계속 고쳐 쓰므로(CityModel.tsx),
+     * 그것과 부딪히지 않게 '카메라에 보이는 층'에서 빼는 방법으로 숨긴다.
+     */
+    const hide = (what: Hidden) => {
+      const city = scene.getObjectByName(CITY_NAME)
+      if (!city) return
+      city.visible = what !== 'city'
+      city.traverse((object) => {
+        const group = object.userData.group as string | undefined
+        const hidden = (what === 'gate' && group === 'gate') || (what === 'light' && group === 'lo')
+        if (hidden) object.layers.disable(0)
+        else object.layers.enable(0)
+      })
+    }
     /** 설정을 바꾸고 자리 잡기를 기다린다. */
     const apply = async (step: Step) => {
       // 빛 번짐이나 다듬기를 바꾼 직후에는 화면을 다시 짜느라 잠깐 느리다: 그때는 더 오래 기다린다.
-      const switched = perfStore.getEffects() !== step.effects || (perfStore.getSamples() ?? 4) !== step.samples
+      const switched = perfStore.getEffects() !== step.effects || (perfStore.getSamples() ?? quality.effectSamples()) !== step.samples
       perfStore.setEffects(step.effects)
       perfStore.setSamples(step.samples)
-      const city = scene.getObjectByName(CITY_NAME)
-      if (city) city.visible = step.city
+      hide(step.hide)
       setDpr(step.ratio)
       await sleep(switched ? SETTLE_MS * 2.5 : SETTLE_MS)
     }
@@ -142,7 +164,7 @@ export function PerfProbe() {
       }
       if (cancelled) return
       // 그림자의 값: 매 장마다 다시 계산하게 해서, 평소와의 차이를 본다.
-      const base = rows.find((row) => row.ratio === 1.5 && isPlain(row)) ?? rows[0]
+      const base = rows.find((row) => row.label === BASE) ?? rows[0]
       perfStore.setView({ status: `재는 중 ${steps.length + 1}/${steps.length + 1} · 그림자` })
       await apply(base)
       setForceShadow(true)
@@ -163,15 +185,16 @@ export function PerfProbe() {
       cancelled = true
       setForceShadow(false)
       perfStore.setSamples(null)
+      hide('none')
     }
   }, [gl, scene, setDpr])
 
   return null
 }
 
-/** 평소대로 그린 설정인지 (빛 번짐 켬, 다듬기 켬, 도시 보임): 배율과 시간의 관계는 이것들로 맞춘다 */
+/** 평소대로 그린 설정인지 (빛 번짐 켬, 다듬기 끔, 다 보임, 처음 잰 것): 배율과 시간의 관계는 이것들로 맞춘다 */
 function isPlain(row: BenchRow): boolean {
-  return row.effects && row.samples > 0 && row.city
+  return row.effects && row.samples === 0 && row.hide === 'none' && !row.label.includes('다시')
 }
 
 /** 두 설정의 한 장 시간의 차이(ms). 둘 중 하나라도 재지 못했으면 null */
@@ -183,7 +206,7 @@ function gap(rows: BenchRow[], from: string, to: string): number | null {
 
 /** 절전(30장)에서 여유 있게 돌아가는 설정 가운데 가장 선명한 것. 없으면 null */
 function comfortable(rows: BenchRow[]): BenchRow | null {
-  const fits = rows.filter((row) => row.city && row.typical <= BUDGET_30 * COMFORT_SHARE)
+  const fits = rows.filter((row) => row.hide === 'none' && row.typical <= BUDGET_30 * COMFORT_SHARE)
   // 배율이 높은 것을 먼저, 같으면 빛 번짐을 켠 것, 다듬기를 켠 것을 먼저 고른다.
   fits.sort((a, b) => b.ratio - a.ratio || Number(b.effects) - Number(a.effects) || b.samples - a.samples)
   return fits[0] ?? null
@@ -229,17 +252,20 @@ export function PerfPanel() {
       )}
       {view.done && (
         <ul>
-          <li>준비 = 움직임 계산과 그리기 명령(해상도와 상관없다) · 칠하기 = 그래픽 장치가 점을 칠하는 시간 · 쓰는 힘 = 1초에 30장일 때 한 장에 주어진 33ms 가운데 얼마를 쓰는지</li>
+          <li>준비 = 그리기 명령을 보내기까지 · 칠하기 = 그 뒤 그래픽 장치가 일하는 시간 · 쓰는 힘 = 33ms(30장) 가운데 쓴 몫</li>
           {view.fit && (
             <li>
               한 장의 시간 = {view.fit.fixed.toFixed(1)}ms(배율과 상관없는 일) + {view.fit.perRatio.toFixed(2)}ms x 배율²(점을 칠하는 일)
             </li>
           )}
+          <li>빛 번짐의 값(1.5배): {ms(gap(rows, BASE, '1.5배, 번짐 끔 (가볍게)'))}</li>
           <li>
-            빛 번짐의 값: 1.5배에서 {ms(gap(rows, '1.5배', '1.5배, 번짐 끔'))}, 2배에서 {ms(gap(rows, '2배 (선명하게)', '2배, 번짐 끔'))}
+            가장자리 다듬기의 값(1.75배): 2번 {ms(gap(rows, '1.75배, 다듬기 2', '1.75배 (보통)'))}, 4번 {ms(gap(rows, '1.75배, 다듬기 4', '1.75배 (보통)'))}
           </li>
-          <li>가장자리 다듬기의 값(2배): {ms(gap(rows, '2배 (선명하게)', '2배, 다듬기 끔'))}</li>
-          <li>도시 모델의 값(1.5배): {ms(gap(rows, '1.5배', '1.5배, 도시 숨김'))}</li>
+          <li>
+            도시 모델의 값(1.5배): 전체 {ms(gap(rows, BASE, '1.5배, 도시 숨김'))} · 흥인지문 {ms(gap(rows, BASE, '1.5배, 흥인지문 숨김'))} · 먼 건물 {ms(gap(rows, BASE, '1.5배, 먼 건물 숨김'))}
+          </li>
+          <li>재는 동안 느려진 정도(폰이 뜨거워진 만큼): {ms(gap(rows, '1배 다시', '1배'))}</li>
           {view.shadowMs !== null && <li>그림자를 한 번 다시 계산하는 값: {ms(view.shadowMs)}</li>}
           <li>절전(30장)에서 여유 있는 가장 선명한 설정: {pick ? pick.label : '없음(가장 가벼운 설정도 버겁다)'}</li>
           <li>

@@ -35,8 +35,8 @@ export interface BenchRow {
   effects: boolean
   /** 가장자리 다듬기(겹쳐 찍는 횟수). 0이면 끔 */
   samples: number
-  /** 도시 모델을 그렸는지 */
-  city: boolean
+  /** 재는 동안 숨긴 것: none 없음 / gate 흥인지문 / light 먼 건물의 가벼운 판 / city 도시 전체 */
+  hide: 'none' | 'gate' | 'light' | 'city'
   /** 한 장을 그리는 데 걸린 시간(ms): 느린 10%를 뺀 평균, 느린 5%의 경계, 가장 느린 것 */
   typical: number
   slow: number

@@ -151,6 +151,7 @@ export default function App() {
           // 그림자를 켠다 (가장자리를 부드럽게 걸러 주는 방식)
           shadows="percentage"
           dpr={quality.pixelRatio()}
+          gl={{ antialias: quality.canvasAntialias() }}
           camera={{ fov: 55, near: 0.1, far: 2000 }}
           // 버스 안 장면이 보이는 동안에는 맵을 불러오기만 하고 그리지 않는다. 다 불러오면 미리 그리기 시작해서,
           // 버스에서 내리는 순간에 화면이 끊기지 않게 한다.
