@@ -115,6 +115,7 @@ export default function App() {
   const frameloop = useFrameloop()
   // 재 보는 화면(?bench=1)이 빛 번짐을 켜고 끄며 잰다. 평소에는 늘 켜져 있다.
   const perfEffects = useSyncExternalStore(perfStore.subscribe, perfStore.getEffects)
+  const perfSamples = useSyncExternalStore(perfStore.subscribe, perfStore.getSamples)
   useEffect(() => {
     let cancelled = false
     loadSceneData().then(() => {
@@ -227,7 +228,7 @@ export default function App() {
           {/* 반포대교의 달빛무지개분수(세빛섬 맵에만 있다) */}
           {ACTIVE_MAP.id === FOUNTAIN_MAP && <RainbowFountain shape={banpoFountain} now={fountainNow} lightWater />}
 
-          {EFFECTS_ON && qualityLevel < 2 && perfEffects && <Effects />}
+          {EFFECTS_ON && qualityLevel < 2 && perfEffects && <Effects samples={perfSamples} />}
           {STATS_ON && <RenderStats />}
           {PERF_MODE && <PerfProbe />}
         </Canvas>

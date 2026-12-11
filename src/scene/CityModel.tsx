@@ -273,7 +273,8 @@ export function CityModel() {
   })
 
   return (
-    <group ref={holder}>
+    // 이름은 재는 도구(dev/perf.ts)가 도시 모델을 잠깐 숨겨 볼 때 찾는 데 쓴다.
+    <group ref={holder} name="city-model">
       <primitive object={base} />
       <primitive object={home} />
     </group>

@@ -1523,6 +1523,11 @@ html.touch .ride-hint {
   white-space: nowrap;
 }
 
+.perf-panel th:first-child,
+.perf-panel td:first-child {
+  text-align: left;
+}
+
 .perf-panel th {
   color: rgba(255, 255, 255, 0.7);
   font-weight: 500;

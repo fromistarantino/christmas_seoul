@@ -1,7 +1,7 @@
 /**
  * 기기에서 직접 재 보는 도구: 화면의 점 배율(해상도)과 한 장을 그리는 데 걸리는 시간의 관계.
  *
- *   ?bench=1   1분쯤 스스로 배율을 바꿔 가며 재고, 표와 권하는 배율을 화면에 보여 준다
+ *   ?bench=1   1분쯤 스스로 설정(배율, 빛 번짐, 가장자리 다듬기)을 바꿔 가며 재고, 표와 권하는 설정을 화면에 보여 준다
  *   ?perf=1    걸어 다니는 동안 화면 위에 작은 계기판을 띄운다(1초에 몇 장, 한 장에 몇 밀리초, 멈춘 횟수)
  *
  * 재는 법: 한 장을 그리기 시작할 때와, 그래픽 장치가 그 장을 다 그렸을 때의 시각을 잰다.
@@ -12,6 +12,7 @@
  *   배율과 상관없는 일   그리기 명령을 보내는 일, 캐릭터와 눈의 계산 (도시 모델의 덩어리 수에 달렸다)
  *   점 수에 비례하는 일   화면의 점을 칠하는 일 (배율의 제곱에 비례한다: 2배면 점이 4배)
  * 여러 배율에서 잰 값에 '시간 = 고정 + 비례 x 배율²'을 맞춰 두 값을 구한다.
+ * 한 장의 시간을 '준비'(그리라고 시키기까지)와 '칠하기'(그래픽 장치가 다 칠할 때까지)로도 나눠 적는다.
  */
 import { addAfterEffect, addEffect } from '@react-three/fiber'
 import type { WebGLRenderer } from 'three'
@@ -21,18 +22,27 @@ const params = new URLSearchParams(window.location.search)
 /** 재는 화면인지: bench(스스로 재기) / hud(계기판) / 아니면 null */
 export const PERF_MODE: 'bench' | 'hud' | null = params.get('bench') === '1' ? 'bench' : params.get('perf') === '1' ? 'hud' : null
 
-/** 한 배율에서 잰 결과 */
+/** 도시 모델 묶음의 이름: 재는 동안 숨겨 볼 때 이 이름으로 찾는다 (scene/CityModel.tsx) */
+export const CITY_NAME = 'city-model'
+
+/** 한 가지 설정에서 잰 결과 */
 export interface BenchRow {
+  /** 표에 적는 이름 */
+  label: string
   /** 화면의 점 배율 */
   ratio: number
   /** 빛 번짐(후처리)을 켰는지 */
   effects: boolean
-  /** 한 장에 칠한 점의 수 */
-  pixels: number
+  /** 가장자리 다듬기(겹쳐 찍는 횟수). 0이면 끔 */
+  samples: number
+  /** 도시 모델을 그렸는지 */
+  city: boolean
   /** 한 장을 그리는 데 걸린 시간(ms): 느린 10%를 뺀 평균, 느린 5%의 경계, 가장 느린 것 */
   typical: number
   slow: number
   worst: number
+  /** 그 가운데 '준비'에 든 시간(ms): 움직임 계산과, 그래픽 장치에 그리라고 시키는 일. 나머지는 그래픽 장치가 칠하는 시간 */
+  prepare: number
 }
 
 /** 화면에 보여 줄 것 */
@@ -44,17 +54,21 @@ export interface PerfView {
   fit: { fixed: number; perRatio: number } | null
   /** 그림자를 한 번 다시 계산하는 데 드는 시간(ms). 재지 못했으면 null */
   shadowMs: number | null
+  /** 한 장에 그리기 명령을 몇 번 보냈는지 (재기 시작할 때) */
+  calls: number
   /** 다 쟀는지 */
   done: boolean
   /** 계기판에 띄울 한 줄 */
   hud: string
 }
 
-let view: PerfView = { status: '', rows: [], fit: null, shadowMs: null, done: false, hud: '' }
+let view: PerfView = { status: '', rows: [], fit: null, shadowMs: null, calls: 0, done: false, hud: '' }
 const viewListeners = new Set<() => void>()
 
 /** 재는 동안 빛 번짐을 켤지 (App.tsx가 읽는다) */
 let effectsOn = true
+/** 재는 동안 가장자리 다듬기를 몇 번으로 할지. null이면 평소대로 (App.tsx가 읽는다) */
+let samplesOverride: number | null = null
 
 export const perfStore = {
   getView(): PerfView {
@@ -72,14 +86,22 @@ export const perfStore = {
     effectsOn = on
     for (const fn of viewListeners) fn()
   },
+  getSamples(): number | null {
+    return samplesOverride
+  },
+  setSamples(samples: number | null) {
+    if (samplesOverride === samples) return
+    samplesOverride = samples
+    for (const fn of viewListeners) fn()
+  },
   subscribe(listener: () => void): () => void {
     viewListeners.add(listener)
     return () => viewListeners.delete(listener)
   },
 }
 
-/** 한 장이 끝날 때마다 불린다: 그 장을 그리는 데 걸린 시간과, 앞 장이 끝난 뒤로 흐른 시간(ms) */
-type FrameListener = (workMs: number, gapMs: number) => void
+/** 한 장이 끝날 때마다 불린다: 그 장을 그리는 데 걸린 시간, 앞 장이 끝난 뒤로 흐른 시간, 그리는 시간 가운데 '준비'에 든 시간(ms) */
+type FrameListener = (workMs: number, gapMs: number, prepareMs: number) => void
 const frameListeners = new Set<FrameListener>()
 
 export function onFrame(listener: FrameListener): () => void {
@@ -109,6 +131,8 @@ export function startProbe(gl: WebGLRenderer): () => void {
   // 그린 뒤: 그래픽 장치가 정말 다 그릴 때까지 기다린 다음 시각을 잰다.
   const stopAfter = addAfterEffect(() => {
     if (startedAt === 0) return
+    // 여기까지가 '준비': 움직임 계산과, 그래픽 장치에 그리라고 시키는 일
+    const prepared = performance.now()
     const context = gl.getContext()
     gl.setRenderTarget(null)
     context.finish()
@@ -118,8 +142,9 @@ export function startProbe(gl: WebGLRenderer): () => void {
     const work = now - startedAt
     const gap = endedAt ? now - endedAt : 0
     endedAt = now
+    const prepare = prepared - startedAt
     startedAt = 0
-    for (const fn of frameListeners) fn(work, gap)
+    for (const fn of frameListeners) fn(work, gap, prepare)
   })
   return () => {
     stopBefore()

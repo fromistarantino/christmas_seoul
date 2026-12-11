@@ -10,7 +10,9 @@
  *
  * 스마트폰과 태블릿(input/device.ts)은 같은 단계라도 더 가볍게 그린다. 화면이 작고 촘촘해서 점을 덜 그려도 티가 덜 나고,
  * 그리는 양이 곧 발열과 배터리이기 때문이다.
- *   화면의 점   0단계 2배 / 1단계 1.5배 / 2단계 1.1배 (아이폰은 3배까지 낼 수 있지만 그러면 9배의 점을 칠해야 한다)
+ *   화면의 점   0단계 2배 / 1단계 1.75배 / 2단계 1.25배 (아이폰은 3배까지 낼 수 있지만 그러면 9배의 점을 칠해야 한다)
+ *               아이폰 13 미니에서 재 보니(?bench=1) 한 장의 시간은 18.7ms + 3.2ms x 배율² 이었다: 대부분이 배율과 상관없는 일이라
+ *               배율을 낮춰도 얻는 것이 적다(1.5배를 1.1배로 낮춰도 3ms). 그래서 처음 정했던 1.5배, 1.1배보다 조금 올렸다
  *   시작 단계   1단계(보통)에서 시작한다. 0단계(선명하게)는 도움말에서 직접 골랐을 때만 쓴다
  *   그림자      지도의 크기를 절반으로, 다시 계산하는 간격을 길게
  *   눈송이      70%만
@@ -21,7 +23,7 @@
 import { IS_TOUCH } from '../input/device'
 
 // 스스로 낮춘 단계를 기억하는 이름. 폰은 이름을 달리한다(폰용 설정이 바뀌기 전에 낮춰 둔 단계가 남아 흐리게 시작하지 않도록).
-const STORAGE_KEY = IS_TOUCH ? 'christmas-seoul-quality-touch2' : 'christmas-seoul-quality'
+const STORAGE_KEY = IS_TOUCH ? 'christmas-seoul-quality-touch3' : 'christmas-seoul-quality'
 // 도움말에서 직접 고른 화질을 기억하는 이름
 const CHOICE_KEY = 'christmas-seoul-quality-choice'
 
@@ -71,7 +73,7 @@ function notify() {
 }
 
 /** 단계별로 화면의 점을 최대 몇 배까지 그릴지 */
-const MAX_PIXEL_RATIO: Record<QualityLevel, number> = IS_TOUCH ? { 0: 2, 1: 1.5, 2: 1.1 } : { 0: 2, 1: 1.25, 2: 1 }
+const MAX_PIXEL_RATIO: Record<QualityLevel, number> = IS_TOUCH ? { 0: 2, 1: 1.75, 2: 1.25 } : { 0: 2, 1: 1.25, 2: 1 }
 
 export const quality = {
   /** 지금 쓰는 단계: 주소로 고정한 것 > 도움말에서 고른 것 > 스스로 낮춰 온 것 */

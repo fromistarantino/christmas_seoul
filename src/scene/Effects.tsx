@@ -10,7 +10,8 @@ import { ToneMappingMode, type BloomEffect } from 'postprocessing'
 import { env } from './env'
 import { quality } from './quality'
 
-export function Effects() {
+/** samples: 가장자리 다듬기 횟수를 따로 정할 때 (재는 도구가 쓴다. 적지 않으면 화질 단계가 정한 대로) */
+export function Effects({ samples }: { samples?: number | null }) {
   const bloom = useRef<BloomEffect>(null)
 
   useFrame(() => {
@@ -18,7 +19,7 @@ export function Effects() {
   })
 
   return (
-    <EffectComposer multisampling={quality.effectSamples()}>
+    <EffectComposer multisampling={samples ?? quality.effectSamples()}>
       {/* 밝기 1에 가까운 부분부터 번진다. 눈 바닥이나 벽은 번지지 않는다 */}
       <Bloom ref={bloom} intensity={0.8} luminanceThreshold={0.95} luminanceSmoothing={0.25} mipmapBlur />
       {/* 밝기 범위를 화면에 맞게 눌러 주는 마무리 단계 */}
