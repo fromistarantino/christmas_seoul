@@ -29,19 +29,19 @@ interface Step {
  */
 const STEPS: Step[] = [
   { label: '1배', ratio: 1, effects: true, samples: 0, hide: 'none' },
-  { label: '1.5배', ratio: 1.5, effects: true, samples: 0, hide: 'none' },
+  { label: '1.5배 (가볍게)', ratio: 1.5, effects: true, samples: 0, hide: 'none' },
   { label: '1.75배 (보통)', ratio: 1.75, effects: true, samples: 0, hide: 'none' },
   { label: '2배 (선명하게)', ratio: 2, effects: true, samples: 0, hide: 'none' },
   { label: '1.75배, 다듬기 2', ratio: 1.75, effects: true, samples: 2, hide: 'none' },
   { label: '1.75배, 다듬기 4', ratio: 1.75, effects: true, samples: 4, hide: 'none' },
-  { label: '1.5배, 번짐 끔 (가볍게)', ratio: 1.5, effects: false, samples: 0, hide: 'none' },
+  { label: '1.5배, 번짐 끔', ratio: 1.5, effects: false, samples: 0, hide: 'none' },
   { label: '1.5배, 흥인지문 숨김', ratio: 1.5, effects: true, samples: 0, hide: 'gate' },
   { label: '1.5배, 먼 건물 숨김', ratio: 1.5, effects: true, samples: 0, hide: 'light' },
   { label: '1.5배, 도시 숨김', ratio: 1.5, effects: true, samples: 0, hide: 'city' },
   { label: '1배 다시', ratio: 1, effects: true, samples: 0, hide: 'none' },
 ]
 /** 맞춘 식과 값의 차이를 구할 때 기준으로 삼는 설정의 이름 */
-const BASE = '1.5배'
+const BASE = '1.5배 (가볍게)'
 /** 설정을 바꾼 뒤 자리 잡기를 기다리는 시간과, 재는 시간 (ms) */
 const SETTLE_MS = 1300
 const MEASURE_MS = 3000
@@ -258,7 +258,7 @@ export function PerfPanel() {
               한 장의 시간 = {view.fit.fixed.toFixed(1)}ms(배율과 상관없는 일) + {view.fit.perRatio.toFixed(2)}ms x 배율²(점을 칠하는 일)
             </li>
           )}
-          <li>빛 번짐의 값(1.5배): {ms(gap(rows, BASE, '1.5배, 번짐 끔 (가볍게)'))}</li>
+          <li>빛 번짐의 값(1.5배): {ms(gap(rows, BASE, '1.5배, 번짐 끔'))}</li>
           <li>
             가장자리 다듬기의 값(1.75배): 2번 {ms(gap(rows, '1.75배, 다듬기 2', '1.75배 (보통)'))}, 4번 {ms(gap(rows, '1.75배, 다듬기 4', '1.75배 (보통)'))}
           </li>

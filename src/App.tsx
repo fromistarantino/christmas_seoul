@@ -115,6 +115,8 @@ export default function App() {
   const frameloop = useFrameloop()
   // 재 보는 화면(?bench=1)이 빛 번짐을 켜고 끄며 잰다. 평소에는 늘 켜져 있다.
   const perfEffects = useSyncExternalStore(perfStore.subscribe, perfStore.getEffects)
+  // 빛 번짐을 켤지는 화질 단계에 따라 quality가 정한다(폰은 가장 낮은 단계에서도 켠다).
+  const effectsOn = EFFECTS_ON && quality.effectsAt(qualityLevel)
   const perfSamples = useSyncExternalStore(perfStore.subscribe, perfStore.getSamples)
   useEffect(() => {
     let cancelled = false
@@ -229,7 +231,7 @@ export default function App() {
           {/* 반포대교의 달빛무지개분수(세빛섬 맵에만 있다) */}
           {ACTIVE_MAP.id === FOUNTAIN_MAP && <RainbowFountain shape={banpoFountain} now={fountainNow} lightWater />}
 
-          {EFFECTS_ON && qualityLevel < 2 && perfEffects && <Effects samples={perfSamples} />}
+          {effectsOn && perfEffects && <Effects samples={perfSamples} />}
           {STATS_ON && <RenderStats />}
           {PERF_MODE && <PerfProbe />}
         </Canvas>
@@ -259,7 +261,7 @@ export default function App() {
 
       {/* 모델을 받는 동안 화면을 덮는 로딩 화면. 다 받으면 저절로 걷힌다 */}
       {/* 버스를 타고 왔으면 로딩 화면 대신 버스 안 장면이 그 시간을 채운다 */}
-      {CAME_BY_BUS ? <BusRide mapReady={mapReady} effects={EFFECTS_ON && qualityLevel < 2} /> : <LoadingScreen dataReady={ready} />}
+      {CAME_BY_BUS ? <BusRide mapReady={mapReady} effects={effectsOn} /> : <LoadingScreen dataReady={ready} />}
     </>
   )
 }
