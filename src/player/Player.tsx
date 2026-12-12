@@ -1,6 +1,7 @@
 /**
  * 내 캐릭터: 입력을 읽어 걷고 몸짓을 하며, 3인칭 카메라가 뒤를 따라간다.
  */
+import { readAdminLook } from '../admin/adminLook'
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import {
@@ -160,7 +161,12 @@ export function Player() {
   const marker = useRef<Mesh>(null)
 
   // 입장할 때 목도리와 모자 색이 무작위로 정해진다. 버스를 타고 왔으면 타기 전의 차림 그대로다.
-  const look = useMemo(() => getTrip()?.look ?? randomLook(), [])
+  // 관리자가 옷을 골라 두었으면(관리자 패널의 "옷") 그 모자와 목도리를 입는다. 닉네임은 그대로 무작위다.
+  const look = useMemo(() => {
+    const base = getTrip()?.look ?? randomLook()
+    const chosen = readAdminLook()
+    return chosen ? { ...base, ...chosen } : base
+  }, [])
   const motion = useMemo(createMotion, [])
   const feel = useMemo(createFeel, [])
 

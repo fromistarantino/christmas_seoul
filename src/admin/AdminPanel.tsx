@@ -19,6 +19,8 @@ import {
 import { world, type SnowBoost, type SnowLevel } from '../world/worldState'
 import { describeConnection } from '../ui/ConnectionStatus'
 import { IS_PHONE_FILM } from '../input/device'
+import { OUTFIT_COLORS } from '../world/characters'
+import { readAdminLook, saveAdminLook } from './adminLook'
 import { flyMode, isAdminMode } from './flyMode'
 
 export { isAdminMode }
@@ -52,6 +54,64 @@ function switchFilm(mode: 'frame' | 'buttons' | 'off') {
 
 /** 휴대폰 크기의 틀 안에서 열려 있는지 */
 const IN_FRAME = window.self !== window.top
+
+/** 색의 이름 (OUTFIT_COLORS와 같은 순서) */
+const COLOR_NAMES = ['빨강', '초록', '겨자색', '파랑', '흰색', '분홍', '보라', '주황']
+
+/** 옷 고르기: 모자와 목도리의 색을 골라 두고, 화면을 다시 열어 그 옷으로 들어간다. */
+function OutfitPicker() {
+  const me = world.getLocalCharacter()
+  const [hat, setHat] = useState(() => readAdminLook()?.hatColor ?? me?.look.hatColor ?? OUTFIT_COLORS[0])
+  const [scarf, setScarf] = useState(() => readAdminLook()?.scarfColor ?? me?.look.scarfColor ?? OUTFIT_COLORS[4])
+  const wearing = me?.look.hatColor === hat && me?.look.scarfColor === scarf
+  const row = (label: string, value: string, pick: (color: string) => void) => (
+    <div className="admin-row admin-swatches">
+      <span>{label}</span>
+      {OUTFIT_COLORS.map((color, i) => (
+        <button
+          type="button"
+          key={color}
+          className={color === value ? 'admin-swatch is-active' : 'admin-swatch'}
+          style={{ background: color }}
+          aria-label={`${label} ${COLOR_NAMES[i]}`}
+          title={COLOR_NAMES[i]}
+          onClick={() => pick(color)}
+        />
+      ))}
+    </div>
+  )
+  return (
+    <section>
+      <h3>옷</h3>
+      {row('모자', hat, setHat)}
+      {row('목도리', scarf, setScarf)}
+      <div className="admin-row">
+        <button
+          type="button"
+          className="admin-button"
+          disabled={wearing}
+          onClick={() => {
+            saveAdminLook({ hatColor: hat, scarfColor: scarf })
+            window.location.reload()
+          }}
+        >
+          {wearing ? '지금 입고 있어요' : '이 옷으로 다시 들어가기'}
+        </button>
+        <button
+          type="button"
+          className="admin-button"
+          onClick={() => {
+            saveAdminLook(null)
+            window.location.reload()
+          }}
+        >
+          무작위로
+        </button>
+      </div>
+      <p className="admin-note">옷은 들어올 때 정해지므로 화면을 다시 엽니다{world.isOnlineBuild() ? ' (비밀번호를 다시 물어봅니다)' : ''}. 고른 옷은 이 브라우저의 관리자 주소에서만 입습니다.</p>
+    </section>
+  )
+}
 
 export function AdminPanel() {
   // 날씨나 시간 고정 여부가 바뀌면 다시 그린다.
@@ -131,6 +191,8 @@ export function AdminPanel() {
           움직입니다. 누르면 화면을 다시 엽니다{world.isOnlineBuild() ? ' (비밀번호를 다시 물어봅니다)' : ''}.
         </p>
       </section>
+
+      <OutfitPicker />
 
       <section>
         <h3>맵 둘러보기</h3>

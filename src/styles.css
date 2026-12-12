@@ -236,6 +236,30 @@ body,
   margin-top: 0;
 }
 
+/* 옷 고르기의 색 단추 */
+.admin-swatches {
+  align-items: center;
+  gap: 5px;
+}
+
+.admin-swatches span {
+  width: 44px;
+}
+
+.admin-swatch {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.admin-swatch.is-active {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px rgba(255, 208, 138, 0.9);
+}
+
 .admin-wrap {
   flex-wrap: wrap;
 }
