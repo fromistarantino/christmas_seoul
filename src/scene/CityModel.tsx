@@ -27,7 +27,7 @@ import { mapFile } from '../maps'
 import { LANDMARK_POSITION } from './layout'
 import { addSnow } from './snowMaterial'
 import { viewPoint } from '../world/viewPoint'
-import { IS_TOUCH } from '../input/device'
+import { IS_LOW_POWER } from '../input/device'
 import { releaseAfterUpload, texturesOf, withTextureDiet } from './textureDiet'
 import { mergeLightPieces } from './mergeLight'
 
@@ -36,11 +36,11 @@ const districtUrl = (name: string) => mapFile(`city-district-${name}.glb`)
 
 /** 구역의 정밀한 판을 받기 시작하는 거리, 가벼운 판과 바꿔 끼우는 거리, 내려놓는 거리 (m) */
 // 스마트폰에서는 정밀한 판을 더 가까이 가서야 쓴다: 한 번에 그리는 덩어리 수와 그래픽 메모리가 줄어든다.
-const LOAD_WITHIN = IS_TOUCH ? 78 : 95
-const SHOW_WITHIN = IS_TOUCH ? 58 : 75
-const UNLOAD_BEYOND = IS_TOUCH ? 110 : 170
+const LOAD_WITHIN = IS_LOW_POWER ? 78 : 95
+const SHOW_WITHIN = IS_LOW_POWER ? 58 : 75
+const UNLOAD_BEYOND = IS_LOW_POWER ? 110 : 170
 /** 흥인지문을 정밀한 판으로 그리는 거리 (m). 더 멀면 가벼운 판으로 바꾼다 */
-const GATE_DETAIL_WITHIN = IS_TOUCH ? 140 : 200
+const GATE_DETAIL_WITHIN = IS_LOW_POWER ? 140 : 200
 
 /** 가벼운 판의 덩어리를 합칠지 */
 const MERGE_LIGHT = new URLSearchParams(window.location.search).get('merge') !== '0'

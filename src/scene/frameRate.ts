@@ -7,7 +7,7 @@
  * 스마트폰과 태블릿은 절전에서, 컴퓨터는 부드럽게에서 시작한다. 도움말에서 바꿀 수 있고, 고른 값은 이 브라우저에만 기억한다.
  * 확인용: 주소에 ?fps=30 또는 ?fps=60 을 붙이면 그 값으로 시작한다.
  */
-import { IS_TOUCH } from '../input/device'
+import { IS_LOW_POWER } from '../input/device'
 
 export type FrameMode = 'save' | 'smooth'
 
@@ -28,7 +28,7 @@ function readStart(): FrameMode {
   } catch {
     // 저장된 값을 읽지 못하면 기기에 맞는 기본값으로 둔다.
   }
-  return IS_TOUCH ? 'save' : 'smooth'
+  return IS_LOW_POWER ? 'save' : 'smooth'
 }
 
 let mode: FrameMode = readStart()

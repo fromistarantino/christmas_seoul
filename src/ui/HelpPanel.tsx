@@ -37,8 +37,7 @@ const TOUCH_CONTROLS: { keys: string[]; label: string }[] = [
   { keys: ['땅을 톡'], label: '그곳으로 걸어가기 (두 번 톡 하면 달려가기)' },
   { keys: ['화면 끌기'], label: '둘러보기' },
   { keys: ['두 손가락'], label: '벌리고 오므려서 가까이, 멀리 보기' },
-  { keys: ['오른쪽 버튼'], label: '손 흔들기, 인사, 웃기, 눈사람 만들기(눈이 쌓였을 때), 눈 위에 눕기' },
-  { keys: ['눕기'], label: '누운 뒤에 누르고 있으면 눈 천사를 만들어요' },
+  { keys: ['오른쪽 버튼'], label: '손 흔들기, 인사, 웃기, 눈사람 만들기(눈이 쌓였을 때)' },
   { keys: ['가운데 버튼'], label: '가까이 가면 떠요: 앉기, 손 쬐기, 음식 받기, 연주, 선물 상자, 따릉이, 버스, 모금 냄비, 라면, 그네, 스노우볼' },
   { keys: ['고양이 곁'], label: '쪼그려 앉기 버튼이 떠요. 가만히 기다리면 다가와요' },
   { keys: ['악사 앞'], label: '박수 버튼이 떠요. 치면 인사해요' },
@@ -183,6 +182,12 @@ export function HelpPanel() {
               </div>
             </>
           )}
+          <h2>만든 것들의 출처</h2>
+          <div className="help-choices">
+            <button className="help-choice" onClick={() => uiState.setCreditsOpen(true)}>
+              크레딧 보기 (음악, 효과음, 3D 모델)
+            </button>
+          </div>
           <button className="help-close" onClick={() => uiState.setHelpOpen(false)}>
             닫기
           </button>

@@ -92,10 +92,8 @@ function readSpotHint(): SpotHint {
     return {
       key: 'X',
       label: '누르고 있으면 팔다리 휘젓기 · 스페이스로 일어나기',
-      acts: [
-        { label: '누르고 있으면 팔다리 휘젓기', hold: 'KeyX' },
-        { label: '일어나기', action: 'use' },
-      ],
+      // 터치 화면에는 눕기와 팔다리 휘젓기 버튼을 두지 않는다. 누워 있게 됐을 때 일어나는 버튼만 띄운다.
+      acts: [{ label: '일어나기', action: 'use' }],
     }
   }
   if (using?.swing !== undefined) {
@@ -184,7 +182,7 @@ export function KeyHints() {
       <div className="spot-hint spot-touch" aria-live="polite">
         {hint.acts
           ? hint.acts.map((act) => (
-              <TouchButton key={act.label} className="spot-button" action={act.action} hold={act.hold}>
+              <TouchButton key={act.label} className="spot-button" action={act.action} hold={act.hold} keyCode={act.action === 'use' ? 'Space' : undefined}>
                 {act.label}
               </TouchButton>
             ))

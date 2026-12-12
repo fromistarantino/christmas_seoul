@@ -66,7 +66,7 @@ import { MusicCredits } from './ui/MusicCredits'
 import { SoundControl } from './ui/SoundControl'
 import { TimeIcon } from './ui/TimeIcon'
 import { TouchControls } from './ui/TouchControls'
-import { IS_TOUCH } from './input/device'
+import { IS_LOW_POWER, IS_TOUCH } from './input/device'
 import { getTrip, isRiding, subscribeRide } from './world/busTrip'
 import { BANPO_FOUNTAIN, FOUNTAIN_MAP } from './world/fountain'
 import { ACTIVE_MAP } from './maps'
@@ -122,8 +122,8 @@ export default function App() {
     let cancelled = false
     loadSceneData().then(() => {
       if (cancelled) return
-      // 테스트 버전: 다른 사람이 있는 느낌을 보기 위해 NPC 8명을 돌아다니게 한다.
-      world.startNpcs(8)
+      // 다른 사람이 있는 느낌을 내는 NPC. 컴퓨터는 80명, 폰은 24명(가까운 사람은 자세히 그려서 그리기 횟수가 늘기 때문에 덜 둔다).
+      world.startNpcs(IS_LOW_POWER ? 24 : 80)
       world.startCats()
       setReady(true)
     })

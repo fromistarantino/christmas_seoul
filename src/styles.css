@@ -494,6 +494,12 @@ body,
   cursor: pointer;
 }
 
+/* 크레딧 판 안의 닫기 버튼 */
+.credits-panel .credits-button {
+  margin-top: 14px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
 .credits-button:hover {
   background: rgba(22, 30, 62, 0.55);
 }
@@ -1370,7 +1376,8 @@ html.touch .credits-panel {
 }
 
 .touch-button:active,
-.spot-button:active {
+.spot-button:active,
+.touch-pressed {
   border-color: rgba(255, 208, 138, 0.9);
   background: rgba(120, 80, 40, 0.72);
 }

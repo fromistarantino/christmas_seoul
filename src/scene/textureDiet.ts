@@ -13,7 +13,7 @@
  * 주소에 ?tex=512,256 처럼 적으면 줄이는 크기를 바꿔 볼 수 있다(흥인지문, 그 밖의 건물 순서. 0은 줄이지 않음).
  */
 import type { Mesh, Object3D, Texture } from 'three'
-import { IS_TOUCH } from '../input/device'
+import { IS_LOW_POWER } from '../input/device'
 
 /** 폰에서 그림의 긴 변을 이 크기(점)까지로 줄인다: 흥인지문 / 정밀한 판의 건물 / 그 밖의 모델(소품 등) */
 const DEFAULT_CAP = { gate: 512, near: 256, other: 384 }
@@ -27,7 +27,7 @@ const CAP: { gate: number; near: number; other: number } | null = (() => {
       return { gate, near: rest, other: rest && Math.max(rest, DEFAULT_CAP.other) }
     }
   }
-  return IS_TOUCH ? DEFAULT_CAP : null
+  return IS_LOW_POWER ? DEFAULT_CAP : null
 })()
 
 /** 폰인지(그림을 줄이고 사본을 버리는지) */

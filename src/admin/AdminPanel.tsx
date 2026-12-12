@@ -18,6 +18,7 @@ import {
 } from '../world/clock'
 import { world, type SnowBoost, type SnowLevel } from '../world/worldState'
 import { describeConnection } from '../ui/ConnectionStatus'
+import { IS_PHONE_FILM } from '../input/device'
 import { flyMode, isAdminMode } from './flyMode'
 
 export { isAdminMode }
@@ -37,6 +38,20 @@ const TIME_PRESETS: [string, number][] = [
   ['밤 10시', 22],
   ['새벽 6시 반', 6.5],
 ]
+
+/** 촬영용 화면을 바꾼다: 주소의 film, frame 표시를 고쳐서 다시 연다. 틀 안에 있을 때는 틀 바깥(맨 위 창)의 주소를 바꾼다 */
+function switchFilm(mode: 'frame' | 'buttons' | 'off') {
+  const top = window.top ?? window
+  const url = new URL(window.location.href)
+  url.searchParams.delete('film')
+  url.searchParams.delete('frame')
+  if (mode === 'frame') url.searchParams.set('frame', 'phone')
+  if (mode === 'buttons') url.searchParams.set('film', 'phone')
+  top.location.href = url.toString()
+}
+
+/** 휴대폰 크기의 틀 안에서 열려 있는지 */
+const IN_FRAME = window.self !== window.top
 
 export function AdminPanel() {
   // 날씨나 시간 고정 여부가 바뀌면 다시 그린다.
@@ -97,6 +112,25 @@ export function AdminPanel() {
           접기
         </button>
       </header>
+
+      <section>
+        <h3>촬영</h3>
+        <div className="admin-row admin-wrap">
+          <button type="button" className={IS_PHONE_FILM && IN_FRAME ? 'admin-button is-active' : 'admin-button'} onClick={() => switchFilm('frame')}>
+            휴대폰 화면 (440×956)
+          </button>
+          <button type="button" className={IS_PHONE_FILM && !IN_FRAME ? 'admin-button is-active' : 'admin-button'} onClick={() => switchFilm('buttons')}>
+            버튼만 휴대폰처럼
+          </button>
+          <button type="button" className={IS_PHONE_FILM ? 'admin-button' : 'admin-button is-active'} onClick={() => switchFilm('off')}>
+            컴퓨터 화면
+          </button>
+        </div>
+        <p className="admin-note">
+          컴퓨터에서 휴대폰으로 하는 것처럼 찍을 때 씁니다. 화질은 컴퓨터 그대로이고, W A S D와 Shift로 움직이면 조이스틱이 손가락으로 민 것처럼 따라
+          움직입니다. 누르면 화면을 다시 엽니다{world.isOnlineBuild() ? ' (비밀번호를 다시 물어봅니다)' : ''}.
+        </p>
+      </section>
 
       <section>
         <h3>맵 둘러보기</h3>

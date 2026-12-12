@@ -1,11 +1,12 @@
 /**
- * 크레딧: 화면 구석의 작은 버튼을 누르면 음악, 효과음, 3D 모델의 제목, 만든 이, 출처, 라이선스가 나온다.
+ * 크레딧: 도움말의 "크레딧 보기"를 누르면 음악, 효과음, 3D 모델의 제목, 만든 이, 출처, 라이선스가 나온다.
  * 음악은 public/audio/credits.json(재생목록에 함께 들어 있다), 효과음 파일은 public/audio/sfx/sounds.json,
  * 모델은 public/models/credits.json에서 온다. 파일을 더하고 그 목록에 적으면 여기에도 저절로 나온다.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { audioEngine } from '../audio/audioEngine'
 import { readSfxManifest, type SfxEntry } from '../audio/sfx'
+import { uiState } from './uiState'
 
 interface ModelCredit {
   title: string
@@ -15,7 +16,8 @@ interface ModelCredit {
 }
 
 export function MusicCredits() {
-  const [open, setOpen] = useState(false)
+  // 화면에 늘 떠 있던 버튼은 없앴다. 도움말에서 연다(uiState).
+  const open = useSyncExternalStore(uiState.subscribe, uiState.isCreditsOpen)
   const [models, setModels] = useState<ModelCredit[]>([])
   const [sounds, setSounds] = useState<SfxEntry[]>([])
 
@@ -104,11 +106,11 @@ export function MusicCredits() {
               <small>웹에서 볼 수 있게 줄여 만들었습니다 · 출처 표기 확인 중</small>
             </li>
           </ul>
+          <button type="button" className="credits-button" onClick={() => uiState.setCreditsOpen(false)}>
+            닫기
+          </button>
         </div>
       )}
-      <button type="button" className="credits-button" aria-expanded={open} onClick={() => setOpen(!open)}>
-        크레딧
-      </button>
     </div>
   )
 }
