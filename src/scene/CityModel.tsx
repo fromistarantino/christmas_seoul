@@ -18,7 +18,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
-import { Color, Group, Sphere, type Material, type Mesh, type MeshStandardMaterial, type Object3D, type Texture } from 'three'
+import { Color, Group, Sphere, type DataArrayTexture, type Material, type Mesh, type MeshStandardMaterial, type Object3D, type Texture } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { walkMeta } from '../world/walkArea'
@@ -29,6 +29,7 @@ import { addSnow } from './snowMaterial'
 import { viewPoint } from '../world/viewPoint'
 import { IS_TOUCH } from '../input/device'
 import { releaseAfterUpload, texturesOf, withTextureDiet } from './textureDiet'
+import { mergeLightPieces } from './mergeLight'
 
 const BASE_URL = mapFile('city-base.glb')
 const districtUrl = (name: string) => mapFile(`city-district-${name}.glb`)
@@ -40,6 +41,9 @@ const SHOW_WITHIN = IS_TOUCH ? 58 : 75
 const UNLOAD_BEYOND = IS_TOUCH ? 110 : 170
 /** 흥인지문을 정밀한 판으로 그리는 거리 (m). 더 멀면 가벼운 판으로 바꾼다 */
 const GATE_DETAIL_WITHIN = IS_TOUCH ? 140 : 200
+
+/** 가벼운 판의 덩어리를 합칠지 */
+const MERGE_LIGHT = new URLSearchParams(window.location.search).get('merge') !== '0'
 
 /** 받은 구역의 그림을 그래픽 메모리에 올리는 데 한 장면마다 쓰는 시간 (ms): 아직 멀 때 / 이미 바꿔 끼울 거리에 들어왔을 때 */
 const UPLOAD_BUDGET_MS = 3
@@ -74,8 +78,11 @@ function prepare(scene: Object3D): MeshStandardMaterial[] {
     // 밤의 분위기: 가까운 건물은 텍스처의 유리창에, 먼 건물은 칸칸이 창문 불빛을 켠다.
     // 가로등 빛이 표면에 묻는 효과는 모든 재질에 함께 들어간다(snowMaterial.ts).
     const isGlass = material.transparent
+    // 합친 가벼운 판은 그림을 '그림 묶음'에서 읽는다(mergeLight.ts).
+    const mapLayers = material.userData.mapLayers as DataArrayTexture | undefined
     addSnow(material, {
-      windows: group === 'gate' || isGlass ? undefined : material.map ? 'glass' : group === 'near' ? undefined : 'grid',
+      windows: group === 'gate' || isGlass ? undefined : material.map || mapLayers ? 'glass' : group === 'near' ? undefined : 'grid',
+      mapLayers,
       // 새로 놓은 계단이 강가의 난간을 지나는 자리는 난간을 그리지 않는다.
       cut: true,
       // 차도와 횡단보도는 눈을 치운 것처럼 바닥이 드러난다.
@@ -159,6 +166,8 @@ export function CityModel() {
 
   // 처음 한 번: 바탕과 첫 구역을 손보고, 구역별 가벼운 판을 찾아 둔다.
   const { gateMaterials, gateDetail, gateLight, backdrop, districts } = useMemo(() => {
+    // 가벼운 판의 덩어리를 칸별로 합친다(그리기 횟수 줄이기). 주소에 ?merge=0 을 붙이면 합치지 않는다(견줄 때).
+    if (MERGE_LIGHT) mergeLightPieces(base)
     const gateMaterials = prepare(base)
     prepare(home)
     const gateDetail: Object3D[] = []

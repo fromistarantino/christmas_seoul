@@ -8,7 +8,7 @@
  *  - 눈 반짝임: 눈 표면에 작은 반짝임이 인다. 낮에는 햇빛에, 밤에는 가까운 조명에.
  *  - 창문 불빛: 밤에 건물 창문에 불이 켜진다. 켜진 비율은 시간대에 따라 달라진다.
  */
-import { Color, Vector4, type MeshStandardMaterial } from 'three'
+import { Color, Vector4, type DataArrayTexture, type MeshStandardMaterial } from 'three'
 import { ACTIVE_MAP } from '../maps'
 import { roadUniforms } from './roadMap'
 import { SPOT_COUNT, warmUniforms } from './warmLight'
@@ -53,6 +53,11 @@ interface SceneShadingOptions {
   cut?: boolean
   /** 차도의 눈을 치우고 가장자리에 밀려난 눈을 그린다 (도시 모델용) */
   road?: boolean
+  /**
+   * 그림을 '그림 묶음'(층층이 쌓은 텍스처 배열)에서 읽는다. 여러 덩어리를 하나로 합친 재질에 쓴다(mergeLight.ts).
+   * 꼭짓점마다 layerUv(그림의 자리 u, v와 몇 번째 층인지)가 적혀 있어야 한다.
+   */
+  mapLayers?: DataArrayTexture
 }
 
 /**
@@ -72,18 +77,31 @@ export function addSnow(material: MeshStandardMaterial, options: SceneShadingOpt
   if (options.rim) defines.SCENE_RIM = options.rim.toFixed(3)
   if (options.cut) defines.SCENE_CUT = ''
   if (options.road) defines.SCENE_ROAD = ''
+  if (options.mapLayers) defines.SCENE_MAP_LAYERS = ''
   defines.SPOT_COUNT = SPOT_COUNT
   material.defines = defines
 
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, snowUniforms)
+    if (options.mapLayers) shader.uniforms.uMapLayers = { value: options.mapLayers }
 
     // 꼭짓점 셰이더: 세계 좌표를 조각 셰이더로 넘긴다.
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vSnowWorld;')
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+        varying vec3 vSnowWorld;
+        #ifdef SCENE_MAP_LAYERS
+          attribute vec3 layerUv;
+          varying vec3 vLayerUv;
+        #endif`,
+      )
       .replace(
         '#include <begin_vertex>',
         /* glsl */ `#include <begin_vertex>
+        #ifdef SCENE_MAP_LAYERS
+          vLayerUv = layerUv;
+        #endif
         #ifdef USE_INSTANCING
           vSnowWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
         #else
@@ -96,6 +114,10 @@ export function addSnow(material: MeshStandardMaterial, options: SceneShadingOpt
         '#include <common>',
         /* glsl */ `#include <common>
         varying vec3 vSnowWorld;
+        #ifdef SCENE_MAP_LAYERS
+          uniform sampler2DArray uMapLayers;
+          varying vec3 vLayerUv;
+        #endif
         uniform float uSnowCover;
         uniform float uWindowsLit;
         uniform float uSkyGlass;
@@ -121,6 +143,14 @@ export function addSnow(material: MeshStandardMaterial, options: SceneShadingOpt
             f = f * f * (3.0 - 2.0 * f);
             return mix(mix(roadHash(i), roadHash(i + vec2(1.0, 0.0)), f.x), mix(roadHash(i + vec2(0.0, 1.0)), roadHash(i + vec2(1.0, 1.0)), f.x), f.y);
           }
+        #endif`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        /* glsl */ `#include <map_fragment>
+        #ifdef SCENE_MAP_LAYERS
+          // 합친 덩어리: 꼭짓점에 적힌 층의 그림을 읽는다.
+          diffuseColor *= texture(uMapLayers, vLayerUv);
         #endif`,
       )
       .replace(
@@ -293,6 +323,8 @@ export function addSnow(material: MeshStandardMaterial, options: SceneShadingOpt
             // 벽돌 줄눈 같은 가는 무늬가 반짝이지 않도록, 흐릿하게 뭉갠 그림에서 찾는다.
             #ifdef USE_MAP
               vec3 glassTexel = texture2D(map, vMapUv, 3.5).rgb;
+            #elif defined(SCENE_MAP_LAYERS)
+              vec3 glassTexel = texture(uMapLayers, vLayerUv, 3.5).rgb;
             #else
               vec3 glassTexel = snowBase;
             #endif
