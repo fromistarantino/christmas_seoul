@@ -1,6 +1,7 @@
 /**
  * 내 캐릭터: 입력을 읽어 걷고 몸짓을 하며, 3인칭 카메라가 뒤를 따라간다.
  */
+import { filmShot } from '../film/filmShot'
 import { readAdminLook } from '../admin/adminLook'
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
@@ -524,6 +525,12 @@ export function Player() {
       fly.y = MathUtils.clamp(fly.y + lookY * ahead + input.getLift() * step, FLY_HEIGHT_MIN, FLY_HEIGHT_MAX)
       // 땅속으로는 들어가지 않는다(건물 속은 지나갈 수 있다).
       if (terrainAbove(fly.x, fly.z, fly.y - FLY_CLEARANCE)) fly.y = groundHeight(fly.x, fly.z) + FLY_CLEARANCE
+      // 촬영용: 정해 준 자리와 방향이 있으면 그것을 따른다(film/filmShot.ts).
+      if (filmShot.on) {
+        fly.set(filmShot.x, filmShot.y, filmShot.z)
+        s.cameraYaw = filmShot.yaw
+        s.flyPitch = filmShot.pitch
+      }
     } else if (!busy && !passenger && (move.x !== 0 || move.y !== 0)) {
       if (spot) {
         standUp()

@@ -4,6 +4,7 @@
  *  - 카메라에 안 들어오는 칸은 three.js가 알아서 건너뛴다(칸마다 둘레 공이 따로 있어서).
  *  - 내 캐릭터에서 멀리 떨어진 칸은 아예 그리지 않는다(NearChunk).
  */
+import { filmShot } from '../film/filmShot'
 import { useRef, type ReactNode } from 'react'
 import { useFrame } from '@react-three/fiber'
 import type { Group } from 'three'
@@ -49,7 +50,8 @@ export function NearChunk({ x, z, size = CHUNK_SIZE, children }: { x: number; z:
     // 칸의 가장자리까지의 거리 (칸 안에 있으면 0)
     const dx = Math.max(Math.abs(me.x - x) - size / 2, 0)
     const dz = Math.max(Math.abs(me.z - z) - size / 2, 0)
-    const distance = Math.hypot(dx, dz)
+    // 촬영용 카메라가 켜져 있으면(높은 곳에서 맵 전체를 본다) 멀리 있는 칸도 그린다.
+    const distance = filmShot.on ? 0 : Math.hypot(dx, dz)
     // 경계에서 깜빡이지 않게, 나타나는 거리와 사라지는 거리를 다르게 둔다.
     if (group.current.visible ? distance > HIDE_BEYOND : distance < SHOW_WITHIN) group.current.visible = !group.current.visible
   })

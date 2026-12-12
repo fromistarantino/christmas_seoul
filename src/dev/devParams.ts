@@ -29,7 +29,9 @@
  * 이 옵션들은 화면을 빠르게 확인하기 위한 것이다.
  * 동시 접속 버전에서는 시간과 날씨를 서버가 정하므로 speed, time, snow, midnight 옵션은 듣지 않는다.
  */
+import { flyMode } from '../admin/flyMode'
 import { loadedSfxNames } from '../audio/sfx'
+import { filmShot } from '../film/filmShot'
 import { PHASES, PHASE_START, type PhaseId } from '../world/clock'
 import { getVehicles, plow, sendPlowNow } from '../scene/props/traffic'
 import { sceneData } from '../scene/sceneData'
@@ -45,6 +47,8 @@ export function applyDevParams() {
   if (params.has('debug')) {
     const debug = window as unknown as { __world: typeof world; __scene: typeof sceneData }
     debug.__world = world
+    ;(debug as unknown as { __film: typeof filmShot }).__film = filmShot
+    ;(debug as unknown as { __fly: typeof flyMode }).__fly = flyMode
     debug.__scene = sceneData
     ;(debug as unknown as { __cars: () => unknown }).__cars = () => getVehicles('car')
     ;(debug as unknown as { __walk: typeof walkArea }).__walk = walkArea
