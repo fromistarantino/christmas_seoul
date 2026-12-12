@@ -38,7 +38,7 @@ function SmallSmile() {
       if (!mesh.isMesh || mesh === smile) return
       const shape = (mesh.geometry as SphereGeometry | CircleGeometry).parameters as { radius?: number } | undefined
       const isDot = mesh.geometry.type === 'SphereGeometry' && shape?.radius === 0.018
-      const isGrin = mesh.geometry.type === 'CircleGeometry' && shape?.radius === 0.075
+      const isGrin = mesh.geometry.type === 'CircleGeometry' && shape?.radius === 0.09
       if (!isDot && !isGrin) return
       mesh.visible = false
       if (isDot && smile.parent !== mesh.parent) mesh.parent?.add(smile)

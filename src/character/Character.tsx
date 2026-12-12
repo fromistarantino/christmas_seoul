@@ -145,6 +145,10 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
   const eyeR = useRef<Mesh>(null)
   const mouth = useRef<Mesh>(null)
   const grin = useRef<Mesh>(null)
+  const shineL = useRef<Mesh>(null)
+  const shineR = useRef<Mesh>(null)
+  const arcL = useRef<Mesh>(null)
+  const arcR = useRef<Mesh>(null)
   const cheekL = useRef<Mesh>(null)
   const cheekR = useRef<Mesh>(null)
   const pom = useRef<Mesh>(null)
@@ -186,7 +190,8 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
       boots: make(BOOTS),
       face: make(FACE, 0.5, 0),
       shine: make('#ffffff', 0.3, 0),
-      grin: make('#7a2f2a', 0.6, 0),
+      grin: make('#5a2420', 0.6, 0),
+      tongue: make('#f0483e', 0.6, 0),
       cheek: make('#ffb3a6', 1, 0),
       scarf: make(look.scarfColor),
       hat: make(look.hatColor),
@@ -433,13 +438,23 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
     const blink = blinkPhase > 0.965 ? 0.12 : 1
     // 불가에서는 눈을 가늘게 떠 웃는 눈이 된다.
     // 웃을 때는 눈이 초승달처럼 가늘고 넓어지며 살짝 올라간다.
-    const eyeOpen = blink * MathUtils.lerp(MathUtils.lerp(1.25, 0.5, b.cozy), 0.3, b.smile)
+    // 웃을 때는 동그란 눈이 사라지고, 위로 둥근 반달 눈(⌒)이 나타난다.
+    const eyeOpen = blink * MathUtils.lerp(1.25, 0.5, b.cozy)
+    const round = 1 - b.smile
     if (eyeL.current && eyeR.current) {
-      eyeL.current.scale.set(1 + 0.35 * b.smile, eyeOpen, 0.6)
-      eyeR.current.scale.set(1 + 0.35 * b.smile, eyeOpen, 0.6)
-      eyeL.current.position.y = eyeR.current.position.y = -0.06 + 0.015 * b.smile
+      eyeL.current.scale.set(round, eyeOpen * round, 0.6 * round)
+      eyeR.current.scale.set(round, eyeOpen * round, 0.6 * round)
     }
-    // 웃는 입: 작은 점 같던 입이 사라지고, 벌어진 반달 모양의 입이 나타난다.
+    if (shineL.current && shineR.current) {
+      shineL.current.scale.setScalar(round)
+      shineR.current.scale.setScalar(round)
+    }
+    if (arcL.current && arcR.current) {
+      arcL.current.visible = arcR.current.visible = b.smile > 0.03
+      arcL.current.scale.setScalar(b.smile)
+      arcR.current.scale.setScalar(b.smile)
+    }
+    // 웃는 입: 작은 점 같던 입이 사라지고, 활짝 벌어진 입(위는 반듯하고 아래는 둥글다)과 혀가 나타난다.
     if (mouth.current) mouth.current.scale.set(1 + b.cozy * 1.3, 1 - b.cozy * 0.35, 0.5).multiplyScalar(1 - b.smile)
     if (grin.current) {
       grin.current.visible = b.smile > 0.03
@@ -536,14 +551,13 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
       upper.current.rotation.z += -0.06 * k * side
       head.current.rotation.z += 0.1 * k * side
     } else if (g === 'bow') {
-      // 인사(꾸벅): 허리와 고개를 숙였다가 든다.
+      // 인사(목례): 고개를 가볍게 숙였다가 든다.
       const dip = Math.sin(MathUtils.clamp(gt / GESTURE_SECONDS.bow, 0, 1) * Math.PI)
-      upper.current.rotation.x += dip * 0.38
-      head.current.rotation.x += dip * 0.55
-      handL.current.position.z += dip * 0.2
-      handR.current.position.z += dip * 0.2
-      handL.current.position.y -= dip * 0.06
-      handR.current.position.y -= dip * 0.06
+      // 허리는 거의 그대로 두고 고개만 숙인다(상체까지 숙이면 엎드리는 것처럼 보였다).
+      upper.current.rotation.x += dip * 0.05
+      head.current.rotation.x += dip * 0.42
+      handL.current.position.z += dip * 0.05
+      handR.current.position.z += dip * 0.05
     } else if (g === 'clap') {
       // 박수: 두 손을 가슴 앞에 모아 빠르게 마주친다.
       const beat = Math.abs(Math.sin(gt * 13))
@@ -779,19 +793,30 @@ export function Character({ look, motion, hideName = false }: CharacterProps) {
           <mesh ref={eyeR} position={[0.155, -0.06, 0.318]} scale={[1, 1.25, 0.6]} material={materials.face}>
             <sphereGeometry args={[0.042, 10, 8]} />
           </mesh>
-          <mesh position={[-0.142, -0.04, 0.345]} material={materials.shine}>
+          <mesh ref={shineL} position={[-0.142, -0.04, 0.345]} material={materials.shine}>
             <sphereGeometry args={[0.011, 6, 6]} />
           </mesh>
-          <mesh position={[0.168, -0.04, 0.345]} material={materials.shine}>
+          <mesh ref={shineR} position={[0.168, -0.04, 0.345]} material={materials.shine}>
             <sphereGeometry args={[0.011, 6, 6]} />
+          </mesh>
+          {/* 웃는 눈: 위로 둥근 반달(⌒). 평소에는 보이지 않는다 */}
+          <mesh ref={arcL} position={[-0.155, -0.075, 0.326]} rotation={[0.1, -0.42, 0]} visible={false} material={materials.face}>
+            <torusGeometry args={[0.05, 0.0105, 8, 18, Math.PI]} />
+          </mesh>
+          <mesh ref={arcR} position={[0.155, -0.075, 0.326]} rotation={[0.1, 0.42, 0]} visible={false} material={materials.face}>
+            <torusGeometry args={[0.05, 0.0105, 8, 18, Math.PI]} />
           </mesh>
           {/* 작은 입 */}
           <mesh ref={mouth} position={[0, -0.15, 0.335]} scale={[1, 1, 0.5]} material={materials.face}>
             <sphereGeometry args={[0.018, 8, 6]} />
           </mesh>
           {/* 웃는 입: 아래로 둥근 반달. 평소에는 보이지 않는다 */}
-          <mesh ref={grin} position={[0, -0.125, 0.336]} rotation-x={0.42} visible={false} material={materials.grin}>
-            <circleGeometry args={[0.075, 18, Math.PI, Math.PI]} />
+          <mesh ref={grin} position={[0, -0.135, 0.337]} rotation-x={0.42} visible={false} material={materials.grin}>
+            <circleGeometry args={[0.09, 22, Math.PI, Math.PI]} />
+            {/* 혀: 입 안 아래쪽의 둥근 빨간 덩어리 */}
+            <mesh position={[0, -0.058, 0.003]} scale={[1, 0.66, 1]} material={materials.tongue}>
+              <circleGeometry args={[0.043, 18]} />
+            </mesh>
           </mesh>
           {/* 발그레한 볼 */}
           <mesh ref={cheekL} position={[-0.24, -0.14, 0.258]} scale={[1, 0.7, 0.4]} material={materials.cheek}>
