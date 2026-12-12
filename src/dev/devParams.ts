@@ -32,6 +32,7 @@
 import { flyMode } from '../admin/flyMode'
 import { loadedSfxNames } from '../audio/sfx'
 import { filmShot } from '../film/filmShot'
+import * as characters from '../world/characters'
 import { PHASES, PHASE_START, type PhaseId } from '../world/clock'
 import { getVehicles, plow, sendPlowNow } from '../scene/props/traffic'
 import { sceneData } from '../scene/sceneData'
@@ -49,6 +50,8 @@ export function applyDevParams() {
     debug.__world = world
     ;(debug as unknown as { __film: typeof filmShot }).__film = filmShot
     ;(debug as unknown as { __fly: typeof flyMode }).__fly = flyMode
+    // 촬영용: 캐릭터를 원하는 자리에 세우고 몸짓을 시킬 때 쓴다(썸네일 사진).
+    ;(debug as unknown as { __chars: typeof characters }).__chars = characters
     debug.__scene = sceneData
     ;(debug as unknown as { __cars: () => unknown }).__cars = () => getVehicles('car')
     ;(debug as unknown as { __walk: typeof walkArea }).__walk = walkArea

@@ -14,6 +14,7 @@ import {
   Vector2,
   Vector3,
   type Group,
+  type PerspectiveCamera,
   type Mesh,
   type MeshBasicMaterial,
 } from 'three'
@@ -530,6 +531,12 @@ export function Player() {
         fly.set(filmShot.x, filmShot.y, filmShot.z)
         s.cameraYaw = filmShot.yaw
         s.flyPitch = filmShot.pitch
+        // 화각을 따로 정했으면 그것을 쓴다(썸네일처럼 당겨 찍는 구도).
+        const lens = camera as PerspectiveCamera
+        if (filmShot.fov > 0 && lens.isPerspectiveCamera && lens.fov !== filmShot.fov) {
+          lens.fov = filmShot.fov
+          lens.updateProjectionMatrix()
+        }
       }
     } else if (!busy && !passenger && (move.x !== 0 || move.y !== 0)) {
       if (spot) {
