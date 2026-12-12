@@ -71,6 +71,13 @@ export function lampOn(lampLevel: number, order: number): number {
 /** 눈이 가장 많이 쏟아질 때(펑펑의 3배) 완전히 가려지는 거리(m) */
 const FOG_FAR_BLIZZARD = 95
 
+/**
+ * 촬영용: 주소에 ?view=700 을 붙이면 눈이 펑펑 와도 그 거리(m)까지는 보인다(안개가 그보다 가까이 오지 않는다).
+ * 내 화면에서만 달라진다. 서버나 다른 접속자에게는 아무것도 보내지 않는다.
+ */
+const VIEW_PARAM = Number(new URLSearchParams(window.location.search).get('view'))
+const MIN_VIEW = Number.isFinite(VIEW_PARAM) && VIEW_PARAM > 0 ? MathUtils.clamp(VIEW_PARAM, 100, 1500) : 0
+
 function updateEnv() {
   const now = worldNow()
   env.t = world.getCycleSeconds(now)
@@ -90,6 +97,11 @@ function updateEnv() {
   env.fogFar = MathUtils.lerp(750, 150, Math.pow(env.snow, 0.8))
   // 펑펑의 2배, 3배로 쏟아질 때는 먼 곳이 눈발에 더 묻힌다.
   env.fogFar = MathUtils.lerp(env.fogFar, FOG_FAR_BLIZZARD, MathUtils.clamp((env.snowFlakes - 1) / 2, 0, 1))
+  if (MIN_VIEW > 0 && env.fogFar < MIN_VIEW) {
+    // 촬영용으로 가시거리를 정했을 때: 안개가 시작되는 자리도 함께 물린다(가까운 곳이 뿌옇게 남지 않도록).
+    env.fogNear = Math.max(env.fogNear, MIN_VIEW * 0.08)
+    env.fogFar = MIN_VIEW
+  }
 
   // 모든 재질의 셰이더가 함께 읽는 값
   snowUniforms.uSnowCover.value = env.snowCover

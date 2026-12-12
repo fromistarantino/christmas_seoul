@@ -489,4 +489,5 @@ npm run dev
 - 방 서버는 지시서의 임시 선택(PartyKit 또는 Colyseus) 대신, Node.js에 `ws` 부품 하나만 붙여 직접 만들었다.
   기능이 단순하고, 특정 서비스에 묶이지 않으며, 작업 환경에서 바로 시험할 수 있어서다(docs/배포-안내.md의 2번).
 - 테스트용 주소 옵션: `?time=day|dusk|night|dawn`, `?time=초`, `?snow=none|light|heavy`, `?speed=배속`, `?spawn=x,z`,
-  `?look=방위,기울기`, `?city=0`(도시 모델 없이), `?midnight=1`(불꽃놀이), `?fountain=1`(무지개분수), `?intro=1`(첫 접속 연출), `?quality=0|1|2`(화질 단계), `?fx=0`, `?debug=1`, `?admin=1`
+  `?look=방위,기울기`, `?city=0`(도시 모델 없이), `?midnight=1`(불꽃놀이), `?fountain=1`(무지개분수), `?intro=1`(첫 접속 연출), `?quality=0|1|2`(화질 단계), `?fx=0`, `?debug=1`, `?admin=1`,
+  `?view=700`(촬영용: 눈이 펑펑 와도 그 거리까지 보인다. 내 화면에서만 달라지고 동시 접속 버전에서도 듣는다)
