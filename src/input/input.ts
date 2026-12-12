@@ -93,8 +93,10 @@ const SWIPE_LOOK = 0.7
 function looksLikeTrackpad(e: WheelEvent): boolean {
   // 줄 단위로 오는 신호(일부 브라우저의 마우스 휠)는 마우스다.
   if (e.deltaMode !== 0) return false
-  // 좌우 값이 섞여 있거나, 값이 작고 잘게 오면 트랙패드다. 마우스 휠은 한 칸에 100 안팎의 값이 세로로만 온다.
-  const small = Math.abs(e.deltaY) < 40 || !Number.isInteger(e.deltaY)
+  // 좌우 값이 섞여 있거나, 값이 작게 오면 트랙패드다. 마우스 휠은 한 칸에 100 안팎의 값이 세로로만 온다.
+  // 값이 정수인지는 보지 않는다: 브라우저의 화면 확대(Ctrl +, 110%나 125%)를 쓰면 마우스 휠도 90.9, 80처럼 나뉜 값으로 와서,
+  // 정수가 아니라고 트랙패드로 여기면 휠이 줌 대신 둘러보기가 된다. 확대를 400%까지 해도 한 칸이 25는 된다.
+  const small = Math.abs(e.deltaY) < 25
   if (e.deltaX !== 0 || small) return true
   // 트랙패드를 세게 쓸면 큰 값도 온다. 방금 전까지 트랙패드였다면 이어서 트랙패드로 본다.
   return performance.now() - trackpadAtMs < 400
